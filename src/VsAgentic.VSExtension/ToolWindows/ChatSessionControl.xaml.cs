@@ -857,16 +857,20 @@ public partial class ChatSessionControl : UserControl
             }
         }
 
-        // Escape empties the input, which Ctrl+Z brings back. The next Escape
-        // removes the attachments, so the text goes first and a second press
-        // is needed for both. An open @ list takes the key first, in
-        // PreviewKeyDown, so the first Escape only closes it. With nothing
-        // left the key goes on to Visual Studio.
+        // Escape empties the input, which Ctrl+Z brings back. In the empty box
+        // the next Escape hides the suggested prompt, and the one after it
+        // removes the attachments, so each press takes one thing away. An open
+        // @ list takes the key first, in PreviewKeyDown, so the first Escape
+        // only closes it. With nothing left the key goes on to Visual Studio.
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             if (!string.IsNullOrEmpty(InputTextBox.Text))
             {
                 InputTextBox.Clear();
+                e.Handled = true;
+            }
+            else if (DataContext is ChatSessionViewModel session && session.DismissPromptSuggestion())
+            {
                 e.Handled = true;
             }
             else if (DataContext is ChatSessionViewModel vm && vm.RemoveAllAttachments())

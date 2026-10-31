@@ -54,6 +54,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     private CancellationTokenSource? _sendCts;
 
+    /// <summary>
+    /// The CLI's guess at the next prompt, shown in grey in the empty input
+    /// box until a turn starts. Tab copies it into the box. Null when the CLI
+    /// made none.
+    /// </summary>
+    [ObservableProperty]
+    private string? _promptSuggestion;
+
     [ObservableProperty]
     private string _sessionTitle = "New Session";
 
@@ -374,6 +382,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _currentStep = null;
         _currentStepId = null;
         UpdateActivityIndicator();
+
+        // A suggestion answers the turn before; the next turn makes it stale.
+        if (value) PromptSuggestion = null;
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -632,6 +643,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepBackgroundStateChanged += OnChatServiceStepBackgroundStateChanged;
         chatService.StepCanMoveToBackground += OnChatServiceStepCanMoveToBackground;
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
+        chatService.PromptSuggested += OnChatServicePromptSuggested;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
 
@@ -639,6 +651,15 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
     }
+
+    // The CLI sends the suggestion a few seconds after the turn ends. A user
+    // who sent the next message in the meantime has started a new turn, and
+    // the suggestion no longer fits it.
+    private void OnChatServicePromptSuggested(string suggestion) =>
+        Dispatch(() =>
+        {
+            if (!IsBusy) PromptSuggestion = suggestion;
+        });
 
     // True while a turn the CLI started on its own is running. It holds the
     // session busy like a sent message does, so Send stays off and Stop works.
@@ -1944,6 +1965,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        PromptSuggestion = null;
         AllCleared?.Invoke();
     }
 
@@ -2310,6 +2332,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepBackgroundStateChanged -= OnChatServiceStepBackgroundStateChanged;
                 _chatService.StepCanMoveToBackground -= OnChatServiceStepCanMoveToBackground;
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
+                _chatService.PromptSuggested -= OnChatServicePromptSuggested;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
             }

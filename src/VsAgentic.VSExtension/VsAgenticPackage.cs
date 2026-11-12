@@ -34,6 +34,7 @@ namespace VsAgentic.VSExtension;
 [ProvideAutoLoad(UIContextGuids80.NoSolution, PackageAutoLoadFlags.BackgroundLoad)]
 [ProvideAutoLoad(UIContextGuids80.SolutionExists, PackageAutoLoadFlags.BackgroundLoad)]
 [ProvideOptionPage(typeof(VsAgenticOptionsPage), "VsAgentic", "General", 0, 0, true)]
+[ProvideOptionPage(typeof(AgentsOptionsPage), "VsAgentic", "Agents", 0, 0, true)]
 [ProvideOptionPage(typeof(DictationOptionsPage), "VsAgentic", "Dictation", 0, 0, true)]
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]
@@ -44,6 +45,19 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
     // Exposed so tool windows can bind when VS restores them
     internal static SessionListViewModel? SessionListVM => _instance?._sessionListViewModel;
+
+    /// <summary>Null until the package has initialized.</summary>
+    internal static VsAgenticPackage? Instance => _instance;
+
+    internal VsAgenticOptionsPage? GetGeneralOptionsPage() =>
+        (VsAgenticOptionsPage?)GetDialogPage(typeof(VsAgenticOptionsPage));
+
+    /// <summary>
+    /// The folder of the open solution: a chat's working directory. Null
+    /// without a solution, where chats run in the user profile and have no
+    /// project roles. UI thread.
+    /// </summary>
+    internal string? GetOpenSolutionDirectory() => GetSolutionDirectory();
 
     private SessionListViewModel? _sessionListViewModel;
     private ISessionStore? _sessionStore;

@@ -35,6 +35,7 @@ namespace VsAgentic.VSExtension;
 [ProvideAutoLoad(UIContextGuids80.SolutionExists, PackageAutoLoadFlags.BackgroundLoad)]
 [ProvideOptionPage(typeof(VsAgenticOptionsPage), "VsAgentic", "General", 0, 0, true)]
 [ProvideOptionPage(typeof(AgentsOptionsPage), "VsAgentic", "Agents", 0, 0, true)]
+[ProvideOptionPage(typeof(PricesOptionsPage), "VsAgentic", "Prices", 0, 0, true)]
 [ProvideOptionPage(typeof(DictationOptionsPage), "VsAgentic", "Dictation", 0, 0, true)]
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]

@@ -448,6 +448,8 @@ html, body {
 .msg-turn-changes.collapsed .turn-changes-list,
 .msg-turn-changes.collapsed .turn-changes-toggle { display: none; }
 .msg-turn-changes.collapsed .turn-changes-header { margin-bottom: 0; }
+/* One file: its row holds the counts, so the heading shows them only while the row is folded away. */
+.msg-turn-changes:not(.collapsed) .turn-changes-single-counts { display: none; }
 
 /* Notice: a one-line event from the extension, e.g. a background command that
    ended. Indented like a step, in muted text, with a colored outcome icon. */
@@ -2127,7 +2129,9 @@ function renderTurnChanges(div, id, data) {
     title.className = 'turn-changes-title';
     title.textContent = data.Content || (files.length === 1 ? 'Edited 1 file' : 'Edited ' + files.length + ' files');
     header.appendChild(title);
-    if (files.length > 1) header.appendChild(lineCounts(added, removed, false));
+    var totals = lineCounts(added, removed, files.length === 1 && files[0].created);
+    if (files.length === 1) totals.classList.add('turn-changes-single-counts');
+    header.appendChild(totals);
     header.addEventListener('click', function() { div.classList.toggle('collapsed'); });
     div.appendChild(header);
 

@@ -93,6 +93,18 @@ public class HeldMessageTests
     }
 
     [Fact]
+    public void A_step_still_open_when_the_turn_is_cut_short_comes_before_the_card()
+    {
+        // Measured in Exp: closing the chat while an Edit was open ended the
+        // turn with no answer; the card was saved first and the Edit after it.
+        // The view model now holds the card for its own open steps too.
+        _held.Hold(Message("card"), new[] { "edit" });
+        SaveItem("edit");
+
+        Assert.Equal(new[] { "edit", "card" }, _saved);
+    }
+
+    [Fact]
     public void Flushing_twice_saves_once()
     {
         _held.Hold(Message("card"), new[] { "answer" });

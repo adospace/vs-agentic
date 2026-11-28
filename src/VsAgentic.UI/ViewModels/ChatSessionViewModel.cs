@@ -925,8 +925,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // come after the turn has ended: the service reports it from its own
         // thread. Saved before it, the card would come back above the answer
         // in a reopened session.
+        // Its own steps too: a turn cut short (the chat closed, Stop) ends
+        // with a step still open, which is saved when it completes.
+        var cardSteps = new HashSet<string>(changes.Select(c => c.Key), StringComparer.Ordinal);
         TurnMarker.Hold(marker, _activeItems
-            .Where(active => active.Value.Type == ChatItemType.Assistant)
+            .Where(active => active.Value.Type == ChatItemType.Assistant || cardSteps.Contains(active.Key))
             .Select(active => active.Key)
             .ToList());
     }

@@ -42,6 +42,35 @@ public static class SpeechToTextFactory
         return string.Equals(code, "sl", StringComparison.OrdinalIgnoreCase) ? SlovenianPrompt : "";
     }
 
+    // Azure's short-audio API takes a locale. Many languages do not repeat
+    // their code in the region (ja-JP, sv-SE, cs-CZ), so a guess such as
+    // "ja-JA" is rejected; these are the locales Azure lists for each code.
+    private static readonly Dictionary<string, string> AzureLocales = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ar"] = "ar-SA", ["bg"] = "bg-BG", ["ca"] = "ca-ES", ["cs"] = "cs-CZ", ["cy"] = "cy-GB",
+        ["da"] = "da-DK", ["de"] = "de-DE", ["el"] = "el-GR", ["en"] = "en-US", ["es"] = "es-ES",
+        ["et"] = "et-EE", ["eu"] = "eu-ES", ["fa"] = "fa-IR", ["fi"] = "fi-FI", ["fr"] = "fr-FR",
+        ["ga"] = "ga-IE", ["gl"] = "gl-ES", ["he"] = "he-IL", ["hi"] = "hi-IN", ["hr"] = "hr-HR",
+        ["hu"] = "hu-HU", ["hy"] = "hy-AM", ["id"] = "id-ID", ["is"] = "is-IS", ["it"] = "it-IT",
+        ["ja"] = "ja-JP", ["ka"] = "ka-GE", ["kk"] = "kk-KZ", ["ko"] = "ko-KR", ["lt"] = "lt-LT",
+        ["lv"] = "lv-LV", ["mk"] = "mk-MK", ["ms"] = "ms-MY", ["mt"] = "mt-MT", ["nb"] = "nb-NO",
+        ["no"] = "nb-NO", ["nl"] = "nl-NL", ["pl"] = "pl-PL", ["pt"] = "pt-BR", ["ro"] = "ro-RO",
+        ["ru"] = "ru-RU", ["sk"] = "sk-SK", ["sl"] = "sl-SI", ["sq"] = "sq-AL", ["sr"] = "sr-RS",
+        ["sv"] = "sv-SE", ["sw"] = "sw-KE", ["ta"] = "ta-IN", ["th"] = "th-TH", ["tr"] = "tr-TR",
+        ["uk"] = "uk-UA", ["ur"] = "ur-IN", ["uz"] = "uz-UZ", ["vi"] = "vi-VN", ["zh"] = "zh-CN",
+    };
+
+    /// <summary>
+    /// The Azure locale for a language: "sl" becomes "sl-SI", "ja" "ja-JP"; a full
+    /// locale stays as it is. Null for a bare code that is not in the table.
+    /// </summary>
+    public static string? AzureLocale(string language)
+    {
+        language = (language ?? "").Trim();
+        if (language.IndexOf('-') >= 0) return language;
+        return AzureLocales.TryGetValue(language, out var locale) ? locale : null;
+    }
+
     /// <summary>The first line of a failed response, so the user sees why instead of a status code.</summary>
     internal static async Task<string> DescribeFailureAsync(HttpResponseMessage response)
     {
@@ -186,21 +215,9 @@ internal sealed class AzureTranscriber : ISpeechToText
         }
     }
 
-    /// <summary>"sl" becomes "sl-SI"; a full locale stays as it is.</summary>
-    internal static string ToLocale(string language)
-    {
-        language = language.Trim();
-        if (language.IndexOf('-') >= 0) return language;
-        switch (language.ToLowerInvariant())
-        {
-            case "sl": return "sl-SI";
-            case "en": return "en-US";
-            case "de": return "de-DE";
-            case "fr": return "fr-FR";
-            case "it": return "it-IT";
-            case "es": return "es-ES";
-            case "hr": return "hr-HR";
-            default: return language.ToLowerInvariant() + "-" + language.ToUpperInvariant();
-        }
-    }
+    private static string ToLocale(string language) =>
+        SpeechToTextFactory.AzureLocale(language)
+        ?? throw new SpeechToTextException(
+            $"Azure Speech needs a full locale for '{language.Trim()}', for example pt-PT or en-GB. " +
+            "Write it under Tools > Options > VsAgentic > Dictation > Language.");
 }

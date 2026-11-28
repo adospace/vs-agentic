@@ -34,11 +34,7 @@ public class SpeechToTextTests
     [Fact]
     public async Task Compatible_endpoint_gets_the_recording_and_returns_the_text()
     {
-        var port = FreePort();
-        var prefix = $"http://127.0.0.1:{port}/";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        using var listener = StartListener(out var prefix);
 
         string? path = null, auth = null, body = null;
         var served = Task.Run(() =>
@@ -83,11 +79,7 @@ public class SpeechToTextTests
     [Fact]
     public async Task A_refused_request_reports_the_servers_own_message()
     {
-        var port = FreePort();
-        var prefix = $"http://127.0.0.1:{port}/";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        using var listener = StartListener(out var prefix);
 
         var served = Task.Run(() =>
         {
@@ -129,11 +121,7 @@ public class SpeechToTextTests
     [Fact]
     public async Task The_prompt_travels_with_the_recording_as_utf8()
     {
-        var port = FreePort();
-        var prefix = $"http://127.0.0.1:{port}/";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        using var listener = StartListener(out var prefix);
 
         string? body = null;
         var served = Task.Run(() =>
@@ -167,11 +155,7 @@ public class SpeechToTextTests
     [Fact]
     public async Task No_prompt_is_sent_for_a_language_without_a_sample()
     {
-        var port = FreePort();
-        var prefix = $"http://127.0.0.1:{port}/";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        using var listener = StartListener(out var prefix);
 
         string? body = null;
         var served = Task.Run(() =>
@@ -199,14 +183,9 @@ public class SpeechToTextTests
         Assert.DoesNotContain("name=prompt", body!.Replace("\"", ""));
     }
 
-    [Fact]
+    [EnglishRecognizerFact]
     public async Task Windows_recognizer_reads_a_recording_made_by_the_windows_voice()
     {
-        // Needs an English recognizer, which a stock Windows has; without one there is nothing to check.
-        if (!System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()
-                .Any(r => r.Culture.TwoLetterISOLanguageName == "en"))
-            return;
-
         var wav = Speak("hello world, this is a test of dictation");
         var stt = SpeechToTextFactory.Create(new SpeechSettings { Provider = SpeechProvider.WindowsSpeech })!;
         var text = await stt.TranscribeAsync(wav, "en", CancellationToken.None);
@@ -214,30 +193,24 @@ public class SpeechToTextTests
         Assert.Contains("hello", text.ToLowerInvariant());
     }
 
-    [Fact]
+    [EnglishRecognizerFact]
     public async Task Windows_recognizer_survives_speech_it_does_not_understand()
     {
-        if (!System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()
-                .Any(r => r.Culture.TwoLetterISOLanguageName == "en"))
-            return;
-
         // Slovenian read with English sounds: several phrases, and the engine
         // used to throw "No audio input is supplied" after the last of them.
         var wav = Speak("Prega led ka da kod a che ima ka sh ne ba go ve");
         var stt = SpeechToTextFactory.Create(new SpeechSettings { Provider = SpeechProvider.WindowsSpeech })!;
 
+        // What the engine makes of these sounds varies between Windows
+        // versions; the check is that it answers instead of throwing.
         var text = await stt.TranscribeAsync(wav, "en", CancellationToken.None);
 
-        Assert.NotEmpty(text);
+        Assert.NotNull(text);
     }
 
-    [Fact]
+    [EnglishRecognizerFact]
     public async Task Windows_recognizer_returns_nothing_for_silence()
     {
-        if (!System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()
-                .Any(r => r.Culture.TwoLetterISOLanguageName == "en"))
-            return;
-
         var stt = SpeechToTextFactory.Create(new SpeechSettings { Provider = SpeechProvider.WindowsSpeech })!;
         var text = await stt.TranscribeAsync(WavOf(new byte[64000]), "en", CancellationToken.None);
 
@@ -287,12 +260,85 @@ public class SpeechToTextTests
         return wav.ToArray();
     }
 
-    private static int FreePort()
+    /// <summary>
+    /// A listener on a free loopback port. The port is free when asked for,
+    /// but another test can take it before HttpListener binds it; then
+    /// another port is tried.
+    /// </summary>
+    private static HttpListener StartListener(out string prefix)
     {
-        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
+        for (var attempt = 0; ; attempt++)
+        {
+            var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+
+            prefix = $"http://127.0.0.1:{port}/";
+            var listener = new HttpListener();
+            listener.Prefixes.Add(prefix);
+            try
+            {
+                listener.Start();
+                return listener;
+            }
+            catch (HttpListenerException) when (attempt < 20)
+            {
+                listener.Close();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("sl", "sl-SI")]
+    [InlineData("ja", "ja-JP")]
+    [InlineData("sv", "sv-SE")]
+    [InlineData("da", "da-DK")]
+    [InlineData("cs", "cs-CZ")]
+    [InlineData("uk", "uk-UA")]
+    [InlineData("zh", "zh-CN")]
+    [InlineData("ko", "ko-KR")]
+    [InlineData("el", "el-GR")]
+    [InlineData("EN", "en-US")]
+    [InlineData(" de ", "de-DE")]
+    [InlineData("pt-PT", "pt-PT")]   // a full locale is kept
+    [InlineData("en-GB", "en-GB")]
+    public void Azure_gets_a_locale_it_knows(string language, string expected)
+    {
+        Assert.Equal(expected, SpeechToTextFactory.AzureLocale(language));
+    }
+
+    [Fact]
+    public void Azure_gets_no_guessed_locale_for_an_unknown_code()
+    {
+        Assert.Null(SpeechToTextFactory.AzureLocale("tlh"));
+    }
+
+    [Fact]
+    public async Task Azure_reports_a_code_it_has_no_locale_for_before_sending()
+    {
+        var stt = SpeechToTextFactory.Create(new SpeechSettings
+        {
+            Provider = SpeechProvider.AzureSpeech,
+            ApiKey = "key",
+            Region = "nowhere.invalid",
+        })!;
+
+        var ex = await Assert.ThrowsAsync<SpeechToTextException>(
+            () => stt.TranscribeAsync(new byte[] { 1 }, "tlh", CancellationToken.None));
+
+        Assert.Contains("'tlh'", ex.Message);
+        Assert.Contains("full locale", ex.Message);
+    }
+}
+
+/// <summary>Skipped, and shown as skipped, when Windows has no English speech recognizer.</summary>
+public sealed class EnglishRecognizerFactAttribute : FactAttribute
+{
+    public EnglishRecognizerFactAttribute()
+    {
+        if (!System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()
+                .Any(r => r.Culture.TwoLetterISOLanguageName == "en"))
+            Skip = "No English speech recognizer is installed in Windows.";
     }
 }

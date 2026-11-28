@@ -95,6 +95,24 @@ public class DictationOptionsPage : DialogPage
         base.LoadSettingFromStorage(property);
     }
 
+    protected override void OnApply(PageApplyEventArgs e)
+    {
+        // Measured in VS 2026: OK applies the page while the grid still edits
+        // a value, and the grid drops what was typed. A key typed and confirmed
+        // with OK, without Enter, was never saved. Moving the focus to the grid
+        // ends the edit, and the grid sets the property before it is saved.
+        try
+        {
+            if (Window is System.Windows.Forms.Control grid && grid.ContainsFocus)
+                grid.Focus();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"VsAgentic: Could not end the edit in the dictation options: {ex}");
+        }
+        base.OnApply(e);
+    }
+
     public override void SaveSettingsToStorage()
     {
         base.SaveSettingsToStorage();

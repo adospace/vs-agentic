@@ -85,6 +85,36 @@ public sealed class DictationShortcut
         return result;
     }
 
+    private static readonly string[] ModifierKeys =
+        { "LeftCtrl", "RightCtrl", "LeftShift", "RightShift", "LeftAlt", "RightAlt" };
+
+    /// <summary>
+    /// Whether a key that just went down completes this shortcut.
+    /// </summary>
+    /// <param name="ctrl">Ctrl is down, as the keyboard reports it.</param>
+    /// <param name="shift">Shift is down.</param>
+    /// <param name="alt">Alt is down.</param>
+    /// <param name="isDown">Whether the physical key with this name ("RightAlt") is down.</param>
+    /// <param name="isPressed">Whether the key that just went down has this name ("M", "LeftCtrl").</param>
+    public bool Matches(bool ctrl, bool shift, bool alt, Func<string, bool> isDown, Func<string, bool> isPressed)
+    {
+        // AltGr: on layouts that have it (Slovenian, German, Polish) Windows
+        // reports the right Alt as Ctrl+Alt. A shortcut that names the right
+        // Alt without Ctrl would never match there, so that Ctrl is ignored.
+        if (ctrl && !Ctrl && alt && isDown("RightAlt") && Sides.Contains("RightAlt"))
+            ctrl = false;
+
+        if (ctrl != Ctrl || shift != Shift || alt != Alt) return false;
+
+        foreach (var side in Sides)
+            if (!isDown(side)) return false;
+
+        if (Key is not null) return isPressed(Key);
+
+        // Modifiers only: the last one to go down completes it.
+        return ModifierKeys.Any(isPressed);
+    }
+
     private static string Spaced(string side) =>
         side.StartsWith("Left", StringComparison.Ordinal) ? "Left " + side.Substring(4) : "Right " + side.Substring(5);
 

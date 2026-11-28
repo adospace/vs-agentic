@@ -145,9 +145,11 @@ public partial class ChatSessionControl
         _recorder = null;
 
         byte[] wav;
+        bool silent;
         try
         {
             wav = recorder.Stop();
+            silent = recorder.WasSilent;
         }
         catch (ObjectDisposedException)
         {
@@ -167,6 +169,17 @@ public partial class ChatSessionControl
         if (service is null || wav.Length < 44 + 32000)
         {
             SetDictationState(recording: false);
+            InputTextBox.Focus();
+            return;
+        }
+
+        // Not one sample above zero: no real microphone is that quiet. Windows
+        // records this when it blocks desktop apps from the microphone, and
+        // the Whisper models turn silence into invented text ("Thank you.").
+        if (silent)
+        {
+            SetDictationState(recording: false);
+            OfferMicrophoneSettings();
             InputTextBox.Focus();
             return;
         }
@@ -250,7 +263,6 @@ public partial class ChatSessionControl
     private bool _dictationWorking;
     private string? _shortcutText;
     private DictationShortcut _shortcut = DictationShortcut.Parse(DictationShortcut.Default)!;
-    private Key? _shortcutKey = Key.M;
     private ToolTip? _stopHint;
 
     private void InitializeDictationInput()
@@ -264,8 +276,14 @@ public partial class ChatSessionControl
         // Options can change the shortcut at any time; the tooltip is refreshed when the pointer arrives.
         DictationButton.MouseEnter += (_, _) => RefreshDictationTooltip();
 
-        // The hint is a window of its own and would stay over another tab.
-        IsVisibleChanged += (_, _) => UpdateStopHint();
+        // Another tab covers the chat: the hint and the bars go with it, so the
+        // microphone would stay on with nothing showing it. The recording ends
+        // and its text goes into this chat's box, as if stopped by hand.
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && _recorder is { IsRecording: true }) FinishDictation();
+            else UpdateStopHint();
+        };
     }
 
     private void OnInputScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -285,20 +303,11 @@ public partial class ChatSessionControl
         {
             _shortcutText = text;
             var parsed = DictationShortcut.Parse(text);
-            Key? key = null;
-            if (parsed?.Key is { } name)
-            {
-                if (Enum.TryParse(name, out Key k) && Enum.IsDefined(typeof(Key), k)) key = k;
-                else parsed = null;
-            }
+            // A closing key WPF has no name for can never be pressed.
+            if (parsed?.Key is { } name && !(Enum.TryParse(name, out Key k) && Enum.IsDefined(typeof(Key), k)))
+                parsed = null;
 
-            if (parsed is null)
-            {
-                parsed = DictationShortcut.Parse(DictationShortcut.Default)!;
-                key = Key.M;
-            }
-            _shortcut = parsed;
-            _shortcutKey = key;
+            _shortcut = parsed ?? DictationShortcut.Parse(DictationShortcut.Default)!;
         }
         return _shortcut;
     }
@@ -318,16 +327,14 @@ public partial class ChatSessionControl
 
     private bool ShortcutMatches(DictationShortcut s, Key pressed)
     {
-        var want = (s.Ctrl ? ModifierKeys.Control : 0) | (s.Shift ? ModifierKeys.Shift : 0) | (s.Alt ? ModifierKeys.Alt : 0);
-        if (Keyboard.Modifiers != want) return false;
-
-        foreach (var side in s.Sides)
-            if (!Enum.TryParse(side, out Key sideKey) || !Keyboard.IsKeyDown(sideKey)) return false;
-
-        if (_shortcutKey is { } closing) return pressed == closing;
-
-        // Modifiers only: the last one to go down completes it.
-        return pressed is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt;
+        var modifiers = Keyboard.Modifiers;
+        return s.Matches(
+            (modifiers & ModifierKeys.Control) != 0,
+            (modifiers & ModifierKeys.Shift) != 0,
+            (modifiers & ModifierKeys.Alt) != 0,
+            name => Enum.TryParse(name, out Key key) && Keyboard.IsKeyDown(key),
+            // Values, not names: Enter and Return are one key.
+            name => Enum.TryParse(name, out Key key) && pressed == key);
     }
 
     private void RefreshDictationTooltip()
@@ -357,6 +364,25 @@ public partial class ChatSessionControl
         };
         _stopHint.Content = $"Recording. Press {CurrentShortcut().Display} or click the microphone to stop.";
         _stopHint.IsOpen = true;
+    }
+
+    private void OfferMicrophoneSettings()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var answer = VsShellUtilities.ShowMessageBox(
+            ServiceProvider.GlobalProvider,
+            "The microphone recorded only silence, so nothing was sent.\n\n" +
+            "Windows may be blocking the microphone for desktop apps. Check Settings > Privacy & security > Microphone: " +
+            "\"Microphone access\" and \"Let desktop apps access your microphone\" must be on. " +
+            "A muted microphone or a hardware switch gives the same result.\n\nOpen the microphone settings?",
+            "Dictation",
+            OLEMSGICON.OLEMSGICON_WARNING,
+            OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+            OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+        if (answer != 6 /* IDYES */) return;
+
+        try { System.Diagnostics.Process.Start("ms-settings:privacy-microphone"); }
+        catch (Exception ex) { ShowDictationError("The settings could not be opened: " + ex.Message); }
     }
 
     private void ShowDictationError(string message)

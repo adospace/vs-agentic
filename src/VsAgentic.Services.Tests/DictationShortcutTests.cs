@@ -58,4 +58,60 @@ public class DictationShortcutTests
     {
         Assert.Null(DictationShortcut.Parse(text));
     }
+
+    // ---- Matches: keys down are given as names, the pressed key last ----
+
+    private static bool Press(string shortcut, string pressed, params string[] down)
+    {
+        var keys = down.Concat(new[] { pressed }).ToArray();
+        bool Any(params string[] names) => keys.Any(names.Contains);
+        return DictationShortcut.Parse(shortcut)!.Matches(
+            ctrl: Any("LeftCtrl", "RightCtrl"),
+            shift: Any("LeftShift", "RightShift"),
+            alt: Any("LeftAlt", "RightAlt"),
+            isDown: keys.Contains,
+            isPressed: name => name == pressed);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Shift+M", "M", new[] { "LeftCtrl", "LeftShift" }, true)]
+    [InlineData("Ctrl+Shift+M", "M", new[] { "RightCtrl", "RightShift" }, true)]
+    [InlineData("Ctrl+Shift+M", "M", new[] { "LeftCtrl" }, false)]                       // Shift missing
+    [InlineData("Ctrl+Shift+M", "M", new[] { "LeftCtrl", "LeftShift", "LeftAlt" }, false)] // one too many
+    [InlineData("Ctrl+Shift+M", "N", new[] { "LeftCtrl", "LeftShift" }, false)]
+    [InlineData("RightCtrl+RightShift", "RightShift", new[] { "RightCtrl" }, true)]
+    [InlineData("RightCtrl+RightShift", "RightCtrl", new[] { "RightShift" }, true)]      // either order
+    [InlineData("RightCtrl+RightShift", "LeftShift", new[] { "RightCtrl" }, false)]      // wrong side
+    [InlineData("RightCtrl+RightShift", "RightShift", new[] { "LeftCtrl" }, false)]
+    [InlineData("Alt+F9", "F9", new[] { "LeftAlt" }, true)]
+    public void A_shortcut_matches_its_keys_and_no_others(string shortcut, string pressed, string[] down, bool expected)
+    {
+        Assert.Equal(expected, Press(shortcut, pressed, down));
+    }
+
+    [Fact]
+    public void Right_alt_matches_on_a_layout_with_altgr()
+    {
+        // AltGr: Windows sends a left Ctrl with the right Alt, and reports Ctrl+Alt.
+        Assert.True(Press("RightAlt+M", "M", "LeftCtrl", "RightAlt"));
+        Assert.True(Press("RightAlt+RightShift", "RightShift", "LeftCtrl", "RightAlt"));
+        // Without AltGr the same shortcut still matches.
+        Assert.True(Press("RightAlt+M", "M", "RightAlt"));
+    }
+
+    [Fact]
+    public void Altgr_does_not_stand_in_for_a_plain_alt_or_the_left_alt()
+    {
+        // AltGr+key types a character (AltGr+V is @ on the Slovenian layout);
+        // only a shortcut that names the right Alt takes it.
+        Assert.False(Press("Alt+M", "M", "LeftCtrl", "RightAlt"));
+        Assert.False(Press("LeftAlt+M", "M", "LeftCtrl", "RightAlt"));
+    }
+
+    [Fact]
+    public void Ctrl_alt_still_needs_ctrl()
+    {
+        Assert.True(Press("Ctrl+RightAlt+M", "M", "LeftCtrl", "RightAlt"));
+        Assert.False(Press("Ctrl+Alt+M", "M", "LeftAlt"));
+    }
 }

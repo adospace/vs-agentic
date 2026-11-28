@@ -925,35 +925,20 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // come after the turn has ended: the service reports it from its own
         // thread. Saved before it, the card would come back above the answer
         // in a reopened session.
-        FlushTurnMarker();
-        _pendingTurnMarker = marker;
-        _pendingTurnMarkerWaitsFor.Clear();
-        foreach (var active in _activeItems)
-        {
-            if (active.Value.Type == ChatItemType.Assistant) _pendingTurnMarkerWaitsFor.Add(active.Key);
-        }
-        if (_pendingTurnMarkerWaitsFor.Count == 0) FlushTurnMarker();
+        TurnMarker.Hold(marker, _activeItems
+            .Where(active => active.Value.Type == ChatItemType.Assistant)
+            .Select(active => active.Key)
+            .ToList());
     }
 
     // The card's marker, until the answer items it waits for are saved.
-    private PersistedMessage? _pendingTurnMarker;
-    private readonly HashSet<string> _pendingTurnMarkerWaitsFor = new(StringComparer.Ordinal);
+    private HeldMessage? _turnMarker;
+    private HeldMessage TurnMarker => _turnMarker ??= new HeldMessage(PersistMessageFireAndForget);
 
-    private void FlushTurnMarker()
-    {
-        if (_pendingTurnMarker is not { } marker) return;
-        _pendingTurnMarker = null;
-        _pendingTurnMarkerWaitsFor.Clear();
-        marker.CreatedUtc = DateTime.UtcNow;
-        PersistMessageFireAndForget(marker);
-    }
+    private void FlushTurnMarker() => _turnMarker?.Flush();
 
     // Called after a completed item is saved.
-    private void OnItemSaved(string id)
-    {
-        if (_pendingTurnMarker is null || !_pendingTurnMarkerWaitsFor.Remove(id)) return;
-        if (_pendingTurnMarkerWaitsFor.Count == 0) FlushTurnMarker();
-    }
+    private void OnItemSaved(string id) => _turnMarker?.ItemSaved(id);
 
     /// <summary>
     /// Groups the changes by file, keeps the files for the card's buttons and
@@ -1029,6 +1014,28 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             // Its hunks may have been too large to keep as well.
             if (FileChanges.Summary(oldest) is { } summary)
                 MessageFileChangeSet?.Invoke(oldestId, summary);
+            DropTurnDiffsOf(oldestId);
+        }
+    }
+
+    /// <summary>
+    /// Raised when a file on a turn's card can no longer be shown as a diff:
+    /// the text it needs was dropped to keep memory in bounds. The arguments
+    /// are the card id and the file's index on the card.
+    /// </summary>
+    public event Action<string, int>? TurnFileDiffGone;
+
+    // The card was drawn with a Diff button for each file that could be
+    // compared then. A step whose text is gone takes it from its file.
+    private void DropTurnDiffsOf(string stepId)
+    {
+        foreach (var card in _turnCards)
+        {
+            for (var i = 0; i < card.Value.Count; i++)
+            {
+                if (card.Value[i].StepIds.Contains(stepId) && !TurnFileChanges.CanDiff(ChangesOf(card.Value[i])))
+                    TurnFileDiffGone?.Invoke(card.Key, i);
+            }
         }
     }
 
@@ -2063,8 +2070,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fullTextChars = 0;
         _turnFileSteps.Clear();
         _turnCards.Clear();
-        _pendingTurnMarker = null;
-        _pendingTurnMarkerWaitsFor.Clear();
+        _turnMarker?.Discard();
         AllCleared?.Invoke();
     }
 
@@ -2399,6 +2405,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        // A card held back for its answer is saved now: closing the chat
+        // would otherwise lose it for good. First, while the session is known.
+        try { FlushTurnMarker(); } catch { }
+
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }

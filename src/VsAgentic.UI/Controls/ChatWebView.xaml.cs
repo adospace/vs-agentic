@@ -661,6 +661,13 @@ public partial class ChatWebView : UserControl
             $"setFileChange({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(summary)})");
     }
 
+    /// <summary>Takes the Diff button from one file on a turn's card.</summary>
+    public Task DropTurnDiffAsync(string cardId, int index)
+    {
+        return ExecuteOrQueueAsync(
+            $"dropTurnDiff({JsonSerializer.Serialize(cardId)}, {index})");
+    }
+
     public Task SetBodyAsync(string id, string body, OutputBodyMode bodyMode)
     {
         return ExecuteOrQueueAsync(

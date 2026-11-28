@@ -2143,6 +2143,7 @@ function renderTurnChanges(div, id, data) {
 function turnChangeRow(cardId, index, file, showFolder) {
     var row = document.createElement('div');
     row.className = 'turn-change';
+    row.dataset.index = index;
 
     var name = document.createElement('a');
     name.href = '#';
@@ -2178,6 +2179,16 @@ function turnChangeRow(cardId, index, file, showFolder) {
         row.appendChild(btn);
     }
     return row;
+}
+
+// The text a file's diff needs was dropped to keep memory in bounds: its
+// Diff button would do nothing, so it goes.
+function dropTurnDiff(cardId, index) {
+    var card = messageElement(cardId);
+    if (!card) return;
+    var row = card.querySelector('.turn-change[data-index="' + index + '"]');
+    var btn = row && row.querySelector('.toolstep-diffbtn');
+    if (btn) btn.remove();
 }
 
 // "+12 −3"; a created file reads "+12 Created", as nothing was removed.

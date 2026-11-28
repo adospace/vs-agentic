@@ -167,6 +167,9 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageFileChangeSet += (id, summary) =>
             _ = ChatWebView.SetFileChangeAsync(id, summary);
 
+        viewModel.TurnFileDiffGone += (cardId, index) =>
+            _ = ChatWebView.DropTurnDiffAsync(cardId, index);
+
         viewModel.FileDiffRequested += OnFileDiffRequested;
 
         viewModel.MessageCompleted += (id) =>

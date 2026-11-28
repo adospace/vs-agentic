@@ -108,7 +108,10 @@ public partial class ChatSessionControl
         {
             recorder.Dispose();
             _recorder = null;
-            ShowDictationError(ex.Message);
+            if (ex.MicrophoneRefused)
+                OfferMicrophoneSettings(ex.Message + " Another program may be using it, or Windows may be blocking it for desktop apps.");
+            else
+                ShowDictationError(ex.Message);
             InputTextBox.Focus();
             return;
         }
@@ -179,7 +182,8 @@ public partial class ChatSessionControl
         if (silent)
         {
             SetDictationState(recording: false);
-            OfferMicrophoneSettings();
+            OfferMicrophoneSettings("The microphone recorded only silence, so nothing was sent. " +
+                "Windows may be blocking it for desktop apps, or it is muted.");
             InputTextBox.Focus();
             return;
         }
@@ -366,15 +370,14 @@ public partial class ChatSessionControl
         _stopHint.IsOpen = true;
     }
 
-    private void OfferMicrophoneSettings()
+    private void OfferMicrophoneSettings(string problem)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         var answer = VsShellUtilities.ShowMessageBox(
             ServiceProvider.GlobalProvider,
-            "The microphone recorded only silence, so nothing was sent.\n\n" +
-            "Windows may be blocking the microphone for desktop apps. Check Settings > Privacy & security > Microphone: " +
-            "\"Microphone access\" and \"Let desktop apps access your microphone\" must be on. " +
-            "A muted microphone or a hardware switch gives the same result.\n\nOpen the microphone settings?",
+            problem + "\n\n" +
+            "In Settings > Privacy & security > Microphone, \"Microphone access\" and " +
+            "\"Let desktop apps access your microphone\" must be on.\n\nOpen the microphone settings?",
             "Dictation",
             OLEMSGICON.OLEMSGICON_WARNING,
             OLEMSGBUTTON.OLEMSGBUTTON_YESNO,

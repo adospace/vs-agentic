@@ -44,4 +44,10 @@ public sealed class SpeechSettings
 public sealed class SpeechToTextException : Exception
 {
     public SpeechToTextException(string message, Exception? inner = null) : base(message, inner) { }
+
+    /// <summary>
+    /// The microphone exists but would not open. Windows does this when its
+    /// privacy settings keep desktop apps from the microphone.
+    /// </summary>
+    public bool MicrophoneRefused { get; set; }
 }

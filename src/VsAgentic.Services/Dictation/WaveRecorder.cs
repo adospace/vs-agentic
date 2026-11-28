@@ -117,9 +117,14 @@ public sealed class WaveRecorder : IDisposable
             if (result != 0)
             {
                 _signal.Dispose();
-                throw new SpeechToTextException(result == 2 /* MMSYSERR_BADDEVICEID */ || waveInGetNumDevs() == 0
-                    ? "No microphone was found."
-                    : "The microphone could not be opened (error " + result + "). Another program may be using it.");
+                if (result == 2 /* MMSYSERR_BADDEVICEID */ || waveInGetNumDevs() == 0)
+                    throw new SpeechToTextException("No microphone was found.");
+                // Measured: with "Let desktop apps access your microphone" off,
+                // waveInOpen fails with 1 (MMSYSERR_ERROR); it does not record silence.
+                throw new SpeechToTextException("The microphone could not be opened (error " + result + ").")
+                {
+                    MicrophoneRefused = true,
+                };
             }
 
             for (var i = 0; i < BufferCount; i++)

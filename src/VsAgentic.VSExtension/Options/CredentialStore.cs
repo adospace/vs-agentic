@@ -12,9 +12,13 @@ internal static class CredentialStore
     private const uint CRED_TYPE_GENERIC = 1;
     private const uint CRED_PERSIST_LOCAL_MACHINE = 2;
 
-    public static string Read(string target)
+    private const int ERROR_NOT_FOUND = 1168;
+
+    /// <summary>The secret; "" when none is stored; null when reading failed, so the caller does not take "" for the stored value.</summary>
+    public static string? Read(string target)
     {
-        if (!CredRead(target, CRED_TYPE_GENERIC, 0, out var ptr)) return "";
+        if (!CredRead(target, CRED_TYPE_GENERIC, 0, out var ptr))
+            return Marshal.GetLastWin32Error() == ERROR_NOT_FOUND ? "" : null;
         try
         {
             var cred = Marshal.PtrToStructure<CREDENTIAL>(ptr);

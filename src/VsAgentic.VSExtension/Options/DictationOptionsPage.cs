@@ -15,7 +15,9 @@ public class DictationOptionsPage : DialogPage
 {
     private const string CredentialTarget = "VsAgentic/Dictation";
 
-    private string? _apiKey;
+    private readonly CachedSecret _apiKey = new(
+        () => CredentialStore.Read(CredentialTarget),
+        secret => CredentialStore.Write(CredentialTarget, secret));
 
     [Category("Speech recognition")]
     [DisplayName("Provider")]
@@ -29,8 +31,8 @@ public class DictationOptionsPage : DialogPage
     [PasswordPropertyText(true)]
     public string ApiKey
     {
-        get => _apiKey ??= CredentialStore.Read(CredentialTarget);
-        set => _apiKey = value ?? "";
+        get => _apiKey.Value;
+        set => _apiKey.Value = value;
     }
 
     [Category("Speech recognition settings")]
@@ -96,7 +98,8 @@ public class DictationOptionsPage : DialogPage
     public override void SaveSettingsToStorage()
     {
         base.SaveSettingsToStorage();
-        try { CredentialStore.Write(CredentialTarget, (_apiKey ?? "").Trim()); }
+        // Only a key that was read or typed is written: "" deletes the credential.
+        try { _apiKey.Save(); }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"VsAgentic: Failed to store the speech key: {ex}");
@@ -106,6 +109,6 @@ public class DictationOptionsPage : DialogPage
     public override void LoadSettingsFromStorage()
     {
         base.LoadSettingsFromStorage();
-        _apiKey = null;
+        _apiKey.Forget();
     }
 }

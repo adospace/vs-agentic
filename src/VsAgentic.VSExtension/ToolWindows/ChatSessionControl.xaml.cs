@@ -1070,7 +1070,10 @@ public partial class ChatSessionControl : UserControl
         // Which clipboard formats lose to plain text is decided in TryRead: it
         // is the one place that knows whether what it found is a bitmap, which
         // text beats, or a file the user copied deliberately, which it does not.
-        if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        //
+        // Alt must be up: Windows reports AltGr as Ctrl+Alt, and AltGr+V types
+        // a character on many layouts (@ on the Slovenian one).
+        if (e.Key == Key.V && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.Control)
         {
             if (DataContext is ChatSessionViewModel vm)
             {

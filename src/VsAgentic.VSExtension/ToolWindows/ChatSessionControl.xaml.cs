@@ -363,6 +363,9 @@ public partial class ChatSessionControl : UserControl
     /// </summary>
     public void Shutdown()
     {
+        // A git or gh lookup for the @ menu must not outlive the window.
+        try { _gitLoadCts?.Cancel(); } catch (ObjectDisposedException) { }
+
         VSColorTheme.ThemeChanged -= OnThemeChanged;
         ChatZoom.Changed -= OnZoomChanged;
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
@@ -1248,19 +1251,27 @@ public partial class ChatSessionControl : UserControl
         var root = (DataContext as ChatSessionViewModel)?.WorkingDirectory;
         if (string.IsNullOrWhiteSpace(root)) return;
 
+        // The lookup of the previous opening is no longer wanted: its git and
+        // gh processes stop instead of running on to their time limit.
+        _gitLoadCts?.Cancel();
+        _gitLoadCts?.Dispose();
+        _gitLoadCts = new CancellationTokenSource();
+
         var generation = ++_gitLoadGeneration;
-        _ = LoadGitEntriesAsync(root!, generation);
+        _ = LoadGitEntriesAsync(root!, generation, _gitLoadCts.Token);
     }
 
-    private async Task LoadGitEntriesAsync(string root, int generation)
+    private CancellationTokenSource? _gitLoadCts;
+
+    private async Task LoadGitEntriesAsync(string root, int generation, CancellationToken ct)
     {
         try
         {
             // Off the UI thread: starting a process is not free, and there are
             // several.
-            var branchTask = Task.Run(() => GitReferences.GetBranchChangesAsync(root));
-            var commitsTask = Task.Run(() => GitReferences.GetRecentCommitsAsync(root, MaxCommitEntries));
-            var pullRequestsTask = Task.Run(() => GitReferences.GetOpenPullRequestsAsync(root, MaxPullRequestEntries));
+            var branchTask = Task.Run(() => GitReferences.GetBranchChangesAsync(root, ct));
+            var commitsTask = Task.Run(() => GitReferences.GetRecentCommitsAsync(root, MaxCommitEntries, ct));
+            var pullRequestsTask = Task.Run(() => GitReferences.GetOpenPullRequestsAsync(root, MaxPullRequestEntries, ct));
 
             var branch = await branchTask;
             var commits = await commitsTask;

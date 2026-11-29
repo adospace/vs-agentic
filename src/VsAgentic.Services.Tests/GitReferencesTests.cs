@@ -109,6 +109,124 @@ public class GitReferencesTests
     }
 
     [Fact]
+    public void Commit_IsReadByItsFullHash()
+    {
+        var commit = ChatGitAttachment.Commit("2ecd1a1ef474b084831a8d6a5bff02f4266a825d", "Fix it");
+
+        Assert.Equal("Commit 2ecd1a1", commit.DisplayName);
+        // Seven characters can name more than one commit in a large repository.
+        Assert.Contains("`git show 2ecd1a1ef474b084831a8d6a5bff02f4266a825d`", commit.PromptLine);
+    }
+
+    [Fact]
+    public void Branch_WithANameAShellWouldRun_IsReadByItsCommit()
+    {
+        const string tip = "1111111111111111111111111111111111111111";
+        const string baseTip = "2222222222222222222222222222222222222222";
+        var branch = ChatGitAttachment.Branch("x$(touch pwned);y", "origin/main", 1, 1, 0, tip, baseTip);
+
+        Assert.Contains($"`git diff origin/main...{tip}`", branch.PromptLine);
+        Assert.Contains($"`git log origin/main..{tip}`", branch.PromptLine);
+        // The text still says which branch it is.
+        Assert.Contains("`x$(touch pwned);y`", branch.PromptLine);
+        Assert.DoesNotContain("...x$(", branch.PromptLine);
+    }
+
+    [Fact]
+    public void Branch_WithoutItsCommit_IsReadAsHead()
+    {
+        var branch = ChatGitAttachment.Branch("a|b", "origin/main");
+
+        Assert.Contains("`git diff origin/main...HEAD`", branch.PromptLine);
+    }
+
+    [Fact]
+    public void Branch_AgainstABaseAShellWouldRun_UsesTheBaseCommit()
+    {
+        const string baseTip = "3333333333333333333333333333333333333333";
+        var branch = ChatGitAttachment.Branch("feature/x", "origin/ma`in", 1, 1, 0, null, baseTip);
+
+        Assert.Contains($"`git diff {baseTip}...feature/x`", branch.PromptLine);
+        // A backtick in a name does not break its code span.
+        Assert.Contains("``origin/ma`in``", branch.PromptLine);
+    }
+
+    [Theory]
+    [InlineData("feature/x", true)]
+    [InlineData("origin/main", true)]
+    [InlineData("release-1.2_rc", true)]
+    [InlineData("2ecd1a1ef474b084831a8d6a5bff02f4266a825d", true)]
+    [InlineData("x$(id)", false)]
+    [InlineData("a;b", false)]
+    [InlineData("a|b", false)]
+    [InlineData("a`b", false)]
+    [InlineData("it's", false)]
+    [InlineData("-n", false)]          // read as an option
+    [InlineData("a..b", false)]        // read as a range
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsSafeRef_AcceptsPlainNamesOnly(string? name, bool safe)
+    {
+        Assert.Equal(safe, ChatGitAttachment.IsSafeRef(name));
+    }
+
+    [Fact]
+    public async Task ABranchWithShellCharactersInARealRepository_IsAttachedByCommit()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "vsagentic-git-ref-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Git(folder, "init", "-q", "-b", "main");
+            Git(folder, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base");
+            // Git allows these in a branch name; a shell runs them.
+            Git(folder, "checkout", "-q", "-b", "fix$(touch_pwned)`x`;y");
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "a\n");
+            Git(folder, "add", "a.txt");
+            Git(folder, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "change");
+            var tip = Git(folder, "rev-parse", "HEAD").Trim();
+
+            var branch = await GitReferences.GetBranchChangesAsync(folder);
+
+            Assert.NotNull(branch);
+            Assert.Equal("fix$(touch_pwned)`x`;y", branch!.Title);
+            Assert.Equal("1 file +1 −0", branch.Scope);
+            Assert.Contains($"`git diff main...{tip}`", branch.PromptLine);
+        }
+        finally
+        {
+            try { DeleteTree(folder); } catch (IOException) { }
+        }
+    }
+
+    private static string Git(string folder, params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("git")
+        {
+            WorkingDirectory = folder,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.Arguments = string.Join(" ", Array.ConvertAll(args, a => "\"" + a.Replace("\"", "\\\"") + "\""));
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var output = p.StandardOutput.ReadToEnd();
+        var error = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException("git " + string.Join(" ", args) + ": " + error);
+        return output;
+    }
+
+    // Git marks its object files read-only.
+    private static void DeleteTree(string folder)
+    {
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Fact]
     public void SameReference_SameSourcePath()
     {
         Assert.Equal(

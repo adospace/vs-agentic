@@ -55,6 +55,12 @@ public sealed class ClaudeCliProcessHost : IDisposable
     private string? _mcpConfigTempPath;
     private string? _settingsTempPath;
 
+    /// <summary>
+    /// "Allow for this session" rules of this chat. They outlive one process:
+    /// each new one gets them in its <c>--settings</c> file.
+    /// </summary>
+    public SessionRuleMemory SessionRules { get; } = new();
+
     // The shutdown of the previous run. A new run waits for it, because the
     // old CLI may still be writing the conversation the new one resumes.
     private Task _shutdown = Task.CompletedTask;
@@ -124,7 +130,8 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         // Start the in-process pipe server before launching the CLI so the
         // MCP helper can connect immediately.
-        _pipeServer = new PermissionPipeServer(_permissionBroker, _questionBroker, _ideContext, _logger);
+        // Through SessionRules, which remembers what the user allows for the session.
+        _pipeServer = new PermissionPipeServer(SessionRules.Wrap(_permissionBroker), _questionBroker, _ideContext, _logger);
         _pipeServer.Start();
 
         var helperExePath = ResolveHelperExePath(_logger);
@@ -150,8 +157,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         // Same reason for a file: a JSON string loses its quotes on the way
         // through cmd.exe when the CLI is a .cmd shim.
-        var settingsJson = _options.CommitAttribution.ToSettingsJson(
-            _options.CommitAttributionText, _options.PullRequestAttributionText);
+        var sessionRules = SessionRules.Rules;
+        var settingsJson = SessionRuleMemory.MergeIntoSettings(
+            _options.CommitAttribution.ToSettingsJson(_options.CommitAttributionText, _options.PullRequestAttributionText),
+            sessionRules);
+        if (sessionRules.Count > 0)
+            _logger.LogInformation("[ClaudeCli] Session rules carried into this process: {Rules}",
+                string.Join(", ", sessionRules.Select(r => r.Display)));
         if (settingsJson is not null)
         {
             _settingsTempPath = Path.Combine(Path.GetTempPath(), $"vsagentic-settings-{Guid.NewGuid():N}.json");

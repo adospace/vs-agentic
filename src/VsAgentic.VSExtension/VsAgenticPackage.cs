@@ -396,7 +396,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // A zoom typed here applies to the open chats now, not at the next
         // start. ChatZoom.Changed then saves the snapped value back, so the
-        // page shows a zoom step (137 becomes 140). Saving does not raise
+        // page shows a zoom step (137 becomes 125). Saving does not raise
         // Applied, so this does not run again.
         ChatZoom.Set(optionsPage.ZoomPercent / 100.0);
 

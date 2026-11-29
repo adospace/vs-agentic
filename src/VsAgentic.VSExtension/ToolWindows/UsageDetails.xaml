@@ -10,6 +10,13 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
+        <!-- A part of the panel that Tab stops on, so a screen reader reads
+             its AutomationProperties.Name. The panel only shows values. -->
+        <Style x:Key="ReadableStyle" TargetType="FrameworkElement">
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="True"/>
+        </Style>
+
         <!-- A thin level gauge. Nothing is written on it, so the fill is
              opaque, unlike the status bar meter. The colour follows the
              row's Level, with the status bar's thresholds. -->
@@ -50,9 +57,14 @@
         </Style>
 
         <!-- One gauge: title on the left, when it resets and the reading on
-             the right, the bar below. -->
+             the right, the bar below. A tab stop, so a screen reader can reach
+             it; the tooltip says why a row reads "Not reported". -->
         <DataTemplate x:Key="LimitRowTemplate">
-            <StackPanel Margin="0,0,0,12">
+            <StackPanel Margin="0,0,0,12"
+                        Style="{StaticResource ReadableStyle}"
+                        AutomationProperties.Name="{Binding Spoken}"
+                        AutomationProperties.HelpText="{Binding Why}"
+                        ToolTip="{Binding Why}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -105,7 +117,7 @@
 
         <!-- A label and its value on one line, with a faint rule below, as in
              a table. -->
-        <Style x:Key="TableRowStyle" TargetType="Border">
+        <Style x:Key="TableRowStyle" TargetType="Border" BasedOn="{StaticResource ReadableStyle}">
             <Setter Property="Padding" Value="0,4"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="BorderBrush"
@@ -118,7 +130,11 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+    <!-- Tab and Shift+Tab go round the panel's rows; Escape closes it
+         (ChatSessionControl.xaml.cs). -->
+    <Border KeyboardNavigation.TabNavigation="Cycle"
+            KeyboardNavigation.DirectionalNavigation="Cycle"
+            Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
             BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
             BorderThickness="1"
             CornerRadius="4"
@@ -158,7 +174,14 @@
 
             <!-- This session: what it cost and how well the cache served it. -->
             <TextBlock Text="This session" Style="{StaticResource SectionTitleStyle}"/>
-            <Grid Margin="0,0,0,10">
+            <Grid Margin="0,0,0,10"
+                  Style="{StaticResource ReadableStyle}">
+                <AutomationProperties.Name>
+                    <MultiBinding StringFormat="This session: cost {0}, cache hit {1}">
+                        <Binding Path="SessionCostDisplay"/>
+                        <Binding Path="CacheHitDisplay"/>
+                    </MultiBinding>
+                </AutomationProperties.Name>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -173,40 +196,49 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Tokens by kind, for the model of this session. -->
-            <Border Style="{StaticResource TableRowStyle}">
+            <!-- Tokens by kind, for every turn of the session. The session may
+                 have switched models, and the totals are not kept per model,
+                 so the header names no model. -->
+            <Border Style="{StaticResource TableRowStyle}"
+                    Focusable="False"
+                    KeyboardNavigation.IsTabStop="False">
                 <Grid>
                     <TextBlock Text="Breakdown" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding ModelDisplay}"
+                    <TextBlock Text="All turns, all models"
                                HorizontalAlignment="Right"
                                Style="{StaticResource GrayTextStyle}"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource TableRowStyle}">
+            <Border Style="{StaticResource TableRowStyle}"
+                    AutomationProperties.Name="{Binding InputTokensDisplay, StringFormat='Input: {0} tokens'}">
                 <Grid>
                     <TextBlock Text="Input" Style="{StaticResource GrayTextStyle}"/>
                     <TextBlock Text="{Binding InputTokensDisplay}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource TableRowStyle}">
+            <Border Style="{StaticResource TableRowStyle}"
+                    AutomationProperties.Name="{Binding OutputTokensDisplay, StringFormat='Output: {0} tokens'}">
                 <Grid>
                     <TextBlock Text="Output" Style="{StaticResource GrayTextStyle}"/>
                     <TextBlock Text="{Binding OutputTokensDisplay}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource TableRowStyle}">
+            <Border Style="{StaticResource TableRowStyle}"
+                    AutomationProperties.Name="{Binding CacheReadTokensDisplay, StringFormat='Cache read: {0} tokens'}">
                 <Grid>
                     <TextBlock Text="Cache read" Style="{StaticResource GrayTextStyle}"/>
                     <TextBlock Text="{Binding CacheReadTokensDisplay}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource TableRowStyle}">
+            <Border Style="{StaticResource TableRowStyle}"
+                    AutomationProperties.Name="{Binding CacheWriteTokensDisplay, StringFormat='Cache write: {0} tokens'}">
                 <Grid>
                     <TextBlock Text="Cache write" Style="{StaticResource GrayTextStyle}"/>
                     <TextBlock Text="{Binding CacheWriteTokensDisplay}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource TableRowStyle}" BorderThickness="0">
+            <Border Style="{StaticResource TableRowStyle}" BorderThickness="0"
+                    AutomationProperties.Name="{Binding SessionTokensDisplay, StringFormat='Total, all turns and models: {0} tokens'}">
                 <Grid>
                     <TextBlock Text="Total" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding SessionTokensDisplay}"

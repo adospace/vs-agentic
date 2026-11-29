@@ -118,6 +118,13 @@ public partial class ChatSessionViewModel
     private static readonly Regex PanelCommandRe = new Regex(
         @"^/(model|effort|fast)(?:\s+(\S+))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // The CLI's "/clear" and its aliases, with an optional session name.
+    private static readonly Regex ClearCommandRe = new Regex(
+        @"^/(clear|reset|new)(?:\s.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+
+    /// <summary>True when the message starts a new conversation in the CLI.</summary>
+    private static bool IsClearCommand(string message) => ClearCommandRe.IsMatch(message);
+
     /// <summary>
     /// Opens the model panel; false when the view cannot show it (its button
     /// is hidden in a narrow window). Set by the view.

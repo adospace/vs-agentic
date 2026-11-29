@@ -251,6 +251,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     // whether the user changed it or only another option.
     private DebuggerAccessLevel _appliedDebuggerAccess = DebuggerAccessLevel.Off;
 
+    // The zoom percent last applied or saved, so OnOptionsApplied can tell
+    // whether the user typed a new zoom or only changed another option.
+    private int _appliedZoomPercent = 100;
+
     private void InitializeZoom()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
@@ -262,6 +266,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         _appliedDebuggerAccess = optionsPage.DebuggerAccess;
 
         ChatZoom.Initialize(optionsPage.ZoomPercent / 100.0);
+        _appliedZoomPercent = optionsPage.ZoomPercent;
 
         // Coalesced rather than written per step: SaveSettingsToStorage
         // reflects over the whole page and hits the settings store, and one
@@ -279,6 +284,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             _zoomSaveTimer.Start();
         };
         ChatZoom.Changed += _persistZoom;
+
+        // A value that is not a step (saved before snapping was written back)
+        // is replaced by the step the chats use, so the page shows that.
+        if (optionsPage.ZoomPercent != (int)Math.Round(ChatZoom.Level * 100))
+            SaveZoomSetting(optionsPage);
     }
 
     /// <summary>
@@ -367,6 +377,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         try
         {
             optionsPage.ZoomPercent = (int)Math.Round(ChatZoom.Level * 100);
+            _appliedZoomPercent = optionsPage.ZoomPercent;
             optionsPage.SaveSettingsToStorage();
         }
         catch (Exception ex)
@@ -395,10 +406,16 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         _appliedDebuggerAccess = optionsPage.DebuggerAccess;
 
         // A zoom typed here applies to the open chats now, not at the next
-        // start. ChatZoom.Changed then saves the snapped value back, so the
-        // page shows a zoom step (137 becomes 125). Saving does not raise
+        // start. Only when the user typed one: applying another option leaves
+        // the zoom alone. The snapped step is saved back at once, so the page
+        // shows it (137 becomes 125), also when 137 snaps to the step already
+        // in use and the level does not change. Saving does not raise
         // Applied, so this does not run again.
-        ChatZoom.Set(optionsPage.ZoomPercent / 100.0);
+        if (optionsPage.ZoomPercent != _appliedZoomPercent)
+        {
+            ChatZoom.Set(optionsPage.ZoomPercent / 100.0);
+            SaveZoomSetting(optionsPage);
+        }
 
         foreach (var kvp in _sessionWindowMap)
         {

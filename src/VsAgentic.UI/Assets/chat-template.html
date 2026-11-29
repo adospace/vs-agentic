@@ -756,8 +756,9 @@ html, body {
     padding-right: 36px;
 }
 .quote-block:hover .quote-copy-btn { opacity: 1; }
-/* Copy button for inline code. One button for the whole page, placed after the
-   code span under the pointer, so the text around the span does not move. */
+/* Copy button for inline code. One button for the whole page, placed above the
+   end of the code span under the pointer, so the text around the span neither
+   moves nor is covered. */
 .inline-copy-btn {
     position: fixed;
     display: none;
@@ -2678,15 +2679,19 @@ function showInlineCopy(code) {
         btn.classList.remove('copied');
     }
     _inlineCopyCode = code;
-    // A span that wraps has one box per line; the button goes after the last.
+    // A span that wraps has one box per line; the button goes over the end of
+    // the last. Above the line, not after the span: after it, the button would
+    // cover the words that follow, which the user is reading. Below the line
+    // when there is no room above.
     var rects = code.getClientRects();
     if (!rects.length) return;
     var r = rects[rects.length - 1];
     var size = 18;
-    var left = r.right + 2;
-    if (left + size > window.innerWidth - 2) left = Math.max(2, r.right - size);
-    btn.style.left = left + 'px';
-    btn.style.top = Math.round(r.top + (r.height - size) / 2) + 'px';
+    var left = Math.min(Math.max(2, r.right - size), window.innerWidth - size - 2);
+    var top = r.top - size - 2;
+    if (top < 2) top = r.bottom + 2;
+    btn.style.left = Math.round(left) + 'px';
+    btn.style.top = Math.round(top) + 'px';
     btn.classList.add('visible');
 }
 

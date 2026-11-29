@@ -1024,10 +1024,16 @@
                                  as the text Tab puts there. It wraps, unlike the
                                  placeholder: the CLI keeps it under 100 characters,
                                  and the row grows to fit. The brush is set in code,
-                                 see ApplyPromptSuggestionBrush. -->
+                                 see ApplyPromptSuggestionBrush.
+
+                                 TabNavigation="None": while it is collapsed, WPF's Tab
+                                 navigation goes into the InlineUIContainer and comes
+                                 back to the input box, so Tab could not leave the box.
+                                 "None" makes Tab skip what is inside. -->
                             <TextBlock Margin="11,6,8,6"
                                        VerticalAlignment="Top"
                                        IsHitTestVisible="False"
+                                       KeyboardNavigation.TabNavigation="None"
                                        FontSize="13"
                                        TextWrapping="Wrap"
                                        Foreground="{DynamicResource PromptSuggestionBrush}">

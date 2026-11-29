@@ -568,6 +568,36 @@ public partial class ChatSessionControl : UserControl
         }
     }
 
+    /// <summary>
+    /// Puts the suggested prompt into the empty input box, ready to edit or
+    /// send. False with text in the box or no suggestion.
+    /// </summary>
+    private bool TryAcceptPromptSuggestion()
+    {
+        if (!string.IsNullOrEmpty(InputTextBox.Text) ||
+            DataContext is not ChatSessionViewModel { PromptSuggestion: { } suggestion })
+        {
+            return false;
+        }
+
+        InputTextBox.Text = suggestion;
+        InputTextBox.CaretIndex = suggestion.Length;
+        return true;
+    }
+
+    /// <summary>
+    /// The suggestion lies over the input box. A click on the Tab chip takes
+    /// the suggestion; a click anywhere else on it focuses the box, as a click
+    /// on the box would.
+    /// </summary>
+    private void PromptSuggestion_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (PromptSuggestionChip.IsMouseOver) TryAcceptPromptSuggestion();
+        InputTextBox.Focus();
+        Keyboard.Focus(InputTextBox);
+        e.Handled = true;
+    }
+
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)
     {
         amount = Math.Max(0, Math.Min(1, amount));
@@ -1191,11 +1221,8 @@ public partial class ChatSessionControl : UserControl
         // send. With text in the box, or no suggestion, Tab moves focus on as
         // before.
         if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None &&
-            string.IsNullOrEmpty(InputTextBox.Text) &&
-            DataContext is ChatSessionViewModel { PromptSuggestion: { } suggestion })
+            TryAcceptPromptSuggestion())
         {
-            InputTextBox.Text = suggestion;
-            InputTextBox.CaretIndex = suggestion.Length;
             e.Handled = true;
             return;
         }

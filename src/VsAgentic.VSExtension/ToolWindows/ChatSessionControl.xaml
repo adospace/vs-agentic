@@ -1029,10 +1029,17 @@
                                  TabNavigation="None": while it is collapsed, WPF's Tab
                                  navigation goes into the InlineUIContainer and comes
                                  back to the input box, so Tab could not leave the box.
-                                 "None" makes Tab skip what is inside. -->
+                                 "None" makes Tab skip what is inside.
+
+                                 The Tab chip takes the suggestion on a click too, for
+                                 a user whose hand is on the mouse. A click on the text
+                                 only focuses the box, as if the text were not there,
+                                 so the box can still be clicked to type something
+                                 else. See PromptSuggestion_MouseDown. -->
                             <TextBlock Margin="11,6,8,6"
                                        VerticalAlignment="Top"
-                                       IsHitTestVisible="False"
+                                       Cursor="IBeam"
+                                       PreviewMouseLeftButtonDown="PromptSuggestion_MouseDown"
                                        KeyboardNavigation.TabNavigation="None"
                                        FontSize="13"
                                        TextWrapping="Wrap"
@@ -1053,11 +1060,24 @@
                                 </TextBlock.Style>
                                 <Run Text="{Binding PromptSuggestion, Mode=OneWay}"/>
                                 <InlineUIContainer BaselineAlignment="Center">
-                                    <Border Margin="6,0,0,0"
+                                    <Border x:Name="PromptSuggestionChip"
+                                            Margin="6,0,0,0"
                                             Padding="4,0"
                                             CornerRadius="3"
                                             BorderThickness="1"
+                                            Cursor="Hand"
+                                            ToolTip="Use this prompt (Tab)"
                                             BorderBrush="{DynamicResource PromptSuggestionBrush}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <TextBlock Text="Tab"
                                                    FontSize="11"
                                                    Foreground="{DynamicResource PromptSuggestionBrush}"/>

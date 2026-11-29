@@ -97,6 +97,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     {
         await base.InitializeAsync(cancellationToken, progress);
         _instance = this;
+        InitializeLogging();
 
         await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
 
@@ -467,15 +468,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return answer == (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES;
     }
 
-    private ChatSessionViewModel CreateChatViewModel()
+    /// <summary>
+    /// Creates the one file logger that the package and all chats share. Each
+    /// chat used to create its own: the file of the previous chat stayed
+    /// locked, so every chat wrote to a new <c>_NNN</c> file.
+    /// </summary>
+    private static void InitializeLogging()
     {
-        ThreadHelper.ThrowIfNotOnUIThread();
-
-        var workingDir = _solutionDirectory
-            ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
-        var services = new ServiceCollection();
-
         var logPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "VsAgentic", "logs", "vsagentic-.log");
@@ -487,8 +486,21 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             .WriteTo.File(logPath, rollingInterval: Serilog.RollingInterval.Day,
                 outputTemplate: "{Timestamp:HH:mm:ss.fff} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}")
             .CreateLogger();
+    }
 
-        services.AddLogging(builder => builder.AddSerilog(dispose: true));
+    private ChatSessionViewModel CreateChatViewModel()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        var workingDir = _solutionDirectory
+            ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        var services = new ServiceCollection();
+
+        // The package owns the shared logger (see InitializeLogging). A chat
+        // must not dispose it: closing one chat would silence every other chat
+        // and the package for the rest of the Visual Studio session.
+        services.AddLogging(builder => builder.AddSerilog(dispose: false));
 
         // Read persisted settings from Tools → Options → VsAgentic
         var optionsPage = (VsAgenticOptionsPage?)GetDialogPage(typeof(VsAgenticOptionsPage));
@@ -1153,6 +1165,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 }
                 _solutionEventsCookie = 0;
             }
+
+            Log.CloseAndFlush();
         }
         base.Dispose(disposing);
     }

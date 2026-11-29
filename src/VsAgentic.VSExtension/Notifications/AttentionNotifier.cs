@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using Microsoft.VisualStudio.Shell;
+using VsAgentic.Services.Services;
 using VsAgentic.UI.ViewModels;
 using VsAgentic.UI.ViewModels.Banners;
 using VsAgentic.VSExtension.Options;
@@ -30,7 +31,7 @@ internal sealed class AttentionNotifier : IDisposable
     private readonly Func<SessionInfo, Task> _openSession;
     private readonly Action<string, Exception?> _log;
     private readonly Dictionary<ChatSessionViewModel, Watch> _watches = new();
-    private bool _flashing;
+    private readonly TaskbarFlashState _flash = new();
 
     public AttentionNotifier(
         VsAgenticOptionsPage options,
@@ -81,17 +82,33 @@ internal sealed class AttentionNotifier : IDisposable
 
     private void OnActivityChanged(Watch watch)
     {
-        var activity = watch.ViewModel.Activity;
-        if (activity == watch.Activity) return;
-        watch.Activity = activity;
-
-        // Whatever the toast said is out of date now: the question is answered,
-        // the turn is seen, or the session moved on to the next thing.
-        _toast?.Remove(watch.Tag);
-        watch.Announced = false;
-
-        if (IsCallingBack(activity)) Announce(watch);
+        var action = watch.State.Change(ToAttention(watch.ViewModel.Activity), MainWindowAttention.IsInForeground());
+        Apply(watch, action);
         UpdateFlash();
+    }
+
+    private static AttentionActivity ToAttention(SessionActivity activity) => activity switch
+    {
+        SessionActivity.Busy => AttentionActivity.Busy,
+        SessionActivity.AwaitingUser => AttentionActivity.AwaitingUser,
+        SessionActivity.Completed => AttentionActivity.Completed,
+        _ => AttentionActivity.Idle,
+    };
+
+    private void Apply(Watch watch, AttentionAction action)
+    {
+        switch (action)
+        {
+            case AttentionAction.Remove:
+                // Whatever the toast said is out of date now: the question is
+                // answered, the turn is seen, or the session moved on.
+                _toast?.Remove(watch.Tag);
+                break;
+            case AttentionAction.Announce:
+                _toast?.Remove(watch.Tag);
+                Announce(watch);
+                break;
+        }
     }
 
     // Windows raises Deactivated inside WM_ACTIVATEAPP, an input-synchronous
@@ -102,24 +119,23 @@ internal sealed class AttentionNotifier : IDisposable
 
     private void AnnounceWaiting()
     {
+        var inForeground = MainWindowAttention.IsInForeground();
         foreach (var watch in _watches.Values)
-        {
-            if (watch.Activity == SessionActivity.AwaitingUser && !watch.Announced)
-                Announce(watch);
-        }
+            Apply(watch, watch.State.Leave(inForeground));
         UpdateFlash();
     }
 
-    // Windows stops the flash itself when the window comes to the front; this
-    // only keeps the flag in step so the next announcement starts a new one.
-    private void OnApplicationActivated(object? sender, EventArgs e) => _flashing = false;
+    // Windows stops the flash when the main window comes to the front, but not
+    // when the user comes back through a floating tool window.
+    private void OnApplicationActivated(object? sender, EventArgs e)
+    {
+        if (_flash.Activated()) MainWindowAttention.Flash(false);
+    }
 
+    /// <summary>Shows the toast for the session's state, if that notification is on.</summary>
     private void Announce(Watch watch)
     {
-        if (MainWindowAttention.IsInForeground()) return;
-        watch.Announced = true;
-
-        var enabled = watch.Activity == SessionActivity.AwaitingUser
+        var enabled = watch.State.Activity == AttentionActivity.AwaitingUser
             ? _options.NotifyWhenWaiting
             : _options.NotifyWhenComplete;
         if (!enabled || _toast is null) return;
@@ -137,9 +153,9 @@ internal sealed class AttentionNotifier : IDisposable
             }).FileAndForget("VsAgentic/NotificationClick"));
     }
 
-    private static string Describe(Watch watch) => watch.Activity switch
+    private static string Describe(Watch watch) => watch.State.Activity switch
     {
-        SessionActivity.AwaitingUser => watch.ViewModel.ActiveBanner switch
+        AttentionActivity.AwaitingUser => watch.ViewModel.ActiveBanner switch
         {
             // The plan banner is a permission banner, so it goes first.
             PlanBannerViewModel => $"{AgentName} has a plan for you to review",
@@ -160,15 +176,11 @@ internal sealed class AttentionNotifier : IDisposable
     {
         var wanted = _options.FlashTaskbarButton
             && !MainWindowAttention.IsInForeground()
-            && _watches.Values.Any(w => w.Announced && IsCallingBack(w.Activity));
+            && _watches.Values.Any(w => w.State.IsCallingBack);
 
-        if (wanted == _flashing) return;
-        _flashing = wanted;
-        MainWindowAttention.Flash(wanted);
+        if (_flash.Update(wanted) is { } flash)
+            MainWindowAttention.Flash(flash);
     }
-
-    private static bool IsCallingBack(SessionActivity activity) =>
-        activity is SessionActivity.AwaitingUser or SessionActivity.Completed;
 
     public void Dispose()
     {
@@ -203,13 +215,8 @@ internal sealed class AttentionNotifier : IDisposable
         public string Tag { get; }
 
         public PropertyChangedEventHandler Handler { get; set; } = delegate { };
-        public SessionActivity Activity { get; set; } = SessionActivity.Idle;
 
-        /// <summary>
-        /// Whether the current state was announced, or deliberately not because
-        /// its notification is off. False while the user was in Visual Studio
-        /// when the state began, so leaving it still announces a question.
-        /// </summary>
-        public bool Announced { get; set; }
+        /// <summary>When the session calls the user back; see <see cref="SessionAttention"/>.</summary>
+        public SessionAttention State { get; } = new();
     }
 }

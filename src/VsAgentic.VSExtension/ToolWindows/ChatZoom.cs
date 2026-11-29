@@ -32,6 +32,22 @@ internal static class ChatZoom
     public static void Initialize(double level) => _level = ZoomLevels.Normalize(level);
 
     /// <summary>
+    /// Sets the level typed under Tools → Options, snapped to a step. Open
+    /// windows follow it. Returns false, and notifies nobody, when the snapped
+    /// level is the one already in use, so applying other options does not
+    /// flash the zoom reading in every chat.
+    /// </summary>
+    public static bool Set(double level)
+    {
+        var snapped = ZoomLevels.Normalize(level);
+        if (snapped == _level) return false;
+
+        _level = snapped;
+        Changed?.Invoke(_level);
+        return true;
+    }
+
+    /// <summary>
     /// Moves one step in (+1), one step out (-1), or back to 100% (0).
     /// </summary>
     public static void Step(int direction)

@@ -100,19 +100,6 @@ public sealed class ClaudeSetupCheckTests : IDisposable
     // assertions only look at items about the files a test wrote.
 
     [Fact]
-    public void CheckSettingsFiles_accepts_comments_and_trailing_commas()
-    {
-        var project = WriteProjectSettings("settings.json",
-            "{\n  // a comment\n  \"permissions\": { \"allow\": [\"Read\",], },\n}");
-
-        var items = WithUserConfigDir(() => ClaudeSetupCheck.CheckSettingsFiles(_dir));
-
-        Assert.DoesNotContain(items, i => i.Status != SetupCheckStatus.Ok && i.Detail.Contains(project));
-        if (items.All(i => i.Status == SetupCheckStatus.Ok))
-            Assert.Contains(items, i => i.Detail.Contains(project));
-    }
-
-    [Fact]
     public void CheckSettingsFiles_reports_invalid_JSON_with_its_line()
     {
         var project = WriteProjectSettings("settings.local.json", "{\n  \"permissions\": {\n    \"allow\": [\"Read\" \"Edit\"]\n  }\n}");

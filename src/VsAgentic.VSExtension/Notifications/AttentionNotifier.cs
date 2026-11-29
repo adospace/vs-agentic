@@ -82,15 +82,20 @@ internal sealed class AttentionNotifier : IDisposable
 
     private void OnActivityChanged(Watch watch)
     {
-        var action = watch.State.Change(ToAttention(watch.ViewModel.Activity), MainWindowAttention.IsInForeground());
+        var action = watch.State.Change(ToAttention(watch.ViewModel), MainWindowAttention.IsInForeground());
         Apply(watch, action);
         UpdateFlash();
     }
 
-    private static AttentionActivity ToAttention(SessionActivity activity) => activity switch
+    // A turn that ends while tasks it started still run has not finished the
+    // work: when the last task ends, the CLI starts a turn of its own to report
+    // it, and that turn's end is the one announced. The end of the task list is
+    // not watched, because that turn begins only seconds after it.
+    private static AttentionActivity ToAttention(ChatSessionViewModel viewModel) => viewModel.Activity switch
     {
         SessionActivity.Busy => AttentionActivity.Busy,
         SessionActivity.AwaitingUser => AttentionActivity.AwaitingUser,
+        SessionActivity.Completed when viewModel.HasBackgroundTasks => AttentionActivity.Busy,
         SessionActivity.Completed => AttentionActivity.Completed,
         _ => AttentionActivity.Idle,
     };

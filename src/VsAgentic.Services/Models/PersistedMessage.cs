@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using VsAgentic.Services.Abstractions;
 
 namespace VsAgentic.Services.Models;
@@ -36,6 +37,16 @@ public class PersistedMessage
     /// step's diff. Null for other steps and in sessions saved before diffs.
     /// </summary>
     public FileChange? FileChange { get; set; }
+
+    /// <summary>
+    /// On the line for a background task that ended, and on the mark of the
+    /// turn the CLI started for it: the <see cref="StepId"/> of the step that
+    /// started the task. Not the <see cref="StepId"/> of this message, which
+    /// names a step. Null for every other message and in sessions saved
+    /// before, and then left out of the JSON.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TaskStepId { get; set; }
 
     public DateTime CreatedUtc { get; set; }
 }

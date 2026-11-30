@@ -394,6 +394,22 @@ html, body {
     color: var(--text-muted);
 }
 .notice-icon { font-weight: bold; }
+/* One line however long the text: the part in quotes (a command, a task's
+   description) shrinks to an ellipsis, the outcome after it stays in view. */
+.notice-text {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+}
+.notice-text > span { flex: none; }
+.notice-text > .notice-quoted {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.msg-notice > .file-link { flex: none; }
 .notice-Success .notice-icon { color: var(--success); }
 .notice-Error .notice-icon { color: var(--error); }
 .notice-Info .notice-icon { color: var(--text-muted); }
@@ -1648,7 +1664,7 @@ function addMessage(id, type, dataJson) {
         icon.textContent = NOTICE_ICONS[data.Status] || NOTICE_ICONS.Info;
         var text = document.createElement('span');
         text.className = 'notice-text';
-        text.textContent = data.Content || '';
+        fillNoticeText(text, data.Content || '');
         div.appendChild(icon);
         div.appendChild(text);
         // A shell command that ran in the background: the file the CLI wrote
@@ -1852,6 +1868,27 @@ function updateStatus(id, status, expanderTitle) {
 }
 
 var NOTICE_ICONS = { Success: '✓', Error: '✗', Info: '■' };
+
+// The CLI's line for a background command quotes the whole command, which can
+// be a script many lines long: Background command "…" completed (exit code 0).
+// The notice keeps to one line: the quoted part shrinks to an ellipsis, the
+// words around it stay, and the whole text is the tooltip and what Copy takes.
+function fillNoticeText(text, content) {
+    text.textContent = '';
+    text.title = content;
+    var first = content.indexOf('"');
+    var last = content.lastIndexOf('"');
+    var parts = first >= 0 && last > first
+        ? [content.slice(0, first + 1), content.slice(first + 1, last), content.slice(last)]
+        : ['', content, ''];
+    parts.forEach(function(part, i) {
+        if (i !== 1 && !part) return;
+        var span = document.createElement('span');
+        if (i === 1) span.className = 'notice-quoted';
+        span.textContent = part.replace(/\s+/g, ' ');
+        text.appendChild(span);
+    });
+}
 
 var BG_LABELS = {
     Running: '⧗ running in background',
@@ -2478,7 +2515,7 @@ function getMessageText(msgEl) {
         return tc ? tc.textContent : '';
     } else if (type === 'Notice') {
         var nt = msgEl.querySelector('.notice-text');
-        return nt ? nt.textContent : '';
+        return nt ? (nt.title || nt.textContent) : '';
     }
     return '';
 }

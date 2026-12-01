@@ -128,8 +128,12 @@ public partial class ChatSessionViewModel
     {
         RemoteControlState.Off => "Off. Turn it on to continue this chat from the Claude app or claude.ai.",
         RemoteControlState.Starting => "Opening the remote session…",
-        RemoteControlState.Ready => "Open. Scan the code or open the link on your phone.",
-        RemoteControlState.Connected => "Connected. Messages sent from there run in this chat.",
+        // Scanning the code opens the Claude app, but not the session
+        // (measured 1. 12. 2026): the session is listed under Code.
+        RemoteControlState.Ready =>
+            "Open. In the Claude app, open Code and pick this session.",
+        RemoteControlState.Connected =>
+            "Connected. In the Claude app, open Code and pick this session. Messages sent from there run in this chat.",
         RemoteControlState.Paused => "Claude Code stopped. The session opens again with the next message.",
         RemoteControlState.Failed => "Could not open the remote session.",
         _ => "",

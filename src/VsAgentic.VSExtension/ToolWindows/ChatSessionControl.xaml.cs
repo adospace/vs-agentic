@@ -696,6 +696,10 @@ public partial class ChatSessionControl : UserControl
 
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
 
+    // The Remote button: a click opens the switch, the address and its QR code.
+    private void OnRemoteControlClick(object sender, RoutedEventArgs e) =>
+        RemoteControlPopup.IsOpen = !RemoteControlPopup.IsOpen;
+
     // The Debugger switch: a click opens the three levels.
     private void OnDebuggerAccessClick(object sender, RoutedEventArgs e) =>
         DebuggerAccessPopup.IsOpen = !DebuggerAccessPopup.IsOpen;

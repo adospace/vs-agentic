@@ -23,6 +23,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <controls:AttachmentPreviewConverter x:Key="AttachmentPreviewConverter"/>
         <controls:MinWidthVisibilityConverter x:Key="MinWidth"/>
+        <controls:QrCodeImageConverter x:Key="QrCodeImage"/>
 
         <!-- Flashes the status bar: a gray layer over its background fades in
              and out. The opacity of the layer is animated, not the background
@@ -1235,6 +1236,134 @@
                                                         </StackPanel>
                                                     </Grid>
                                                 </Button>                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+
+                                    <!-- Remote control: this chat continued from the
+                                         Claude app or claude.ai. Shown when Options
+                                         allow it, and while it is on. A click opens
+                                         the switch, the address and its QR code.
+                                         The border is there while it is on. -->
+                                    <Button x:Name="RemoteControlButton"
+                                            Margin="2,0,0,0"
+                                            Height="22"
+                                            FontSize="11"
+                                            Cursor="Hand"
+                                            Click="OnRemoteControlClick"
+                                            Visibility="{Binding ShowRemoteControl, Converter={StaticResource BoolToVis}}"
+                                            AutomationProperties.Name="Remote Control"
+                                            AutomationProperties.HelpText="{Binding RemoteControlStateText}">
+                                        <Button.ToolTip>
+                                            <TextBlock Text="{Binding RemoteControlStateText}"/>
+                                        </Button.ToolTip>
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Chrome"
+                                                        Background="Transparent"
+                                                        BorderThickness="1"
+                                                        BorderBrush="{DynamicResource {x:Static vs:VsBrushes.HighlightKey}}"
+                                                        CornerRadius="3"
+                                                        Padding="6,0"
+                                                        SnapsToDevicePixels="True">
+                                                    <TextBlock x:Name="Label"
+                                                               Text="{Binding RemoteControlButtonLabel}"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Chrome" Property="Background"
+                                                                Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="Chrome" Property="Background"
+                                                                Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsRemoteControlOn}" Value="False">
+                                                        <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
+                                                        <Setter TargetName="Label" Property="Foreground"
+                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <Popup x:Name="RemoteControlPopup"
+                                           PlacementTarget="{Binding ElementName=RemoteControlButton}"
+                                           Placement="Top"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade">
+                                        <Border Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="0,4"
+                                                Width="340"
+                                                SnapsToDevicePixels="True"
+                                                KeyboardNavigation.TabNavigation="Cycle"
+                                                TextElement.FontSize="11"
+                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                            <StackPanel>
+                                                <TextBlock Text="REMOTE CONTROL (THIS CHAT)" Style="{StaticResource PickerSectionStyle}"/>
+                                                <Grid Margin="12,0,12,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Text="Continue from your phone" FontSize="12"/>
+                                                        <TextBlock Text="{Binding RemoteControlStateText}"
+                                                                   TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1"
+                                                                  Style="{StaticResource PickerSwitchStyle}"
+                                                                  AutomationProperties.Name="Remote Control"
+                                                                  AutomationProperties.HelpText="{Binding RemoteControlStateText}"
+                                                                  Margin="10,0,0,0"
+                                                                  VerticalAlignment="Center"
+                                                                  IsChecked="{Binding IsRemoteControlOn}"/>
+                                                </Grid>
+
+                                                <TextBlock Text="{Binding RemoteControlError}"
+                                                           Margin="12,0,12,4"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasRemoteControlError, Converter={StaticResource BoolToVis}}"/>
+
+                                                <StackPanel Visibility="{Binding HasRemoteControlUrl, Converter={StaticResource BoolToVis}}">
+                                                    <Border Style="{StaticResource PickerDividerStyle}"/>
+                                                    <!-- Black on white in every theme, for the camera. -->
+                                                    <Image Source="{Binding RemoteControlUrl, Converter={StaticResource QrCodeImage}}"
+                                                           Width="180" Height="180"
+                                                           Margin="0,4"
+                                                           HorizontalAlignment="Center"
+                                                           RenderOptions.EdgeMode="Aliased"
+                                                           AutomationProperties.Name="QR code of the session address"/>
+                                                    <TextBlock Text="{Binding RemoteControlUrl}"
+                                                               Margin="12,0,12,4"
+                                                               TextWrapping="Wrap"
+                                                               FontFamily="Consolas, Cascadia Mono"
+                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    <Button Style="{StaticResource PickerRowStyle}"
+                                                            Command="{Binding CopyRemoteControlUrlCommand}"
+                                                            AutomationProperties.Name="Copy link">
+                                                        <TextBlock Text="Copy link" Margin="12,2" FontSize="12"/>
+                                                    </Button>
+                                                    <Button Style="{StaticResource PickerRowStyle}"
+                                                            Command="{Binding OpenRemoteControlUrlCommand}"
+                                                            AutomationProperties.Name="Open in browser">
+                                                        <TextBlock Text="Open in browser" Margin="12,2" FontSize="12"/>
+                                                    </Button>
+                                                </StackPanel>
+
+                                                <Border Style="{StaticResource PickerDividerStyle}"/>
+                                                <TextBlock Margin="12,0,12,4"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
+                                                           Text="Messages sent from the Claude app or claude.ai run here with this chat's permissions. Anyone signed in to your Claude account can send them."/>
+                                            </StackPanel>
                                         </Border>
                                     </Popup>
 

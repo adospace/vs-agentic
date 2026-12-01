@@ -185,7 +185,8 @@
                     <Button Content="Deny"
                             Style="{StaticResource DangerButtonStyle}"
                             Command="{Binding DenyCommand}"/>
-                    <Button Content="Other..."
+                    <Button x:Name="OtherButton"
+                            Content="Other..."
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding OtherCommand}"/>
                     <!-- A file edit: compare the file with the edit applied
@@ -250,9 +251,11 @@
                  right of Submit returns to the initial state. -->
             <StackPanel Margin="12,2,12,10"
                         Visibility="{Binding IsOtherMode, Converter={StaticResource BoolToVis}}">
-                <TextBox Style="{StaticResource BannerInputTextBoxStyle}"
+                <TextBox x:Name="AlternativeBox"
+                         Style="{StaticResource BannerInputTextBoxStyle}"
                          Text="{Binding AlternativeText, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Tell Claude what to do instead"/>
+                         ToolTip="Tell Claude what to do instead"
+                         IsVisibleChanged="AlternativeBox_IsVisibleChanged"/>
 
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"

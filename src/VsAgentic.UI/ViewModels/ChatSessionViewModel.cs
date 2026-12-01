@@ -428,9 +428,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             // A login banner can come up outside a turn, where BusyStatus
             // would still read "Thinking...".
             SessionActivity.AwaitingUser when !IsBusy => "Waiting for you",
-            // The row is one line of plain text, so the time joins the step here.
-            _ => BusyElapsed.Length == 0 ? BusyStatus : $"{BusyStatus} · {BusyElapsed}"
+            _ => BusyStatus
         };
+        // The time goes with the step: only while the row shows BusyStatus.
+        SessionInfo.ActivityElapsed = IsBusy ? BusyElapsed : string.Empty;
     }
 
     private void EnsureActivityTimer()
@@ -2207,6 +2208,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             SessionInfo.Activity = SessionActivity.Idle;
             SessionInfo.ActivityStatus = string.Empty;
+            SessionInfo.ActivityElapsed = string.Empty;
             SessionInfo.HasBackgroundTasks = false;
             // A dispatched update still in the queue must not bring it back.
             _sessionInfo = null;

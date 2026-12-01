@@ -1710,14 +1710,16 @@
              rule both live on the view model's StatusText, so a new state does
              not add a trigger here. Background and bar are set from code on
              every theme change (ApplyStatusStripBrushes), so the strip stands
-             apart from the conversation. Padding is 3 px less on the left to
-             keep the text where it was before the bar. -->
+             apart from the conversation. Margin and corners as the strip of
+             background tasks, so it lines up with the input box. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
+                Margin="6,4,6,0"
+                CornerRadius="4"
                 Background="{DynamicResource StatusStripBackgroundBrush}"
                 BorderBrush="{DynamicResource StatusStripAccentBrush}"
                 BorderThickness="3,0,0,0"
-                Padding="13,4,16,4">
+                Padding="7,4,10,4">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>

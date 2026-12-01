@@ -13,6 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VsAgentic.Services.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!--
       Strict-pin to [10.0.0] — the .NET 10 GA floor. Every VS 2026 patch
       ships 10.0.0.x with x >= 0, so compiling against the floor is

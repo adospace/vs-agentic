@@ -42,7 +42,7 @@ public sealed partial class ClaudeCliChatService
         if (init.McpServers is null)
         {
             items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "MCP servers",
-                "This CLI does not report its MCP servers, so it is not known whether the permission server connected."));
+                "This CLI does not report its MCP servers, so it is not known whether the Visual Studio tools connected."));
             return items;
         }
 
@@ -51,13 +51,13 @@ public sealed partial class ClaudeCliChatService
         {
             var log = Path.Combine(ClaudeCliProcessHost.HelperLogDirectory,
                 "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
-            items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Permission server in this chat",
-                $"Not connected (status {ours?.Status ?? "missing"}). Tools that need your approval stop the turn. " +
+            items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "Visual Studio tools in this chat",
+                $"Not connected (status {ours?.Status ?? "missing"}). Claude cannot read the Error List, the editor, symbols or the debugger. " +
                 $"Start a new chat; if it happens again, attach `{log}` to a bug report."));
         }
         else
         {
-            items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Permission server in this chat", "Connected."));
+            items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Visual Studio tools in this chat", "Connected."));
         }
 
         foreach (var server in init.McpServers.Where(s => s.Name != ClaudeCliProcessHost.PermissionServerName))

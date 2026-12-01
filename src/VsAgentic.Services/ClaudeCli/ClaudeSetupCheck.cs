@@ -16,7 +16,7 @@ namespace VsAgentic.Services.ClaudeCli;
 
 /// <summary>
 /// The part of the setup check that is about Claude Code: the CLI and its
-/// version, sign-in, VsAgentic's permission server, and the settings files
+/// version, sign-in, VsAgentic's MCP server for the IDE tools, and the settings files
 /// the CLI reads. Every check only reads; none of them starts a session or
 /// spends tokens.
 ///
@@ -129,13 +129,14 @@ public static class ClaudeSetupCheck
 
     /// <summary>
     /// Starts VsAgentic's MCP helper the way the CLI does, with a pipe of our
-    /// own, and sends it the MCP <c>initialize</c> request. Covers the three
+    /// own, and sends it the MCP <c>initialize</c> request. The helper serves
+    /// the IDE tools; permission requests do not depend on it. Covers the three
     /// ways it has failed before: not extracted, not loading its assemblies,
     /// and not reaching back to Visual Studio over the pipe.
     /// </summary>
     public static async Task<SetupCheckItem> CheckPermissionServerAsync(ILogger? logger, CancellationToken ct)
     {
-        const string title = "Permission server";
+        const string title = "Visual Studio tools";
         var logFile = Path.Combine(ClaudeCliProcessHost.HelperLogDirectory,
             "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
         var logHint = $" Its log is `{logFile}`.";
@@ -147,8 +148,8 @@ public static class ClaudeSetupCheck
         }
         catch (Exception ex)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title,
-                $"Could not be unpacked: {Quote(ex.Message)}. Tools that need your approval will not run. " +
+            return new SetupCheckItem(SetupCheckStatus.Warning, title,
+                $"Could not be unpacked: {Quote(ex.Message)}. Claude will not be able to read the Error List, the editor, symbols or the debugger. " +
                 "Check that `%LOCALAPPDATA%\\VsAgentic\\helpers` is writable and not blocked by antivirus.");
         }
 
@@ -186,18 +187,18 @@ public static class ClaudeSetupCheck
             }
             catch (Exception ex)
             {
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     $"`{helperPath}` did not start: {Quote(ex.Message)}. Antivirus may be blocking it.");
             }
             if (process is null)
-                return new SetupCheckItem(SetupCheckStatus.Error, title, $"`{helperPath}` did not start.");
+                return new SetupCheckItem(SetupCheckStatus.Warning, title, $"`{helperPath}` did not start.");
 
             var stderr = process.StandardError.ReadToEndAsync();
 
             if (await Task.WhenAny(connected, Task.Delay(HelperTimeout, ct)).ConfigureAwait(false) != connected)
             {
                 var exited = process.HasExited ? $" It exited with code {process.ExitCode}." : "";
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     $"Started, but did not connect back to Visual Studio in {HelperTimeout.TotalSeconds:0} seconds.{exited}{logHint}");
             }
             await connected.ConfigureAwait(false);
@@ -206,7 +207,7 @@ public static class ClaudeSetupCheck
             var hello = await WithTimeout(pipeReader.ReadLineAsync(), ct).ConfigureAwait(false);
             if (hello != secret)
             {
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     "Connected to Visual Studio but did not send the expected handshake." + logHint);
             }
 
@@ -234,7 +235,7 @@ public static class ClaudeSetupCheck
             if (!answered)
             {
                 var err = process.WaitForExit(2000) ? await stderr.ConfigureAwait(false) : "";
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     "Started and connected, but did not answer the MCP handshake" +
                     (string.IsNullOrWhiteSpace(err) ? "." : $": {Quote(err)}.") + logHint);
             }
@@ -244,7 +245,7 @@ public static class ClaudeSetupCheck
         }
         catch (TimeoutException)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title,
+            return new SetupCheckItem(SetupCheckStatus.Warning, title,
                 $"Did not answer in {HelperTimeout.TotalSeconds:0} seconds." + logHint);
         }
         catch (OperationCanceledException)
@@ -253,7 +254,7 @@ public static class ClaudeSetupCheck
         }
         catch (Exception ex)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title, $"Check failed: {Quote(ex.Message)}." + logHint);
+            return new SetupCheckItem(SetupCheckStatus.Warning, title, $"Check failed: {Quote(ex.Message)}." + logHint);
         }
         finally
         {

@@ -537,6 +537,39 @@ public partial class ChatSessionControl : UserControl
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
         ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyStatusStripBrushes();
+    }
+
+    /// <summary>
+    /// The strip under the chat that says what Claude is doing. Its background
+    /// is the window background with a little of the text color mixed in, so
+    /// it reads as a separate strip in any theme, also where all text has one
+    /// color. Not the accent tint the user's messages have: the strip must not
+    /// look like a message. The bar on its left takes the theme accent.
+    /// </summary>
+    private void ApplyStatusStripBrushes()
+    {
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var text = ShellPalette.TryGetColor("TextFillPrimary") is Color shellText
+            ? System.Drawing.Color.FromArgb(shellText.R, shellText.G, shellText.B)
+            : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey);
+
+        // A dark background needs more of the text color to show the same step.
+        var amount = RelativeLuminance(background) >= 0.5 ? 0.05 : 0.10;
+
+        Resources[StatusStripBackgroundKey] = FrozenBrush(Blend(background, text, amount));
+        Resources[StatusStripAccentKey] = FrozenBrush(PromptAccent(ThemeAccent()));
+    }
+
+    /// <summary>Resource keys the status strip in ChatSessionControl.xaml binds.</summary>
+    public const string StatusStripBackgroundKey = "StatusStripBackgroundBrush";
+    public const string StatusStripAccentKey = "StatusStripAccentBrush";
+
+    private static SolidColorBrush FrozenBrush(System.Drawing.Color color)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

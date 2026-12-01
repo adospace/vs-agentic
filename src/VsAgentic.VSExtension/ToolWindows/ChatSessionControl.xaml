@@ -1708,11 +1708,16 @@
 
         <!-- Status indicator. The wording per state and the empty-means-hidden
              rule both live on the view model's StatusText, so a new state does
-             not add a trigger here. -->
+             not add a trigger here. Background and bar are set from code on
+             every theme change (ApplyStatusStripBrushes), so the strip stands
+             apart from the conversation. Padding is 3 px less on the left to
+             keep the text where it was before the bar. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}"
-                Padding="16,4">
+                Background="{DynamicResource StatusStripBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusStripAccentBrush}"
+                BorderThickness="3,0,0,0"
+                Padding="13,4,16,4">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>

@@ -520,8 +520,9 @@ public partial class ChatSessionControl : UserControl
     };
 
     /// <summary>
-    /// The status row binds a color rather than a brush, because it flashes and
-    /// a themed brush is frozen. It has to follow the prompt box background above.
+    /// The status row binds a color rather than a brush; it used to animate that
+    /// color for its flash, which now fades a layer over it instead. It has to
+    /// follow the prompt box background above.
     /// </summary>
     private static readonly (object Key, string ShellColor)[] ChromeColors =
     {

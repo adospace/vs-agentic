@@ -24,15 +24,16 @@
         <controls:AttachmentPreviewConverter x:Key="AttachmentPreviewConverter"/>
         <controls:MinWidthVisibilityConverter x:Key="MinWidth"/>
 
-        <!-- Flashes the status bar background while waiting for input. To-only
-             animation with AutoReverse, so the themed base colour never has to
-             be restated here: it animates from whatever the brush currently is
-             and back. Keyframes can't carry a DynamicResource anyway (a
-             Storyboard is a Freezable), and VsBrushes keys resolve to a Brush,
-             not the Color a colour keyframe needs. -->
+        <!-- Flashes the status bar: a gray layer over its background fades in
+             and out. The opacity of the layer is animated, not the background
+             color. A color animation takes its start color when it begins and
+             keeps it, so after a theme change during the flash the bar pulsed
+             with the old theme's background. The layer leaves the background
+             to the theme at all times. At full strength it gives the same
+             gray, 40 % over the background, as the color animation did. -->
         <Storyboard x:Key="FlashStoryboard" RepeatBehavior="Forever" AutoReverse="True">
-            <ColorAnimation Storyboard.TargetProperty="Background.Color"
-                            To="#66808080" Duration="0:0:0.75"/>
+            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                             To="0.4" Duration="0:0:0.75"/>
         </Storyboard>
 
         <!-- Status bar pickers. Fully retemplated rather than merely unbordered:
@@ -987,35 +988,41 @@
                         <Border Grid.Row="2"
                                 BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
                                 BorderThickness="0,1,0,0">
-                            <!-- A local brush, not the shared VsBrushes one: the themed
-                                 brushes are frozen and can't be animated. -->
                             <Border.Background>
                                 <SolidColorBrush Color="{DynamicResource {x:Static vs:VsColors.ComboBoxBackgroundKey}}"/>
                             </Border.Background>
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Style.Triggers>
-                                        <!-- IsFlashing, not Activity: the view model already
-                                             folds the state and the user's Appearance switch
-                                             into one answer, so the switch logic stays in
-                                             one place as more states are added. -->
-                                        <DataTrigger Binding="{Binding IsFlashing}" Value="True">
-                                            <DataTrigger.EnterActions>
-                                                <BeginStoryboard x:Name="FlashBegin" Storyboard="{StaticResource FlashStoryboard}"/>
-                                            </DataTrigger.EnterActions>
-                                            <DataTrigger.ExitActions>
-                                                <StopStoryboard BeginStoryboardName="FlashBegin"/>
-                                            </DataTrigger.ExitActions>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+
+                                <!-- The flash: a gray layer under the buttons, see
+                                     FlashStoryboard. -->
+                                <Border Grid.ColumnSpan="3"
+                                        Background="#808080"
+                                        Opacity="0"
+                                        IsHitTestVisible="False">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <!-- IsFlashing, not Activity: the view model already
+                                                     folds the state and the user's Appearance switch
+                                                     into one answer, so the switch logic stays in
+                                                     one place as more states are added. -->
+                                                <DataTrigger Binding="{Binding IsFlashing}" Value="True">
+                                                    <DataTrigger.EnterActions>
+                                                        <BeginStoryboard x:Name="FlashBegin" Storyboard="{StaticResource FlashStoryboard}"/>
+                                                    </DataTrigger.EnterActions>
+                                                    <DataTrigger.ExitActions>
+                                                        <StopStoryboard BeginStoryboardName="FlashBegin"/>
+                                                    </DataTrigger.ExitActions>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
 
                                 <!-- Left of the status readings: the two ways of
                                      putting a file into the next message. They are

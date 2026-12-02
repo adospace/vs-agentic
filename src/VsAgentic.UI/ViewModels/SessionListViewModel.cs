@@ -127,10 +127,17 @@ public partial class SessionInfo : ObservableObject
     /// <summary>
     /// The line the row shows instead of "Last activity" while the session
     /// works, waits or runs background tasks. While a turn runs it is the same
-    /// text as the bar under the chat.
+    /// step as the bar under the chat; the time is in <see cref="ActivityElapsed"/>.
     /// </summary>
     [ObservableProperty]
     private string _activityStatus = string.Empty;
+
+    /// <summary>
+    /// The time since the turn started, shown after <see cref="ActivityStatus"/>
+    /// as its own element, as in the bar under the chat. Empty outside a turn.
+    /// </summary>
+    [ObservableProperty]
+    private string _activityElapsed = string.Empty;
 
     /// <summary>
     /// Commands started with run_in_background still run after the turn.

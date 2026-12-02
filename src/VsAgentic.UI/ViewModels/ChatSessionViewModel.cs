@@ -179,11 +179,16 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What the AI is doing right now, shown in the bar under the chat: the
-    /// step in flight and how long the turn has been running. A long task
-    /// reports itself here rather than by filling the transcript.
+    /// step in flight. A long task reports itself here rather than by filling
+    /// the transcript. How long the turn has been running is in
+    /// <see cref="BusyElapsed"/>, so the bar can show it as its own element.
     /// </summary>
     [ObservableProperty]
     private string _busyStatus = "Thinking...";
+
+    /// <summary>Time since the turn started ("45s", "2m 5s"); empty outside a turn.</summary>
+    [ObservableProperty]
+    private string _busyElapsed = "";
 
     /// <summary>
     /// When the current turn started. The bar counts from here, not from the
@@ -303,7 +308,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     /// <summary>Text for the indicator strip under the chat input; empty hides it.</summary>
     // While a turn runs, BusyStatus already covers both Busy and a banner being
-    // up (step or "Waiting for you", plus the elapsed time).
+    // up (step or "Waiting for you"); the elapsed time is in StatusElapsed.
     // After the turn, tasks it started can still run; the CLI starts a new turn
     // when they finish, so the session is not done yet.
     public string StatusText => Activity switch
@@ -314,6 +319,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         SessionActivity.Completed => "Done",
         _ => ""
     };
+
+    /// <summary>
+    /// The elapsed time shown after <see cref="StatusText"/>, apart from it, so
+    /// the step can end in an ellipsis while the time stays. Empty outside a turn.
+    /// </summary>
+    public string StatusElapsed => IsBusy ? BusyElapsed : "";
 
     /// <summary>
     /// Whether Claude works without waiting for the user: a turn in flight, or
@@ -343,6 +354,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         UpdateSessionInfoActivity();
     }
 
+    partial void OnBusyElapsedChanged(string value)
+    {
+        OnPropertyChanged(nameof(StatusElapsed));
+        UpdateSessionInfoActivity();
+    }
+
     partial void OnIsBusyChanged(bool value)
     {
         // Every turn end counts, not just clean ones and not just turns the
@@ -369,6 +386,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // be notified by hand for ChatSessionControl.xaml to see the change.
         OnPropertyChanged(nameof(Activity));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusElapsed));
         OnPropertyChanged(nameof(IsFlashing));
         OnPropertyChanged(nameof(IsWorking));
 
@@ -422,6 +440,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             SessionActivity.AwaitingUser when !IsBusy => "Waiting for you",
             _ => BusyStatus
         };
+        // The time goes with the step: only while the row shows BusyStatus.
+        SessionInfo.ActivityElapsed = IsBusy ? BusyElapsed : string.Empty;
     }
 
     private void EnsureActivityTimer()
@@ -465,21 +485,17 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (!IsBusy)
         {
             BusyStatus = "Thinking...";
+            BusyElapsed = "";
             return;
         }
 
-        var label = IsAwaitingUser
+        BusyStatus = IsAwaitingUser
             ? "Waiting for you"
             : _currentStep ?? "Thinking...";
 
-        if (_turnStartedUtc is null)
-        {
-            BusyStatus = label;
-            return;
-        }
-
-        var elapsed = DateTime.UtcNow - _turnStartedUtc.Value;
-        BusyStatus = $"{label} · {FormatElapsed(elapsed)}";
+        BusyElapsed = _turnStartedUtc is null
+            ? ""
+            : FormatElapsed(DateTime.UtcNow - _turnStartedUtc.Value);
     }
 
     /// <summary>
@@ -2213,6 +2229,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             SessionInfo.Activity = SessionActivity.Idle;
             SessionInfo.ActivityStatus = string.Empty;
+            SessionInfo.ActivityElapsed = string.Empty;
             SessionInfo.HasBackgroundTasks = false;
             // A dispatched update still in the queue must not bring it back.
             _sessionInfo = null;

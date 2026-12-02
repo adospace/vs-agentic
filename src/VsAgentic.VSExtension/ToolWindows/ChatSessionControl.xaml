@@ -1742,10 +1742,25 @@
                     <Ellipse/>
                     <Ellipse/>
                 </Canvas>
-                <TextBlock Text="{Binding StatusText}"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
-                           FontSize="12" FontStyle="Italic"/>
+                <!-- The step, then the elapsed time as its own element. Left
+                     aligned, the panel is only as wide as both texts; when the
+                     window is narrower, the time keeps its width and the step
+                     ends in an ellipsis. Tabular digits keep the step still
+                     while the time counts. The time takes the step's color,
+                     so the two always match. -->
+                <DockPanel HorizontalAlignment="Left">
+                    <TextBlock DockPanel.Dock="Right"
+                               Text="{Binding StatusElapsed}"
+                               Margin="12,0,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Foreground="{Binding Foreground, ElementName=StatusStepText}"
+                               FontSize="12"/>
+                    <TextBlock x:Name="StatusStepText"
+                               Text="{Binding StatusText}"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
+                               FontSize="12" FontStyle="Italic"/>
+                </DockPanel>
             </DockPanel>
         </Border>
 

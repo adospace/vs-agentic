@@ -245,9 +245,19 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         SessionActivity.AwaitingUser => IsWaitingAnimated,
         // The marker switch gates both forms, so turning it off stops the timer
         // rather than leaving it running against a prefix nothing will show.
-        SessionActivity.Completed => _options.ShowCompletedIndicator && _options.AnimateTitleWhenComplete,
+        SessionActivity.Completed => IsDoneShown && _options.ShowCompletedIndicator && _options.AnimateTitleWhenComplete,
         _ => false
     };
+
+    /// <summary>
+    /// Whether an unseen turn is shown as done: the Completed marker in the
+    /// caption and the flash of the status bar. Not while tasks the turn
+    /// started still run. When the last one ends, the CLI starts a turn of its
+    /// own to report it, and that turn's end shows it. The end of the task list
+    /// does not refresh the caption, because that turn begins only seconds
+    /// after it.
+    /// </summary>
+    private bool IsDoneShown => Activity == SessionActivity.Completed && !HasBackgroundTasks;
 
     /// <summary>
     /// The prefix for a state whose animation is switched off but which still
@@ -257,7 +267,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private string StaticPrefix => Activity switch
     {
         SessionActivity.AwaitingUser when !IsWaitingAnimated => AwaitingStaticPrefix,
-        SessionActivity.Completed when _options.ShowCompletedIndicator => CompletedStaticPrefix,
+        SessionActivity.Completed when IsDoneShown && _options.ShowCompletedIndicator => CompletedStaticPrefix,
         _ => ""
     };
 
@@ -325,7 +335,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsFlashing =>
         (Activity == SessionActivity.AwaitingUser && _options.FlashStatusBarWhileWaiting && !IsSessionFocused)
-        || (Activity == SessionActivity.Completed && _options.FlashStatusBarWhenComplete);
+        || (IsDoneShown && _options.FlashStatusBarWhenComplete);
 
     partial void OnBusyStatusChanged(string value)
     {

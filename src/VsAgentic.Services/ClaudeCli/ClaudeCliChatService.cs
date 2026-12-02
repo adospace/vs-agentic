@@ -508,7 +508,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     private UnsolicitedTurn BackgroundTaskTurn(CliTask? endedTask)
     {
         if (endedTask is not null)
-            return new UnsolicitedTurn(UnsolicitedTurnSource.BackgroundTask, endedTask.Description, endedTask.IsMonitor);
+            return new UnsolicitedTurn(UnsolicitedTurnSource.BackgroundTask, endedTask.Description, endedTask.IsMonitor,
+                EndedStepId: endedTask.StepId);
 
         CliTask[] monitors;
         lock (_tasks) { monitors = _tasks.Values.Where(t => t.IsMonitor).ToArray(); }

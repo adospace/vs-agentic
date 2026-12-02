@@ -640,7 +640,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     AddUnsolicitedTurnMark(ScheduledCheckTool, "Scheduled check");
                     break;
                 case UnsolicitedTurnSource.BackgroundTask:
-                    AddUnsolicitedTurnMark(BackgroundUpdateTool, BackgroundUpdateLabel(turn));
+                    AddUnsolicitedTurnMark(BackgroundUpdateTool, BackgroundUpdateLabel(turn), turn.EndedStepId);
                     break;
             }
         });
@@ -672,7 +672,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     // consecutive turns with the same label into one block, with this notice
     // as the boundary between them; it is saved, so a reopened session folds
     // them the same way. The title is the time of the turn.
-    private void AddUnsolicitedTurnMark(string toolName, string text)
+    //
+    // For a turn the end of a task started, the mark names the task's step,
+    // as the line for the end of the task does; the web view then shows the
+    // two as one line.
+    private void AddUnsolicitedTurnMark(string toolName, string text, string? endedStepId = null)
     {
         var id = $"check-{Guid.NewGuid():N}";
         var time = DateTime.Now.ToString("HH:mm");
@@ -692,7 +696,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             ToolName = toolName,
             Title = time,
             Content = text,
-            Status = OutputItemStatus.Info.ToString()
+            Status = OutputItemStatus.Info.ToString(),
+            TaskStepId = endedStepId
         });
         RequestScroll();
 
@@ -703,6 +708,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Title = time,
             Content = text,
             StatusText = OutputItemStatus.Info.ToString(),
+            TaskStepId = endedStepId,
             CreatedUtc = DateTime.UtcNow
         });
     }
@@ -754,7 +760,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             MessageBackgroundStateSet?.Invoke(stepId, state, summary);
             if (state != BackgroundStepState.Running)
-                AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile);
+                AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile, stepId);
         });
     }
 
@@ -853,7 +859,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void AddNotice(BackgroundStepState state, string text, string? outputFile = null)
+    private void AddNotice(BackgroundStepState state, string text, string? outputFile = null, string? taskStepId = null)
     {
         // The status picks the icon and color in the web view.
         var status = state switch
@@ -879,7 +885,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Type = ChatItemType.Notice.ToString(),
             Content = text,
             Body = outputFile,
-            Status = status.ToString()
+            Status = status.ToString(),
+            TaskStepId = taskStepId
         });
         RequestScroll();
 
@@ -889,6 +896,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Content = text,
             Body = outputFile,
             StatusText = status.ToString(),
+            TaskStepId = taskStepId,
             CreatedUtc = DateTime.UtcNow
         });
     }
@@ -1366,6 +1374,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     Status = msg.StatusText,
                     IsStreaming = false,
                     Images = imageDataUris is { Count: > 0 } ? imageDataUris : null,
+                    // Only compared with the same id on another message, so it
+                    // needs no mapping to the restored ids.
+                    TaskStepId = msg.TaskStepId,
                     ParentId = msg.ParentId is { } parent && restoredIds.TryGetValue(parent, out var restoredParent)
                         ? restoredParent
                         : null

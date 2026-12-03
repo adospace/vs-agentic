@@ -179,11 +179,16 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What the AI is doing right now, shown in the bar under the chat: the
-    /// step in flight and how long the turn has been running. A long task
-    /// reports itself here rather than by filling the transcript.
+    /// step in flight. A long task reports itself here rather than by filling
+    /// the transcript. How long the turn has been running is in
+    /// <see cref="BusyElapsed"/>, so the bar can show it as its own element.
     /// </summary>
     [ObservableProperty]
     private string _busyStatus = "Thinking...";
+
+    /// <summary>Time since the turn started ("45s", "2m 5s"); empty outside a turn.</summary>
+    [ObservableProperty]
+    private string _busyElapsed = "";
 
     /// <summary>
     /// When the current turn started. The bar counts from here, not from the
@@ -245,9 +250,19 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         SessionActivity.AwaitingUser => IsWaitingAnimated,
         // The marker switch gates both forms, so turning it off stops the timer
         // rather than leaving it running against a prefix nothing will show.
-        SessionActivity.Completed => _options.ShowCompletedIndicator && _options.AnimateTitleWhenComplete,
+        SessionActivity.Completed => IsDoneShown && _options.ShowCompletedIndicator && _options.AnimateTitleWhenComplete,
         _ => false
     };
+
+    /// <summary>
+    /// Whether an unseen turn is shown as done: the Completed marker in the
+    /// caption and the flash of the status bar. Not while tasks the turn
+    /// started still run. When the last one ends, the CLI starts a turn of its
+    /// own to report it, and that turn's end shows it. The end of the task list
+    /// does not refresh the caption, because that turn begins only seconds
+    /// after it.
+    /// </summary>
+    private bool IsDoneShown => Activity == SessionActivity.Completed && !HasBackgroundTasks;
 
     /// <summary>
     /// The prefix for a state whose animation is switched off but which still
@@ -257,7 +272,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private string StaticPrefix => Activity switch
     {
         SessionActivity.AwaitingUser when !IsWaitingAnimated => AwaitingStaticPrefix,
-        SessionActivity.Completed when _options.ShowCompletedIndicator => CompletedStaticPrefix,
+        SessionActivity.Completed when IsDoneShown && _options.ShowCompletedIndicator => CompletedStaticPrefix,
         _ => ""
     };
 
@@ -293,7 +308,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     /// <summary>Text for the indicator strip under the chat input; empty hides it.</summary>
     // While a turn runs, BusyStatus already covers both Busy and a banner being
-    // up (step or "Waiting for you", plus the elapsed time).
+    // up (step or "Waiting for you"); the elapsed time is in StatusElapsed.
     // After the turn, tasks it started can still run; the CLI starts a new turn
     // when they finish, so the session is not done yet.
     public string StatusText => Activity switch
@@ -304,6 +319,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         SessionActivity.Completed => "Done",
         _ => ""
     };
+
+    /// <summary>
+    /// The elapsed time shown after <see cref="StatusText"/>, apart from it, so
+    /// the step can end in an ellipsis while the time stays. Empty outside a turn.
+    /// </summary>
+    public string StatusElapsed => IsBusy ? BusyElapsed : "";
 
     /// <summary>
     /// Whether Claude works without waiting for the user: a turn in flight, or
@@ -325,11 +346,17 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsFlashing =>
         (Activity == SessionActivity.AwaitingUser && _options.FlashStatusBarWhileWaiting && !IsSessionFocused)
-        || (Activity == SessionActivity.Completed && _options.FlashStatusBarWhenComplete);
+        || (IsDoneShown && _options.FlashStatusBarWhenComplete);
 
     partial void OnBusyStatusChanged(string value)
     {
         OnPropertyChanged(nameof(StatusText));
+        UpdateSessionInfoActivity();
+    }
+
+    partial void OnBusyElapsedChanged(string value)
+    {
+        OnPropertyChanged(nameof(StatusElapsed));
         UpdateSessionInfoActivity();
     }
 
@@ -359,6 +386,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // be notified by hand for ChatSessionControl.xaml to see the change.
         OnPropertyChanged(nameof(Activity));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusElapsed));
         OnPropertyChanged(nameof(IsFlashing));
         OnPropertyChanged(nameof(IsWorking));
 
@@ -412,6 +440,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             SessionActivity.AwaitingUser when !IsBusy => "Waiting for you",
             _ => BusyStatus
         };
+        // The time goes with the step: only while the row shows BusyStatus.
+        SessionInfo.ActivityElapsed = IsBusy ? BusyElapsed : string.Empty;
     }
 
     private void EnsureActivityTimer()
@@ -455,21 +485,17 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (!IsBusy)
         {
             BusyStatus = "Thinking...";
+            BusyElapsed = "";
             return;
         }
 
-        var label = IsAwaitingUser
+        BusyStatus = IsAwaitingUser
             ? "Waiting for you"
             : _currentStep ?? "Thinking...";
 
-        if (_turnStartedUtc is null)
-        {
-            BusyStatus = label;
-            return;
-        }
-
-        var elapsed = DateTime.UtcNow - _turnStartedUtc.Value;
-        BusyStatus = $"{label} · {FormatElapsed(elapsed)}";
+        BusyElapsed = _turnStartedUtc is null
+            ? ""
+            : FormatElapsed(DateTime.UtcNow - _turnStartedUtc.Value);
     }
 
     /// <summary>
@@ -640,7 +666,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     AddUnsolicitedTurnMark(ScheduledCheckTool, "Scheduled check");
                     break;
                 case UnsolicitedTurnSource.BackgroundTask:
-                    AddUnsolicitedTurnMark(BackgroundUpdateTool, BackgroundUpdateLabel(turn));
+                    AddUnsolicitedTurnMark(BackgroundUpdateTool, BackgroundUpdateLabel(turn), turn.EndedStepId);
                     break;
             }
         });
@@ -672,7 +698,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     // consecutive turns with the same label into one block, with this notice
     // as the boundary between them; it is saved, so a reopened session folds
     // them the same way. The title is the time of the turn.
-    private void AddUnsolicitedTurnMark(string toolName, string text)
+    //
+    // For a turn the end of a task started, the mark names the task's step,
+    // as the line for the end of the task does; the web view then shows the
+    // two as one line.
+    private void AddUnsolicitedTurnMark(string toolName, string text, string? endedStepId = null)
     {
         var id = $"check-{Guid.NewGuid():N}";
         var time = DateTime.Now.ToString("HH:mm");
@@ -692,7 +722,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             ToolName = toolName,
             Title = time,
             Content = text,
-            Status = OutputItemStatus.Info.ToString()
+            Status = OutputItemStatus.Info.ToString(),
+            TaskStepId = endedStepId
         });
         RequestScroll();
 
@@ -703,6 +734,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Title = time,
             Content = text,
             StatusText = OutputItemStatus.Info.ToString(),
+            TaskStepId = endedStepId,
             CreatedUtc = DateTime.UtcNow
         });
     }
@@ -754,7 +786,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             MessageBackgroundStateSet?.Invoke(stepId, state, summary);
             if (state != BackgroundStepState.Running)
-                AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile);
+                AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile, stepId);
         });
     }
 
@@ -853,7 +885,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void AddNotice(BackgroundStepState state, string text, string? outputFile = null)
+    private void AddNotice(BackgroundStepState state, string text, string? outputFile = null, string? taskStepId = null)
     {
         // The status picks the icon and color in the web view.
         var status = state switch
@@ -879,7 +911,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Type = ChatItemType.Notice.ToString(),
             Content = text,
             Body = outputFile,
-            Status = status.ToString()
+            Status = status.ToString(),
+            TaskStepId = taskStepId
         });
         RequestScroll();
 
@@ -889,6 +922,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Content = text,
             Body = outputFile,
             StatusText = status.ToString(),
+            TaskStepId = taskStepId,
             CreatedUtc = DateTime.UtcNow
         });
     }
@@ -1410,6 +1444,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     Status = msg.StatusText,
                     IsStreaming = false,
                     Images = imageDataUris is { Count: > 0 } ? imageDataUris : null,
+                    // Only compared with the same id on another message, so it
+                    // needs no mapping to the restored ids.
+                    TaskStepId = msg.TaskStepId,
                     ParentId = msg.ParentId is { } parent && restoredIds.TryGetValue(parent, out var restoredParent)
                         ? restoredParent
                         : null
@@ -1537,6 +1574,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private async Task SendAsync()
     {
         var typed = InputText.Trim();
+
+        // "/btw …" asks on the side; it never goes out as a message.
+        // Attachments stay for the next message: a side question has none.
+        if (TryAskSideQuestion(typed)) return;
 
         // "/doctor" is VsAgentic's setup check, which does not go to the CLI.
         // "/model", "/effort" and "/fast" change the panel, not go to the CLI.
@@ -2246,6 +2287,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             SessionInfo.Activity = SessionActivity.Idle;
             SessionInfo.ActivityStatus = string.Empty;
+            SessionInfo.ActivityElapsed = string.Empty;
             SessionInfo.HasBackgroundTasks = false;
             // A dispatched update still in the queue must not bring it back.
             _sessionInfo = null;
@@ -2276,6 +2318,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             ClaudeCommandCatalog.ReportedChanged -= OnReportedCommandsChanged;
         }
         catch { }
+        DisposeSideQuestions();
         try { (_chatService as IDisposable)?.Dispose(); } catch { }
         try { _serviceScope?.Dispose(); } catch { }
     }

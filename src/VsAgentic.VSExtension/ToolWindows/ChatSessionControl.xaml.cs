@@ -44,6 +44,7 @@ public partial class ChatSessionControl : UserControl
     public ChatSessionControl()
     {
         InitializeComponent();
+        InitializeDictationInput();
 
         // The model panel opens above its button with their right edges in
         // line. The button sits near the right of the status bar, so a panel
@@ -180,6 +181,12 @@ public partial class ChatSessionControl : UserControl
 
         viewModel.TurnEnded += () =>
             _ = ChatWebView.EndActivityAsync();
+
+        viewModel.SideQuestionAsked += (id, question) =>
+            _ = ChatWebView.ShowSideQuestionAsync(id, question);
+
+        viewModel.SideQuestionAnswered += (id, answer, error) =>
+            _ = ChatWebView.SetSideAnswerAsync(id, answer, error);
 
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
@@ -372,6 +379,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
         IsKeyboardFocusWithinChanged -= OnKeyboardFocusWithinChanged;
         SetWorkingDots(false);
+        AbortDictation();
 
         // A popup is its own window and would outlive the pane it belongs to.
         _zoomToastTimer?.Stop();
@@ -520,8 +528,9 @@ public partial class ChatSessionControl : UserControl
     };
 
     /// <summary>
-    /// The status row binds a color rather than a brush, because it flashes and
-    /// a themed brush is frozen. It has to follow the prompt box background above.
+    /// The status row binds a color rather than a brush; it used to animate that
+    /// color for its flash, which now fades a layer over it instead. It has to
+    /// follow the prompt box background above.
     /// </summary>
     private static readonly (object Key, string ShellColor)[] ChromeColors =
     {
@@ -591,6 +600,23 @@ public partial class ChatSessionControl : UserControl
 
         vm.Attach(context);
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => InputTextBox.Focus()));
+    }
+
+    /// <summary>
+    /// Puts a request such as "Fix this error" in the input box, with its
+    /// places attached, and leaves the caret at its end so the user can add
+    /// to it before sending.
+    /// </summary>
+    public void FillFromIde(string text, IReadOnlyList<EditorContext> locations)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        vm.FillFromIde(text, locations);
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
+        }));
     }
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
@@ -796,10 +822,17 @@ public partial class ChatSessionControl : UserControl
         if (e.Key == Key.Enter &&
             (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            if (DataContext is ChatSessionViewModel vm && vm.SendCommand.CanExecute(null))
+            if (DataContext is ChatSessionViewModel vm)
             {
-                vm.SendCommand.Execute(null);
-                e.Handled = true;
+                if (vm.SendCommand.CanExecute(null))
+                {
+                    vm.SendCommand.Execute(null);
+                    e.Handled = true;
+                }
+                else if (vm.TryAskTypedSideQuestion())
+                {
+                    e.Handled = true;
+                }
             }
         }
 
@@ -820,6 +853,30 @@ public partial class ChatSessionControl : UserControl
                 e.Handled = true;
             }
         }
+    }
+
+    private void SideQuestionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ChatSessionViewModel vm)
+            AskSideQuestionFromInput(vm);
+    }
+
+    /// <summary>
+    /// Asks the input as a side question. With no question in it, writes
+    /// "/btw " in front of the caret's text so the user can type one.
+    /// </summary>
+    private void AskSideQuestionFromInput(ChatSessionViewModel vm)
+    {
+        InputTextBox.Focus();
+        if (vm.AskInputAsSideQuestion()) return;
+
+        var prefix = "/" + ChatSessionViewModel.SideQuestionCommand + " ";
+        var text = (InputTextBox.Text ?? "").Trim();
+        if (!text.StartsWith(prefix.TrimEnd(), StringComparison.OrdinalIgnoreCase))
+            text = prefix + text;
+        else if (!text.EndsWith(" ", StringComparison.Ordinal))
+            text += " ";
+        SetInputText(text, text.Length);
     }
 
     private void ResizeGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1070,7 +1127,10 @@ public partial class ChatSessionControl : UserControl
         // Which clipboard formats lose to plain text is decided in TryRead: it
         // is the one place that knows whether what it found is a bitmap, which
         // text beats, or a file the user copied deliberately, which it does not.
-        if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        //
+        // Alt must be up: Windows reports AltGr as Ctrl+Alt, and AltGr+V types
+        // a character on many layouts (@ on the Slovenian one).
+        if (e.Key == Key.V && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.Control)
         {
             if (DataContext is ChatSessionViewModel vm)
             {
@@ -1083,6 +1143,17 @@ public partial class ChatSessionControl : UserControl
                     return;
                 }
             }
+        }
+
+        // Ctrl+Shift+Enter asks on the side (/btw), as the button does. Here,
+        // before the text box, which would take Shift+Enter as a new line.
+        if (e.Key == Key.Enter && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
+            && DataContext is ChatSessionViewModel side && side.CanAskSideQuestions)
+        {
+            CloseSlashPopup();
+            AskSideQuestionFromInput(side);
+            e.Handled = true;
+            return;
         }
 
         if (SlashPopup.IsOpen && HandleSlashKey(e))

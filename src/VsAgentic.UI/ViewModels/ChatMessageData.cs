@@ -33,6 +33,13 @@ public class ChatMessageData
     public string? ParentId { get; init; }
 
     /// <summary>
+    /// On the line for a background task that ended, and on the mark of the
+    /// turn the CLI starts for it: the id of the step that started the task.
+    /// The web view shows the two as one line when they match.
+    /// </summary>
+    public string? TaskStepId { get; init; }
+
+    /// <summary>
     /// Data URIs for images attached to a user message, rendered inside the
     /// prompt block. Null when the message has none.
     /// </summary>

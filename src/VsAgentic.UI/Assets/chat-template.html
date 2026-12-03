@@ -155,6 +155,53 @@ html, body {
     background: var(--bg-input);
     color: var(--text-primary);
 }
+/* Side question (/btw): over the bottom of the chat, not in it, because
+   neither the question nor the answer is part of the conversation. */
+#side-question {
+    position: fixed;
+    left: 8px;
+    right: 14px;
+    bottom: 6px;
+    z-index: 920;
+    display: none;
+    flex-direction: column;
+    max-height: 50vh;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+#side-question.visible { display: flex; }
+.side-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px 0 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+.side-label { flex: 1; }
+/* The question in a quieter tone, a line under it, then the answer: the two
+   must not read as one paragraph. */
+.side-question-text {
+    padding: 0 8px 4px 8px;
+    color: var(--text-muted);
+    white-space: pre-wrap;
+    max-height: 4.5em;
+    overflow: hidden;
+}
+.side-answer {
+    margin: 0 8px;
+    padding: 4px 0 6px 0;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+    min-height: 0;
+}
+.side-answer.side-pending { color: var(--text-muted); font-style: italic; }
+.side-answer.side-error { color: var(--error); }
+.side-answer > :first-child { margin-top: 0.2em; }
+.side-answer > :last-child { margin-bottom: 0; }
 ::highlight(find-match) { background-color: rgba(234, 179, 8, 0.35); }
 ::highlight(find-current) { background-color: rgba(249, 115, 22, 0.9); color: #000; }
 
@@ -394,6 +441,22 @@ html, body {
     color: var(--text-muted);
 }
 .notice-icon { font-weight: bold; }
+/* One line however long the text: the part in quotes (a command, a task's
+   description) shrinks to an ellipsis, the outcome after it stays in view. */
+.notice-text {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+}
+.notice-text > span { flex: none; }
+.notice-text > .notice-quoted {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.msg-notice > .file-link { flex: none; }
 .notice-Success .notice-icon { color: var(--success); }
 .notice-Error .notice-icon { color: var(--error); }
 .notice-Info .notice-icon { color: var(--text-muted); }
@@ -639,6 +702,16 @@ html, body {
 .check-block.has-history > .check-header { cursor: pointer; }
 .check-header .activity-arrow { visibility: hidden; }
 .check-block.has-history > .check-header .activity-arrow { visibility: visible; }
+/* A turn for a task that ended: the line with the outcome is the header. It
+   keeps to one line; the outcome's text shrinks, the time and link do not. */
+.check-header.check-ended > * { flex: none; }
+.check-header.check-ended > .notice-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .check-history {
     display: none;
     margin: 0 12px 4px 14px;
@@ -1383,8 +1456,10 @@ function createCheckBlock(kind) {
     var current = document.createElement('div');
     current.className = 'check-current';
 
-    header.addEventListener('click', function() {
+    header.addEventListener('click', function(e) {
         if (!block.classList.contains('has-history')) return;
+        // "Open output" of a task's end opens the file only.
+        if (e.target.closest && e.target.closest('a')) return;
         var show = !history.classList.contains('visible');
         history.classList.toggle('visible', show);
         arrow.classList.toggle('expanded', show);
@@ -1427,13 +1502,44 @@ function startCheck(data) {
         block.classList.add('has-history');
         if (!block._header.title) block._header.title = 'Show the earlier ' + kind.unit;
     } else {
+        var ended = endedTaskNotice(data);
         block = createCheckBlock(kind);
+        if (ended) takeEndedTaskNotice(block, ended);
     }
     block._count++;
     block._time = data.Title || '';
-    block._label.textContent = kind.name + (block._time ? ' · ' + block._time : '')
+    block._label.textContent = (block._ended ? '' : kind.name)
+        + (block._time ? (block._ended ? '· ' : ' · ') + block._time : '')
         + (block._count > 1 ? ' · ' + block._count + ' ' + kind.unit : '');
     _checkBlock = block;
+}
+
+// The line for the end of a background task, when it is the last thing in
+// the chat and names the task the turn starting now is for. The CLI starts a
+// turn when a task ends, so without this the chat shows the task twice: the
+// line with the outcome, then the turn's header with its description.
+function endedTaskNotice(data) {
+    if (!data.TaskStepId) return null;
+    var last = _container.lastElementChild;
+    if (!last || !last.classList.contains('msg-notice')) return null;
+    return last.dataset.taskStep === data.TaskStepId ? last : null;
+}
+
+// The line becomes the block's header: its icon, its text and its "Open
+// output" take the place of the icon and the task's description.
+function takeEndedTaskNotice(block, notice) {
+    var header = block._header;
+    var status = notice.dataset.status || 'Info';
+    header.classList.add('check-ended', 'notice-' + status);
+    var icon = header.querySelector('.notice-icon');
+    var noticeIcon = notice.querySelector('.notice-icon');
+    if (icon && noticeIcon) icon.textContent = noticeIcon.textContent;
+    var text = notice.querySelector('.notice-text');
+    if (text) header.insertBefore(text, block._label);
+    var link = notice.querySelector('a.file-link');
+    if (link) header.appendChild(link);
+    notice.parentNode.removeChild(notice);
+    block._ended = true;
 }
 
 function endCheck() {
@@ -1643,12 +1749,13 @@ function addMessage(id, type, dataJson) {
     }
     else if (type === 'Notice') {
         div.classList.add('msg-notice', 'notice-' + (data.Status || 'Info'));
+        if (data.TaskStepId) div.dataset.taskStep = data.TaskStepId;
         var icon = document.createElement('span');
         icon.className = 'notice-icon';
         icon.textContent = NOTICE_ICONS[data.Status] || NOTICE_ICONS.Info;
         var text = document.createElement('span');
         text.className = 'notice-text';
-        text.textContent = data.Content || '';
+        fillNoticeText(text, data.Content || '');
         div.appendChild(icon);
         div.appendChild(text);
         // A shell command that ran in the background: the file the CLI wrote
@@ -1852,6 +1959,27 @@ function updateStatus(id, status, expanderTitle) {
 }
 
 var NOTICE_ICONS = { Success: '✓', Error: '✗', Info: '■' };
+
+// The CLI's line for a background command quotes the whole command, which can
+// be a script many lines long: Background command "…" completed (exit code 0).
+// The notice keeps to one line: the quoted part shrinks to an ellipsis, the
+// words around it stay, and the whole text is the tooltip and what Copy takes.
+function fillNoticeText(text, content) {
+    text.textContent = '';
+    text.title = content;
+    var first = content.indexOf('"');
+    var last = content.lastIndexOf('"');
+    var parts = first >= 0 && last > first
+        ? [content.slice(0, first + 1), content.slice(first + 1, last), content.slice(last)]
+        : ['', content, ''];
+    parts.forEach(function(part, i) {
+        if (i !== 1 && !part) return;
+        var span = document.createElement('span');
+        if (i === 1) span.className = 'notice-quoted';
+        span.textContent = part.replace(/\s+/g, ' ');
+        text.appendChild(span);
+    });
+}
 
 var BG_LABELS = {
     Running: '⧗ running in background',
@@ -2082,6 +2210,7 @@ function clearAll() {
     _orphanSteps = {};
     _userScrolledUp = false;
     updateScrollButton();
+    hideSideQuestion();
 }
 
 function loadMessages(jsonArray) {
@@ -2478,7 +2607,7 @@ function getMessageText(msgEl) {
         return tc ? tc.textContent : '';
     } else if (type === 'Notice') {
         var nt = msgEl.querySelector('.notice-text');
-        return nt ? nt.textContent : '';
+        return nt ? (nt.title || nt.textContent) : '';
     }
     return '';
 }
@@ -2607,6 +2736,96 @@ loadMessages = function(jsonArray) {
 // --- Context menu ---
 // One menu, refilled on every right-click with what fits the target: a file
 // link gets the file actions, a selection gets Copy.
+// ── Side question (/btw) ──────────────────────────────────────────────
+// One at a time: a newer question takes the panel. An answer for a question
+// that is no longer shown is dropped. Nothing here is kept with the session.
+
+var _side = null;        // the panel, made on first use
+var _sideId = null;      // the question it shows, null while hidden
+var _sideObserver = null;
+
+function createSidePanel() {
+    _side = document.createElement('div');
+    _side.id = 'side-question';
+
+    var header = document.createElement('div');
+    header.className = 'side-header';
+    var label = document.createElement('span');
+    label.className = 'side-label';
+    label.textContent = 'Side question · not added to the conversation';
+    header.appendChild(label);
+    header.appendChild(findButton(ICON_CLOSE, 'Close (Esc)', hideSideQuestion));
+
+    var question = document.createElement('div');
+    question.className = 'side-question-text';
+    var answer = document.createElement('div');
+    answer.className = 'side-answer md-content';
+
+    _side.appendChild(header);
+    _side.appendChild(question);
+    _side.appendChild(answer);
+    document.body.appendChild(_side);
+
+    // The panel covers the bottom of the chat; room is made below the last
+    // message so it can still be scrolled into view.
+    if (window.ResizeObserver) {
+        _sideObserver = new ResizeObserver(fitSidePanel);
+        _sideObserver.observe(_side);
+    }
+}
+
+function fitSidePanel() {
+    if (!_container) return;
+    var shown = _sideId !== null;
+    var wasAtBottom = !_userScrolledUp;
+    _container.style.paddingBottom = shown ? (_side.offsetHeight + 14) + 'px' : '';
+    if (_scrollBtn) _scrollBtn.style.bottom = shown ? (_side.offsetHeight + 10) + 'px' : '';
+    if (wasAtBottom) scrollToBottom();
+}
+
+function showSideQuestion(id, question) {
+    if (!_side) createSidePanel();
+    _sideId = id;
+    _side.querySelector('.side-question-text').textContent = question;
+    var answer = _side.querySelector('.side-answer');
+    answer.className = 'side-answer side-pending';
+    answer.textContent = 'Claude is answering…';
+    _side.classList.add('visible');
+    fitSidePanel();
+}
+
+function setSideAnswer(id, markdown, error) {
+    if (!_side || id !== _sideId) return;
+    var answer = _side.querySelector('.side-answer');
+    if (error) {
+        answer.className = 'side-answer side-error';
+        answer.textContent = error;
+    } else {
+        answer.className = 'side-answer md-content';
+        answer.innerHTML = renderMd(markdown);
+        keepMarkdownSource(answer, markdown);
+        linkifyFilePaths(answer);
+        addBlockCopyButtons(answer);
+    }
+    answer.scrollTop = 0;
+    fitSidePanel();
+}
+
+function hideSideQuestion() {
+    if (!_side) return;
+    _sideId = null;
+    _side.classList.remove('visible');
+    fitSidePanel();
+}
+
+document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Escape' || _sideId === null || e.defaultPrevented) return;
+    // Esc in the find bar closes the find bar.
+    if (isFindOpen() && document.activeElement === _findInput) return;
+    e.preventDefault();
+    hideSideQuestion();
+});
+
 var _ctxMenu;
 function showCtxMenu(e, items) {
     if (!_ctxMenu) {

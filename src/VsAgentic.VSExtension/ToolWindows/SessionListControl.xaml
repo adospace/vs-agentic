@@ -565,11 +565,22 @@
                                         <Run Text="Last activity " />
                                         <Run Text="{Binding LastActivityDisplay, Mode=OneWay}" />
                                     </TextBlock>
-                                    <TextBlock x:Name="ActivityText"
-                                               FontSize="11" Opacity="0.7"
-                                               Visibility="Collapsed"
-                                               TextTrimming="CharacterEllipsis"
-                                               Text="{Binding ActivityStatus, Mode=OneWay}" />
+                                    <!-- The step, then the elapsed time as its own
+                                         element, as in the bar under the chat: the
+                                         step ends in an ellipsis, the time stays. -->
+                                    <DockPanel x:Name="ActivityText"
+                                               HorizontalAlignment="Left"
+                                               Opacity="0.7"
+                                               Visibility="Collapsed">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   FontSize="11"
+                                                   Margin="8,0,0,0"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Text="{Binding ActivityElapsed, Mode=OneWay}" />
+                                        <TextBlock FontSize="11"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Text="{Binding ActivityStatus, Mode=OneWay}" />
+                                    </DockPanel>
                                 </Grid>
                             </DockPanel>
                             <!-- Where the search term occurs in the
@@ -641,7 +652,7 @@
                             <Setter TargetName="LastActivityText" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="ActivityText" Property="Visibility" Value="Visible" />
                             <Setter TargetName="ActivityText" Property="Opacity" Value="1" />
-                            <Setter TargetName="ActivityText" Property="FontWeight" Value="SemiBold" />
+                            <Setter TargetName="ActivityText" Property="TextElement.FontWeight" Value="SemiBold" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding SearchHit}" Value="{x:Null}">
                             <Setter TargetName="SearchHitText" Property="Visibility" Value="Collapsed" />

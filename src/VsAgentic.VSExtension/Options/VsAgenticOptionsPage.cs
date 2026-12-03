@@ -26,7 +26,36 @@ public class VsAgenticOptionsPage : DialogPage
     {
         base.OnApply(e);
         if (e.ApplyBehavior == ApplyKind.Apply)
+        {
+            _open = false;
             Applied?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // The grid writes a typed value straight onto this object. The zoom typed
+    // before Cancel would otherwise stay here and be applied at the next OK of
+    // any other option. Only the zoom is put back: other values on this page
+    // are kept in memory on purpose and must survive a Cancel.
+    private bool _open;
+    private int _zoomWhenOpened;
+
+    protected override void OnActivate(CancelEventArgs e)
+    {
+        base.OnActivate(e);
+        if (_open) return;
+        _open = true;
+        _zoomWhenOpened = ZoomPercent;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        // Still open here means the dialog closed without OK.
+        if (_open)
+        {
+            ZoomPercent = _zoomWhenOpened;
+            _open = false;
+        }
+        base.OnClosed(e);
     }
 
     [Category("Claude CLI")]
@@ -133,7 +162,7 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Appearance")]
     [DisplayName("Zoom (%)")]
-    [Description("Size of the chat text and the controls around it, as a percentage. Normally set with Ctrl+mouse wheel or Ctrl+Plus/Minus in the chat window (Ctrl+0 restores 100%); this is where that choice is remembered between restarts. Values are snapped to the nearest zoom step, between 50 and 300.")]
+    [Description("Size of the chat text and the controls around it, as a percentage. Normally set with Ctrl+mouse wheel or Ctrl+Plus/Minus in the chat window (Ctrl+0 restores 100%); this is where that choice is remembered between restarts. A value changed here applies to the open chats when you click OK. Values are snapped to the nearest zoom step, between 50 and 300.")]
     [DefaultValue(100)]
     public int ZoomPercent { get; set; } = 100;
 

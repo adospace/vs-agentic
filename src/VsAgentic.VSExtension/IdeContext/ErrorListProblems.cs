@@ -157,7 +157,11 @@ internal static class ErrorListProblems
                 // while the list was read; that change has moved the timer
                 // and builds again.
                 _byFile = byFile;
-                if (_generation == generation) _pendingSince = null;
+                // A change that came in during the read starts the wait over
+                // from now. Keeping its older start would leave the wait past
+                // MaxDelay for good, and every later change of a long build
+                // would rebuild at once instead of every MaxDelay.
+                _pendingSince = _generation == generation ? null : DateTime.UtcNow;
             }
 
             RaiseChanged();

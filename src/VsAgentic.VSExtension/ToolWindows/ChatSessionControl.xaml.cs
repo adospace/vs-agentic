@@ -260,14 +260,6 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.ContentFocusChanged += OnChatContentFocusChanged;
     }
 
-    // Other… on the pinned question: the answer is the user's own, written
-    // in the input box. The notice stays until it is sent.
-    private void PinnedQuestionOther_Click(object sender, RoutedEventArgs e)
-    {
-        InputTextBox.Focus();
-        InputTextBox.CaretIndex = InputTextBox.Text.Length;
-    }
-
     // After the layout pass that shows the notice, so the peer reads the new
     // name. Nothing to say when the notice went away.
     private void OnPinnedQuestionChanged()

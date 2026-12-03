@@ -1990,43 +1990,13 @@
                         </ToolTip>
                     </TextBlock.ToolTip>
                 </TextBlock>
-                <!-- The answers Claude offered in its question block, each sent
-                     as the user's message on a click, and Other… for an answer
-                     of one's own, which goes to the input box. Only when Claude
-                     offered answers: without them, the input box is the answer. -->
-                <WrapPanel Margin="14,6,0,0"
-                           Visibility="{Binding PinnedQuestion.HasAnswers, Converter={StaticResource BoolToVis}}">
-                    <WrapPanel.Resources>
-                        <ResourceDictionary Source="/VsAgentic.VSExtension;component/ToolWindows/Banners/BannerStyles.xaml"/>
-                    </WrapPanel.Resources>
-                    <ItemsControl ItemsSource="{Binding PinnedQuestion.Answers}" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Style="{StaticResource SecondaryButtonStyle}"
-                                        Margin="6,0,0,4"
-                                        MaxWidth="360"
-                                        Command="{Binding DataContext.AnswerPinnedQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        CommandParameter="{Binding}"
-                                        ToolTip="{Binding Text}"
-                                        AutomationProperties.Name="{Binding Label}">
-                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Button Style="{StaticResource SecondaryButtonStyle}"
-                            Margin="6,0,0,4"
-                            Click="PinnedQuestionOther_Click"
-                            ToolTip="Write your own answer"
-                            AutomationProperties.Name="Other answer">
-                        <TextBlock Text="Other…"/>
-                    </Button>
-                </WrapPanel>
+                <!-- The answers Claude offered in its question block, listed and
+                     keyed like the AskUserQuestion card, with Send. Only when
+                     Claude offered answers: without them, the input box is the
+                     answer. -->
+                <bv:PinnedQuestionAnswersControl Margin="20,6,4,0"
+                                                DataContext="{Binding PinnedQuestion}"
+                                                Visibility="{Binding HasAnswers, Converter={StaticResource BoolToVis}}"/>
             </DockPanel>
         </Border>
 

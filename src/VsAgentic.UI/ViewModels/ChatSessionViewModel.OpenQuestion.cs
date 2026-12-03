@@ -54,7 +54,7 @@ public partial class ChatSessionViewModel
         if (question is null) return;
 
         PinnedQuestion = new PinnedQuestionViewModel(
-            _lastAnswerId, question.Text, question.Paragraph, (PinnedQuestion?.Count ?? 0) + 1, question.Options);
+            _lastAnswerId, question.Text, question.Paragraph, (PinnedQuestion?.Count ?? 0) + 1, question.Options, SendAnswerAsync);
     }
 
     /// <summary>The user wrote: whatever they say is the answer.</summary>
@@ -82,7 +82,7 @@ public partial class ChatSessionViewModel
 
             var question = OpenQuestion.Find(message.Content);
             if (question is not null)
-                pinned = new PinnedQuestionViewModel(message.Id, question.Text, question.Paragraph, (pinned?.Count ?? 0) + 1, question.Options);
+                pinned = new PinnedQuestionViewModel(message.Id, question.Text, question.Paragraph, (pinned?.Count ?? 0) + 1, question.Options, SendAnswerAsync);
         }
         PinnedQuestion = pinned;
     }
@@ -114,27 +114,23 @@ public partial class ChatSessionViewModel
     private void DismissPinnedQuestion() => UnpinQuestion();
 
     // As for Send: while a turn runs the answer waits in the queue strip.
-    // Checked on the click rather than as CanExecute, which would have to be
-    // raised on every change of the busy state.
-    private bool CanAnswerPinnedQuestion(PinnedAnswerViewModel? answer) =>
-        answer is not null && (!IsBusy || (_chatService?.CanQueueMessages == true && !IsStopPending));
+    private bool CanSendAnswer => !IsBusy || (_chatService?.CanQueueMessages == true && !IsStopPending);
 
     /// <summary>
-    /// Sends an answer Claude offered as the user's message. What the user
-    /// was typing, and the files pasted for it, stay in the input box: the
-    /// send path takes the box as it is, so they step aside while it reads.
-    /// An answer is never a slash command (<see cref="OpenQuestion.Find"/>
-    /// leaves those out).
+    /// Sends the answer picked on the pinned question as the user's message.
+    /// What the user was typing in the input box, and the files pasted for
+    /// it, stay there: the send path takes the box as it is, so they step
+    /// aside while it reads. An offered answer is never a slash command
+    /// (<see cref="OpenQuestion.Find"/> leaves those out).
     /// </summary>
-    [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task AnswerPinnedQuestionAsync(PinnedAnswerViewModel? answer)
+    private async Task SendAnswerAsync(string text)
     {
-        if (answer is null || !CanAnswerPinnedQuestion(answer)) return;
+        if (!CanSendAnswer) return;
 
         var draft = InputText;
         var attachments = PendingAttachments.ToList();
         PendingAttachments.Clear();
-        InputText = answer.Text;
+        InputText = text;
 
         // The send path reads and clears the box before its first await, so
         // the draft can come back as soon as the call returns its task.

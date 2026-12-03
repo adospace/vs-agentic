@@ -1,0 +1,105 @@
+<UserControl x:Class="VsAgentic.VSExtension.ToolWindows.Banners.PinnedQuestionAnswersControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vs="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+             xmlns:bvm="clr-namespace:VsAgentic.UI.ViewModels.Banners;assembly=VsAgentic.UI"
+             PreviewKeyDown="OnPreviewKeyDown">
+    <!-- The answers Claude offered for the pinned question, drawn and keyed
+         like the AskUserQuestion card (QuestionCardControl): numbered radio
+         buttons, an Other row with its own text box, Alt+N and Ctrl+Enter.
+         DataContext is the PinnedQuestionViewModel. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/VsAgentic.VSExtension;component/ToolWindows/Banners/BannerStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle">
+        <!-- Focusable="False": a focusable ItemsControl is its own tab stop. -->
+        <ItemsControl ItemsSource="{Binding Choice.Options}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type bvm:OptionViewModel}">
+                    <RadioButton Style="{StaticResource FluentRadioButtonStyle}"
+                                 IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                 GroupName="{Binding DataContext.Choice.GroupName, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding OrdinalLabel}"
+                                       FontWeight="SemiBold"
+                                       Opacity="0.6"
+                                       Margin="0,0,6,0"
+                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Label}"
+                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                                       TextWrapping="Wrap"/>
+                        </Grid>
+                    </RadioButton>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Other: the toggle and a text box for an answer of one's own.
+             Typing ticks the toggle (QuestionViewModel.OnOtherTextChanged). -->
+        <Grid Margin="0,4,0,2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <RadioButton Grid.Column="0"
+                         Style="{StaticResource FluentRadioButtonStyle}"
+                         IsChecked="{Binding Choice.IsOtherSelected, Mode=TwoWay}"
+                         GroupName="{Binding Choice.GroupName}"
+                         Margin="0,0,8,0"
+                         VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Choice.OtherOrdinalLabel}"
+                               FontWeight="SemiBold"
+                               Opacity="0.6"
+                               Margin="0,0,6,0"
+                               Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="Other:"
+                               Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <TextBox Grid.Column="1"
+                     x:Name="OtherTextBox"
+                     Style="{StaticResource BannerInputTextBoxStyle}"
+                     Text="{Binding Choice.OtherText, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Type your own answer"
+                     AutomationProperties.Name="Other answer"
+                     TextWrapping="Wrap"
+                     AcceptsReturn="False"
+                     MaxHeight="90"
+                     VerticalScrollBarVisibility="Auto"
+                     MinWidth="80"/>
+        </Grid>
+
+        <Grid Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       Text="{Binding ShortcutHint}"
+                       VerticalAlignment="Center"
+                       FontSize="11"
+                       Opacity="0.7"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
+            <Button Grid.Column="1"
+                    Content="Send"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    Command="{Binding SendAnswerCommand}"
+                    ToolTip="Send the answer as your message"/>
+        </Grid>
+    </StackPanel>
+</UserControl>

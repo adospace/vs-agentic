@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VsAgentic.Services.Services;
@@ -52,7 +54,7 @@ public partial class ChatSessionViewModel
         if (question is null) return;
 
         PinnedQuestion = new PinnedQuestionViewModel(
-            _lastAnswerId, question.Text, question.Paragraph, (PinnedQuestion?.Count ?? 0) + 1);
+            _lastAnswerId, question.Text, question.Paragraph, (PinnedQuestion?.Count ?? 0) + 1, question.Options);
     }
 
     /// <summary>The user wrote: whatever they say is the answer.</summary>
@@ -80,7 +82,7 @@ public partial class ChatSessionViewModel
 
             var question = OpenQuestion.Find(message.Content);
             if (question is not null)
-                pinned = new PinnedQuestionViewModel(message.Id, question.Text, question.Paragraph, (pinned?.Count ?? 0) + 1);
+                pinned = new PinnedQuestionViewModel(message.Id, question.Text, question.Paragraph, (pinned?.Count ?? 0) + 1, question.Options);
         }
         PinnedQuestion = pinned;
     }
@@ -110,4 +112,37 @@ public partial class ChatSessionViewModel
 
     [RelayCommand]
     private void DismissPinnedQuestion() => UnpinQuestion();
+
+    // As for Send: while a turn runs the answer waits in the queue strip.
+    // Checked on the click rather than as CanExecute, which would have to be
+    // raised on every change of the busy state.
+    private bool CanAnswerPinnedQuestion(PinnedAnswerViewModel? answer) =>
+        answer is not null && (!IsBusy || (_chatService?.CanQueueMessages == true && !IsStopPending));
+
+    /// <summary>
+    /// Sends an answer Claude offered as the user's message. What the user
+    /// was typing, and the files pasted for it, stay in the input box: the
+    /// send path takes the box as it is, so they step aside while it reads.
+    /// An answer is never a slash command (<see cref="OpenQuestion.Find"/>
+    /// leaves those out).
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task AnswerPinnedQuestionAsync(PinnedAnswerViewModel? answer)
+    {
+        if (answer is null || !CanAnswerPinnedQuestion(answer)) return;
+
+        var draft = InputText;
+        var attachments = PendingAttachments.ToList();
+        PendingAttachments.Clear();
+        InputText = answer.Text;
+
+        // The send path reads and clears the box before its first await, so
+        // the draft can come back as soon as the call returns its task.
+        var sending = SendCommand.ExecuteAsync(null);
+        InputText = draft;
+        foreach (var attachment in attachments)
+            Attach(attachment);
+
+        await sending;
+    }
 }

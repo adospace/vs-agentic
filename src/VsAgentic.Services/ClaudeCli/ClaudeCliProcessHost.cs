@@ -366,11 +366,14 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // in the headless tool set (we verified via the system/init event),
         // but the default model behavior in print mode is to answer inline.
         // Not sent when the tool is not offered (see DenyPermissionPrompts).
-        if (!_options.DenyPermissionPrompts)
-        {
-            sb.Append(" --append-system-prompt ");
-            sb.Append(EscapeArgument(AskUserQuestionPromptNudge.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ')));
-        }
+        //
+        // The question block is asked for either way: it is how the chat
+        // pins a question in prose and offers its answers as buttons.
+        var prompt = _options.DenyPermissionPrompts
+            ? QuestionBlockPrompt
+            : AskUserQuestionPromptNudge + " " + QuestionBlockPrompt;
+        sb.Append(" --append-system-prompt ");
+        sb.Append(EscapeArgument(prompt.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ')));
 
         return sb.ToString();
     }
@@ -401,6 +404,21 @@ public sealed class ClaudeCliProcessHost : IDisposable
         "multiple-choice card. When a clarification naturally fits 2-4 discrete " +
         "options, prefer AskUserQuestion over inline plain-text questions. For " +
         "open-ended or multi-axis questions, plain prose is still the right choice.";
+
+    /// <summary>
+    /// How Claude writes a question in prose that waits for the user's reply,
+    /// so the chat can pin it and offer its answers as buttons. The format is
+    /// the one <see cref="VsAgentic.Services.Services.OpenQuestion"/> reads.
+    /// </summary>
+    internal const string QuestionBlockPrompt =
+        "When your answer asks the user a question in text and you need the reply before you go on, " +
+        "write that question as a question block: a line '> " + VsAgentic.Services.Services.OpenQuestion.Marker + "', then the " +
+        "question on a line starting with '> '. When the user can choose between distinct answers, " +
+        "add an empty '>' line and each answer as '> - answer', at most 4, each short and written " +
+        "so it can be sent as the user's reply. The host pins this block above the input box until " +
+        "the user replies and shows the answers as buttons. Use at most one question block per " +
+        "answer, put it at the end, and do not use it for rhetorical questions. When you remind " +
+        "the user of a question that is still open, write the question block again.";
 
     /// <summary>The name our MCP helper is registered under in <c>--mcp-config</c>.</summary>
     internal const string PermissionServerName = "vsagentic";

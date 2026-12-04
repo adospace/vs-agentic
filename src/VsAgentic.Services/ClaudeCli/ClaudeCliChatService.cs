@@ -2266,10 +2266,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     /// <summary>
     /// Shows the MCP servers the CLI could not connect. Our own server comes
-    /// first: without it a tool that needs approval cannot ask, and the CLI
-    /// ends with "MCP tool mcp__vsagentic__approval_prompt … not found" at the
-    /// first such tool, with no result event. The others matter only when the
-    /// user's own servers are loaded (see <see cref="VsAgenticOptions.UseClaudeMcpServers"/>).
+    /// first: without it Claude has no IDE tools. The others matter only when
+    /// the user's own servers are loaded (see <see cref="VsAgenticOptions.UseClaudeMcpServers"/>).
     /// </summary>
     private void ReportMcpServers(CliInitEvent init)
     {
@@ -2308,7 +2306,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             var reasons = await ReadMcpErrorsAsync(control).ConfigureAwait(false);
             if (reportOurs)
-                EmitError("Permission server not connected", DescribePermissionServerProblem(ours, reasons));
+                EmitError("Visual Studio tools not connected", DescribePermissionServerProblem(ours, reasons));
             if (newOthers.Count > 0 || newErrors.Count > 0)
             {
                 var signInOnly = newErrors.Count == 0 && newOthers.All(s => s.NeedsSignIn);
@@ -2348,13 +2346,13 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     private static string DescribePermissionServerProblem(CliMcpServer ours, IReadOnlyDictionary<string, string> reasons)
     {
         var sb = new StringBuilder();
-        sb.Append("VsAgentic's permission server (MCP server `").Append(ours.Name)
-          .Append("`) did not connect to the Claude CLI. Status: ").Append(ours.Status);
+        sb.Append("VsAgentic's MCP server `").Append(ours.Name)
+          .Append("` did not connect to the Claude CLI. Status: ").Append(ours.Status);
         if (reasons.TryGetValue(ours.Name, out var reason))
             sb.Append(" (").Append(MarkdownText.Escape(reason)).Append(')');
         sb.AppendLine(".");
         sb.AppendLine();
-        sb.AppendLine("Tools that need your approval cannot ask for it, and the CLI stops at the first one.");
+        sb.AppendLine("Claude cannot use the Visual Studio tools (Error List, editor, symbols, debugger) in this chat. Permission requests still work.");
         sb.AppendLine();
         sb.Append("The server writes its log to `")
           .Append(Path.Combine(ClaudeCliProcessHost.HelperLogDirectory, "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log"))
@@ -2641,11 +2639,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         var toolName = block.TryGetProperty("name", out var np) ? np.GetString() ?? "tool" : "tool";
         var toolId = block.TryGetProperty("id", out var ip) ? ip.GetString() ?? "" : "";
 
-        // The MCP permission tool call is internal plumbing — hide from the UI.
-        if (toolName == "mcp__vsagentic__approval_prompt")
-            return Task.CompletedTask;
-
-        // AskUserQuestion is gathered up-front via the permission pipe (the
+        // AskUserQuestion is gathered up-front via the permission request (the
         // host returns answers in updatedInput). Both the tool_use and the
         // CLI-emitted tool_result are noise in the UI step list — skip them.
         if (toolName == "AskUserQuestion")

@@ -128,7 +128,7 @@ public class VsAgenticOptionsPage : DialogPage
     // DialogPage's storage, so nothing is written for it.
     [Category("Claude CLI")]
     [DisplayName("Check setup")]
-    [Description("Click the … button to check that VsAgentic can work: the Claude Code CLI and its version, sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Nothing is changed and nothing is sent to Claude. Typing /doctor in a chat runs the same check and also shows that chat's MCP servers.")]
+    [Description("Click the … button to check that VsAgentic can work: the Claude Code CLI and its version, sign-in, VsAgentic's server for the Visual Studio tools, the chat view and your Claude Code settings files. Nothing is changed and nothing is sent to Claude. Typing /doctor in a chat runs the same check and also shows that chat's MCP servers.")]
     [Editor(typeof(SetupCheckEditor), typeof(System.Drawing.Design.UITypeEditor))]
     [TypeConverter(typeof(SetupCheckConverter))]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]

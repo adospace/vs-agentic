@@ -1944,6 +1944,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        // The new conversation checks the instruction files again with its
+        // first process, and brings the notice back if it is still due.
+        InstructionsBanner = null;
         AllCleared?.Invoke();
     }
 

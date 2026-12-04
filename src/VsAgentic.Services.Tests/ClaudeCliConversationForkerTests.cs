@@ -98,6 +98,42 @@ public class ClaudeCliConversationForkerTests
         Assert.Equal(1000000, usage.GetProperty("contextWindowTokens").GetInt64());
     }
 
+    [Fact]
+    public void OnlyAForkWithoutAPointCopiesToTheEnd()
+    {
+        Assert.True(Forker.CopiesToTheEnd(Forker.CreateForkHistory("{\"cliSessionId\":\"abc\"}")!));
+        Assert.False(Forker.CopiesToTheEnd(Forker.CreateForkHistory("{\"cliSessionId\":\"abc\",\"lastMessageUuid\":\"m-7\"}")!));
+    }
+
+    // As CLI 2.1.332 writes it for --resume-session-at with an unknown uuid.
+    private const string MissingPointResult =
+        "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,"
+        + "\"errors\":[\"No message found with message.uuid of: 11111111-2222-3333-4444-555555555555\"]}";
+
+    [Fact]
+    public void TheCliSayingItHasNoSuchMessageIsAMissingForkPoint()
+    {
+        using var doc = JsonDocument.Parse(MissingPointResult);
+        Assert.True(ClaudeCliConversationForker.ReportsMissingForkPoint(doc.RootElement, "11111111-2222-3333-4444-555555555555"));
+    }
+
+    [Theory]
+    [InlineData("99999999-2222-3333-4444-555555555555")]
+    [InlineData("")]
+    public void AnotherMessageOrNoPointIsNotOurs(string at)
+    {
+        using var doc = JsonDocument.Parse(MissingPointResult);
+        Assert.False(ClaudeCliConversationForker.ReportsMissingForkPoint(doc.RootElement, at));
+    }
+
+    [Fact]
+    public void OtherErrorsAreNotAMissingForkPoint()
+    {
+        using var doc = JsonDocument.Parse(
+            "{\"type\":\"result\",\"is_error\":true,\"errors\":[\"No conversation found with session ID: m-7\"]}");
+        Assert.False(ClaudeCliConversationForker.ReportsMissingForkPoint(doc.RootElement, "m-7"));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

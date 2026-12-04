@@ -18,4 +18,12 @@ public interface IConversationForker
     /// as in a chat that has not had an answer yet.
     /// </summary>
     string? CreateForkHistory(string? serializedHistory);
+
+    /// <summary>
+    /// True when <paramref name="forkHistory"/>, made by
+    /// <see cref="CreateForkHistory"/>, has no point to end the copy at. The
+    /// agent then copies the conversation as it is at the fork's first
+    /// message, with what the original said after the fork.
+    /// </summary>
+    bool CopiesToTheEnd(string forkHistory);
 }

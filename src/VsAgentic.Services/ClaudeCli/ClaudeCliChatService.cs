@@ -51,13 +51,13 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     // The conversation a forked chat starts from. Set only until the CLI
     // reports the copy's own id in its init event.
-    private string? _forkFromSessionId;
+    private volatile string? _forkFromSessionId;
 
     // The message of the original that the fork ends at (its last answer when
     // the fork was made). The CLI copies the conversation on the fork's first
     // start; without this the copy would also hold what the original said in
     // between. Cleared with _forkFromSessionId.
-    private string? _forkAtMessageUuid;
+    private volatile string? _forkAtMessageUuid;
 
     // The last message of this chat's own conversation (main thread, not a
     // subagent's), as the CLI's transcript names it. Saved with the history,
@@ -3005,6 +3005,20 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             _lastMessageUuid = null;
         }
 
+        // The original's transcript has no message under the fork point (a
+        // /compact with no answer after it, say). Every start would fail the
+        // same way, so the next one forks the original from its end.
+        var missingForkPoint = !missingConversation && isError && IsMissingForkPoint(evt);
+        if (missingForkPoint)
+        {
+            _logger.LogWarning("[ClaudeCli] Conversation {SessionId} has no message {Uuid}; the next message forks it from its end",
+                _forkFromSessionId, _forkAtMessageUuid);
+            _forkAtMessageUuid = null;
+            // The CLI exits after this result, possibly after the next message
+            // has gone to it; that one must start a new process.
+            _restartBeforeNextMessage = true;
+        }
+
         // A result for another message, or for a turn the CLI started itself,
         // must not end ours: our reply would then arrive after the call had
         // returned, and be lost. One result can end several of our messages:
@@ -3093,6 +3107,21 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                          + "after its cleanupPeriodDays setting. Your message was not sent. "
                          + "The next message starts a new conversation: the messages above stay here, "
                          + "but Claude does not see them."
+                };
+                _outputListener.OnStepStarted(errorItem);
+                _outputListener.OnStepCompleted(errorItem);
+            }
+            else if (missingForkPoint)
+            {
+                var errorItem = new OutputItem
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    ToolName = "ClaudeCli",
+                    Title = "Fork point not found",
+                    Status = OutputItemStatus.Error,
+                    Body = "The Claude CLI cannot find the answer this chat was forked after in the original "
+                         + "conversation. Your message was not sent. The next message forks the original "
+                         + "conversation from its end, so Claude also sees what was said there after the fork."
                 };
                 _outputListener.OnStepStarted(errorItem);
                 _outputListener.OnStepCompleted(errorItem);
@@ -4600,6 +4629,18 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// True only when the CLI says the conversation a fork copies has no
+    /// message under the fork point we gave it. The original stays usable;
+    /// only the point is wrong.
+    /// </summary>
+    private bool IsMissingForkPoint(JsonElement resultEvt)
+    {
+        var at = _forkAtMessageUuid;
+        return _cliSessionId is null && _forkFromSessionId is not null && !string.IsNullOrEmpty(at)
+            && ClaudeCliConversationForker.ReportsMissingForkPoint(resultEvt, at!);
     }
 
     public void Dispose()

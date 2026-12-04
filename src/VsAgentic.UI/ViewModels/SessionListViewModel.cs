@@ -518,7 +518,10 @@ public partial class SessionListViewModel : ObservableObject
                 await store.UpdateSessionAsync(folder, entry);
             }
 
-            await store.SaveMessagesAsync(folder, entry.Id, await CopyImagesAsync(store, folder, sourceId, entry.Id, messages));
+            var copy = await CopyImagesAsync(store, folder, sourceId, entry.Id, messages);
+            if (Forker.CopiesToTheEnd(forkHistory))
+                copy = WithLateForkNotice(copy);
+            await store.SaveMessagesAsync(folder, entry.Id, copy);
             await store.SaveConversationHistoryAsync(folder, entry.Id, forkHistory);
         }
         catch (Exception ex)
@@ -542,6 +545,26 @@ public partial class SessionListViewModel : ObservableObject
         Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), fork);
         SelectedSession = fork;
         SessionOpenRequested?.Invoke(fork);
+    }
+
+    /// <summary>
+    /// The copy with a notice at its end: the original was saved by a version
+    /// that did not keep its last message, so Claude's copy is taken at the
+    /// fork's first message and holds whatever the original says until then.
+    /// </summary>
+    private static IReadOnlyList<PersistedMessage> WithLateForkNotice(IReadOnlyList<PersistedMessage> copy)
+    {
+        var withNotice = new List<PersistedMessage>(copy);
+        withNotice.Add(new PersistedMessage
+        {
+            Ordinal = copy.Count == 0 ? 0 : copy.Max(m => m.Ordinal) + 1,
+            ItemType = nameof(ChatItemType.Notice),
+            Content = "The original chat was saved by an earlier version, so Claude's copy of it is taken when you "
+                    + "send the first message here. Anything the original chat says before then is in that copy too.",
+            StatusText = nameof(OutputItemStatus.Info),
+            CreatedUtc = DateTime.UtcNow
+        });
+        return withNotice;
     }
 
     /// <summary>

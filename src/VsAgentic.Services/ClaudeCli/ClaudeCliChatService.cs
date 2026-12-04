@@ -895,20 +895,12 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             var missing = SharedInstructionsFile.FindNotLoaded(folder, loaded);
             if (missing is null) return;
 
-            // With no CLAUDE.md the CLI reads AGENTS.md by itself. Not loaded
-            // then means the user's settings leave project files out, and a
-            // new CLAUDE.md with an import would be left out the same way.
-            if (!SharedInstructionsFile.HasClaudeMd(folder))
+            // No CLAUDE.md, CLAUDE.md a link to AGENTS.md, or the import is
+            // already there: project files are off, and an import line would
+            // not help.
+            if (SharedInstructionsFile.WhyNoNotice(folder, missing) is { } why)
             {
-                _logger.LogInformation("[ClaudeCli] {File} is not loaded and there is no CLAUDE.md: project instruction files are off", missing);
-                return;
-            }
-
-            // Imported but still not loaded: the user's settings leave project
-            // files out, and another import line would not change that.
-            if (SharedInstructionsFile.HasImport(SharedInstructionsFile.ChooseClaudeMd(folder), missing))
-            {
-                _logger.LogInformation("[ClaudeCli] {File} is imported but the CLI did not load it", missing);
+                _logger.LogInformation("[ClaudeCli] {File} is not loaded and {Why}", missing, why);
                 return;
             }
 

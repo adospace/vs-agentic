@@ -40,7 +40,7 @@ public static class SetupChecker
         // Independent of each other; the CLI's two calls are the slow part.
         var cli = ClaudeSetupCheck.CheckCliAsync(request.ClaudeCliPath, ct);
         var helper = ClaudeSetupCheck.CheckPermissionServerAsync(request.Logger, ct);
-        var settings = Task.Run(() => ClaudeSetupCheck.CheckSettingsFiles(request.WorkingDirectory), ct);
+        var settings = CheckSettingsAsync(request, ct);
 
         var claude = new List<SetupCheckItem>();
         claude.AddRange(await cli.ConfigureAwait(false));
@@ -70,5 +70,21 @@ public static class SetupChecker
         }
 
         return new SetupCheckReport(request.Environment, sections);
+    }
+
+    // In a chat whose CLI runs, the CLI's own findings come first: it also
+    // rejects settings of the wrong type, which a look at the file misses.
+    private static async Task<IReadOnlyList<SetupCheckItem>> CheckSettingsAsync(SetupCheckRequest request, CancellationToken ct)
+    {
+        IReadOnlyList<SettingsFileError>? cliErrors = null;
+        if (request.Session is { } session)
+        {
+            try { cliErrors = await session.GetSettingsErrorsAsync(ct).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                request.Logger?.LogWarning(ex, "[SetupCheck] Could not ask the CLI for its settings errors");
+            }
+        }
+        return await Task.Run(() => ClaudeSetupCheck.CheckSettingsFiles(request.WorkingDirectory, cliErrors), ct).ConfigureAwait(false);
     }
 }

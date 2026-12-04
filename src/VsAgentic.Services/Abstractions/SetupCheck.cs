@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace VsAgentic.Services.Abstractions;
 
@@ -37,4 +39,18 @@ public interface ISessionSetupInfo
 {
     /// <summary>The lines for this session. Must not block or throw.</summary>
     IReadOnlyList<SetupCheckItem> DescribeSession();
+
+    /// <summary>
+    /// The settings files the running agent rejected, as it reports them
+    /// itself. Null when no agent runs or it does not report them; empty when
+    /// it rejected none.
+    /// </summary>
+    Task<IReadOnlyList<SettingsFileError>?> GetSettingsErrorsAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// One error Claude Code found in a settings file. A file with any error is
+/// ignored as a whole. <see cref="Setting"/> is the setting's path, such as
+/// <c>permissions.allow</c>, or empty when the file is not valid JSON.
+/// </summary>
+public sealed record SettingsFileError(string File, string Setting, string Message);

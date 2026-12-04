@@ -265,50 +265,105 @@ public static class ClaudeSetupCheck
         }
     }
 
+    private const string IgnoredWhole =
+        "so Claude Code ignores all of it, permission rules and hooks included. " +
+        "Claude Code reads the file again a few seconds after you save it.";
+
     /// <summary>
-    /// The settings files the CLI reads for this folder. A file that is not
-    /// valid JSON is ignored by the CLI as a whole, with every rule in it.
-    /// Comments and trailing commas are accepted, as the CLI accepts them.
+    /// The settings files the CLI reads for this folder. A file with any error
+    /// is ignored by the CLI as a whole, with every rule in it. The file is
+    /// parsed as strictly as CLI 2.1.332 parses it: a comment or a trailing
+    /// comma makes it invalid. Settings of the wrong type only the CLI can
+    /// find; <paramref name="cliErrors"/> are its own findings, from the chat
+    /// the check runs in, or null outside a chat.
     /// </summary>
-    public static IReadOnlyList<SetupCheckItem> CheckSettingsFiles(string? workingDirectory)
+    public static IReadOnlyList<SetupCheckItem> CheckSettingsFiles(string? workingDirectory,
+        IReadOnlyList<SettingsFileError>? cliErrors = null)
     {
         var items = new List<SetupCheckItem>();
         var read = new List<string>();
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var path in SettingsFiles(workingDirectory))
         {
             if (!File.Exists(path)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-                {
-                    CommentHandling = JsonCommentHandling.Skip,
-                    AllowTrailingCommas = true,
-                });
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
                 if (doc.RootElement.ValueKind != JsonValueKind.Object)
                     throw new JsonException("the file is not a JSON object");
-                read.Add(path);
             }
             catch (JsonException ex)
             {
                 var where = ex.LineNumber is { } line ? $" at line {line + 1}" : "";
                 items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Settings file",
-                    $"`{path}` is not valid JSON{where}, so Claude Code ignores all of it, permission rules included. Fix the file and start a new chat."));
+                    $"`{path}` is not valid JSON{where} (Claude Code allows no comments and no comma after the last item), " + IgnoredWhole));
+                reported.Add(NormalizePath(path));
+                continue;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "Settings file",
                     $"`{path}` could not be read: {Quote(ex.Message)}."));
+                reported.Add(NormalizePath(path));
+                continue;
             }
+
+            read.Add(path);
+        }
+
+        // What the CLI rejected beyond the syntax: settings of the wrong type,
+        // and files it reads that the list above does not know.
+        foreach (var file in (cliErrors ?? Array.Empty<SettingsFileError>()).GroupBy(e => NormalizePath(e.File), StringComparer.OrdinalIgnoreCase))
+        {
+            if (reported.Contains(file.Key)) continue;
+            read.RemoveAll(p => string.Equals(NormalizePath(p), file.Key, StringComparison.OrdinalIgnoreCase));
+            var problems = string.Join("; ", file.Select(e =>
+                (e.Setting.Length > 0 ? $"`{e.Setting.Replace("`", "'")}`: " : "") + Quote(e.Message)));
+            items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Settings file",
+                $"Claude Code rejects `{file.First().File}` ({problems}), " + IgnoredWhole));
         }
 
         if (items.Count == 0)
         {
             items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Settings files", read.Count == 0
                 ? "None found; Claude Code uses its defaults."
-                : string.Join(", ", read.Select(p => $"`{p}`")) + (read.Count == 1 ? " reads" : " read") + " without errors."));
+                : string.Join(", ", read.Select(p => $"`{p}`")) + (read.Count == 1 ? " is" : " are") +
+                  (cliErrors is null
+                      ? " valid JSON. Whether each setting has the right type only Claude Code can tell: run `/doctor` in a chat after Claude has answered."
+                      : " accepted by Claude Code.")));
         }
         return items;
+    }
+
+    /// <summary>
+    /// The <c>errors</c> of a <c>get_settings</c> answer: one entry per
+    /// problem, with the file, the setting's path (empty when the file is not
+    /// valid JSON) and the message. CLI 2.1.332 leaves the list out when there
+    /// are none.
+    /// </summary>
+    public static IReadOnlyList<SettingsFileError> ReadSettingsErrors(JsonElement getSettingsResponse)
+    {
+        var errors = new List<SettingsFileError>();
+        if (getSettingsResponse.ValueKind != JsonValueKind.Object
+            || !getSettingsResponse.TryGetProperty("errors", out var list)
+            || list.ValueKind != JsonValueKind.Array) return errors;
+
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            var file = CliProcessInfo.ReadString(e, "file");
+            if (string.IsNullOrWhiteSpace(file)) continue;
+            errors.Add(new SettingsFileError(file!, CliProcessInfo.ReadString(e, "path") ?? "",
+                CliProcessInfo.ReadString(e, "message") ?? "invalid"));
+        }
+        return errors;
+    }
+
+    private static string NormalizePath(string path)
+    {
+        try { return Path.GetFullPath(path).TrimEnd('\\', '/'); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 
     private static IEnumerable<string> SettingsFiles(string? workingDirectory)

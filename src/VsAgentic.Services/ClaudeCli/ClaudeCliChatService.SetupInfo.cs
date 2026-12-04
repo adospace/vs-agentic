@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using VsAgentic.Services.Abstractions;
 
 namespace VsAgentic.Services.ClaudeCli;
@@ -78,6 +80,24 @@ public sealed partial class ClaudeCliChatService
         }
 
         return items;
+    }
+
+    // The CLI answers get_settings at once; a CLI that hangs must not hold
+    // the setup check up.
+    private static readonly TimeSpan SettingsErrorsTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The settings files the running CLI rejected, from its answer to
+    /// <c>get_settings</c>. The CLI checks the types of the settings too,
+    /// which the setup check cannot do from the file alone.
+    /// </summary>
+    public async Task<IReadOnlyList<SettingsFileError>?> GetSettingsErrorsAsync(CancellationToken ct)
+    {
+        if (!_host.IsRunning) return null;
+        var reply = await _control.SendAsync(StreamJsonProtocol.BuildGetSettings, SettingsErrorsTimeout).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (!reply.Succeeded || reply.Response is not { } body) return null;
+        return ClaudeSetupCheck.ReadSettingsErrors(body);
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);

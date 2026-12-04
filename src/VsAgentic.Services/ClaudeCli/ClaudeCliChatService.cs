@@ -334,7 +334,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // question waits for its answer: a message then joins the queue
             // of the running process instead of killing it, and the restart
             // goes to the next message.
-            if (applyPendingRestart && _restartBeforeNextMessage && !HasOpenTurns()
+            if (applyPendingRestart && (_restartBeforeNextMessage || _promptsRestartPending) && !HasOpenTurns()
                 && Volatile.Read(ref _sideQuestionsInFlight) == 0)
             {
                 _host.Stop();
@@ -351,6 +351,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 // restart that was due is done, whoever started it.
                 _restartBeforeNextMessage = false;
                 _permissionRestartPending = false;
+                _promptsRestartPending = false;
+                // What the process was started with, so switching it back
+                // before the next message needs no restart.
+                lock (_permissionLock) _promptsAtStart = _options.DenyPermissionPrompts;
 
                 _control = NewControlChannel();
                 _capabilities = CliCapabilities.None;
@@ -4202,23 +4206,33 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     public void ApplyDenyPermissionPrompts(bool deny)
     {
+        bool restart;
         lock (_permissionLock)
         {
             if (_options.DenyPermissionPrompts == deny) return;
             _options.DenyPermissionPrompts = deny;
+
+            // Only a start-up flag carries it: the setting the CLI could take
+            // at run time is ignored next to our permission tool. A process
+            // already started with this value needs no restart, as when the
+            // switch goes on and off again before the next message.
+            restart = _host.IsRunning && deny != _promptsAtStart;
+            _promptsRestartPending = restart;
         }
 
-        // Only a start-up flag carries it: the setting the CLI could take at
-        // run time is ignored next to our permission tool.
-        if (_host.IsRunning)
-            _restartBeforeNextMessage = true;
-
         _logger.LogInformation(
-            "[ClaudeCli] Tool calls that need approval are {State}; applies when the CLI {When}",
+            "[ClaudeCli] Tool calls that need approval are {State}; {When}",
             deny ? "denied without asking" : "asked about",
-            _host.IsRunning ? "restarts before the next message" : "starts");
+            !_host.IsRunning ? "applies when the CLI starts"
+                : restart ? "applies when the CLI restarts before the next message"
+                : "the running CLI already works this way");
         RaisePermissionModeChanged();
     }
+
+    // The switch as the running process was started with it, and whether the
+    // next message must restart that process because the switch differs now.
+    private bool _promptsAtStart;
+    private volatile bool _promptsRestartPending;
 
     private void RestartForPermissionMode(string reason)
     {
@@ -4345,6 +4359,15 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         _host.Stop();
         lock (_dispatcherLock) { _dispatcherTask = null; }
+
+        // A new conversation: what was allowed for the old one does not carry
+        // over, and nothing has run without prompts in it yet.
+        _host.SessionRules.Forget();
+        lock (_permissionLock) _ranWithoutPrompts = false;
+        // Nor a note a start already prepared for the next message.
+        Volatile.Write(ref _promptsBackNote, null);
+        _promptsRestartPending = false;
+
         _logger.LogInformation("[ClaudeCli] Session cleared (process killed)");
         SetCurrentModel(null);
         ClearReportedPermissionMode();

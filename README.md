@@ -127,7 +127,7 @@ Dictation needs a speech provider. Claude does not turn speech into text, so the
 | Provider | What you need | Cost and privacy |
 |----------|---------------|------------------|
 | **OpenAI** | An API key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | Paid to OpenAI by usage, separately from your Claude subscription. The recording goes to OpenAI |
-| **AzureSpeech** | A **Speech** resource in the [Azure portal](https://portal.azure.com). Copy **Key 1** and **Location/Region** from its **Keys and Endpoint** page | Paid to Microsoft by usage. Azure also has a free tier with a monthly limit. The recording goes to Azure |
+| **AzureSpeech** | A **Foundry** (AI Services) or **Speech** resource in the [Azure portal](https://portal.azure.com). Copy a key from **Resource Management → Keys and Endpoint**, and the region from **Location** under **Resource Management → Properties** | Paid to Microsoft by usage. Azure also has a free tier with a monthly limit. The recording goes to Azure |
 | **OpenAICompatible** | A server with the OpenAI transcription API, for example [Speaches](https://github.com/speaches-ai/speaches) (faster-whisper) or [LocalAI](https://localai.io) | A server on your computer is free, and the recording stays on the computer |
 | **WindowsSpeech** | Nothing. It uses the speech recognizer installed in Windows | Free, and the recording stays on the computer. It knows only the languages added under **Settings → Time & language → Speech**. A fresh Windows has English only. It writes without capitals or punctuation |
 
@@ -136,7 +136,7 @@ Then fill in the fields your provider uses:
 - **API key**: OpenAI, AzureSpeech, and a compatible server that requires a key. VsAgentic stores the key in Windows Credential Manager, not in the Visual Studio settings.
 - **Azure region**: AzureSpeech only, for example `westeurope`.
 - **Endpoint**: OpenAICompatible only. Give the base URL up to and including the version, for example `http://localhost:8000/v1`. VsAgentic adds `/audio/transcriptions`.
-- **Model**: OpenAI and OpenAICompatible. Leave it empty for `gpt-4o-transcribe` on OpenAI and `whisper-1` on a compatible server. Use the model name your server loads.
+- **Model**: OpenAI and OpenAICompatible. Leave it empty for `gpt-4o-transcribe` on OpenAI and `whisper-1` on a compatible server. Many local servers do not know `whisper-1`. Enter the model name your server uses, for example `Systran/faster-whisper-small` on Speaches.
 - **Language**: the language you speak, for example `en`, `de` or `sl`. Leave it empty to detect the language automatically. AzureSpeech does not detect the language and uses `en-US` when the field is empty.
 
 To test the setup, click the microphone and say a sentence.

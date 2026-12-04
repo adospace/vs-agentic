@@ -545,6 +545,62 @@ public partial class ChatSessionControl : UserControl
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
         ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyStatusStripBrushes();
+    }
+
+    /// <summary>
+    /// The strip under the chat that says what Claude is doing. Its background
+    /// is the window background with a little of the text color mixed in, so
+    /// it reads as a separate strip in any theme, also where all text has one
+    /// color. Not the accent tint the user's messages have: the strip must not
+    /// look like a message.
+    ///
+    /// The bar, the text and the dots are orange, the color the Claude apps
+    /// give the line that says Claude is working. A theme accent cannot do
+    /// that job: a theme whose text has the accent color, such as a green
+    /// terminal theme, would show no difference, and the accent also marks the
+    /// user's messages. The orange is darker on a light background, for
+    /// contrast. A high contrast theme keeps its own colors.
+    /// </summary>
+    private void ApplyStatusStripBrushes()
+    {
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var text = ShellPalette.TryGetColor("TextFillPrimary") is Color shellText
+            ? System.Drawing.Color.FromArgb(shellText.R, shellText.G, shellText.B)
+            : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey);
+        var light = RelativeLuminance(background) >= 0.5;
+
+        if (SystemParameters.HighContrast)
+        {
+            Resources[StatusStripBackgroundKey] = FindResource(VsBrushes.ToolWindowBackgroundKey);
+            Resources[StatusStripAccentKey] = FrozenBrush(ThemeAccent());
+            Resources[StatusStripTextKey] = FindResource(VsBrushes.GrayTextKey);
+            return;
+        }
+
+        // A dark background needs more of the text color to show the same step.
+        Resources[StatusStripBackgroundKey] = FrozenBrush(Blend(background, text, light ? 0.05 : 0.10));
+
+        var orange = FrozenBrush(light ? StatusOrangeOnLight : StatusOrangeOnDark);
+        Resources[StatusStripAccentKey] = orange;
+        Resources[StatusStripTextKey] = orange;
+    }
+
+    // At least 4.5:1 against the strip background, as small text needs:
+    // 4.7:1 on the Light theme's #F4F4F4, 4.7:1 on the Dark theme's #353535.
+    private static readonly System.Drawing.Color StatusOrangeOnLight = System.Drawing.Color.FromArgb(0xB0, 0x50, 0x2C);
+    private static readonly System.Drawing.Color StatusOrangeOnDark = System.Drawing.Color.FromArgb(0xE4, 0x89, 0x5F);
+
+    /// <summary>Resource keys the status strip in ChatSessionControl.xaml binds.</summary>
+    public const string StatusStripBackgroundKey = "StatusStripBackgroundBrush";
+    public const string StatusStripAccentKey = "StatusStripAccentBrush";
+    public const string StatusStripTextKey = "StatusStripTextBrush";
+
+    private static SolidColorBrush FrozenBrush(System.Drawing.Color color)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

@@ -19,6 +19,18 @@ public interface IIdeContextProvider
 }
 
 /// <summary>
+/// A provider that shows something in Visual Studio that belongs to the chat's
+/// conversation, for example review findings in the Error List. It removes it
+/// when the conversation is cleared, so Visual Studio shows nothing that the
+/// chat no longer explains.
+/// </summary>
+public interface IConversationIdeState
+{
+    /// <summary>The conversation was cleared; the chat window stays open.</summary>
+    void ConversationCleared();
+}
+
+/// <summary>
 /// A tool on the <c>vsagentic</c> MCP server. Claude sees it as
 /// <c>mcp__vsagentic__{Name}</c>.
 /// </summary>

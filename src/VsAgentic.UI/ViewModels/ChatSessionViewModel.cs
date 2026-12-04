@@ -1589,6 +1589,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         InputText = "";
 
+        // "/clear" goes to the CLI, which starts a new conversation in this
+        // window. What Visual Studio shows of the old one goes with it.
+        if (IsClearCommand(typed))
+            IdeContext?.ConversationCleared();
+
         var attachments = PendingAttachments.ToList();
         var images = attachments.OfType<ChatImageAttachment>().ToList();
         // In the order they were pasted, so the names line up with the
@@ -1944,6 +1949,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        IdeContext?.ConversationCleared();
         AllCleared?.Invoke();
     }
 

@@ -144,15 +144,21 @@ public partial class ConflictBannerViewModel : ObservableObject
             // In the words of Git Changes: current is the checked-out branch, incoming the other side.
             Description = file.Code switch
             {
+                _ when file.IsMissing => "changed in both, then deleted from the folder",
                 "DU" => "deleted in current, changed in incoming",
                 "UD" => "changed in current, deleted in incoming",
                 "DD" => "deleted in both",
-                // Rename/delete and rename/rename: Git writes no markers.
-                "AU" => "only in current; incoming renamed or deleted it",
-                "UA" => "only in incoming; current renamed or deleted it",
+                // Rename/delete and rename/rename. A rename on both sides that
+                // changed the same lines gets a block; Keep waits for the edit.
+                "AU" => file.HasMarkers
+                    ? "only in current, has conflict markers; incoming renamed it"
+                    : "only in current; incoming renamed or deleted it",
+                "UA" => file.HasMarkers
+                    ? "only in incoming, has conflict markers; current renamed it"
+                    : "only in incoming; current renamed or deleted it",
                 _ => file.Kind,
             };
-            CanKeep = file.CanKeep;
+            CanKeep = file.CanKeepNow;
         }
 
         public string FileName { get; }

@@ -58,7 +58,15 @@ public static class GitReferences
         var stat = await RunAsync("git", folder, GitTimeout, ct,
             "diff", "--shortstat", baseRef + "..." + branch).ConfigureAwait(false);
         var (files, added, removed) = ParseShortStat(stat);
-        return ChatGitAttachment.Branch(branch!, baseRef, files ?? 0, added ?? 0, removed ?? 0);
+
+        // For the commands Claude is told to run, when a name is not safe in a shell.
+        var branchCommit = (await RunAsync("git", folder, GitTimeout, ct,
+            "rev-parse", "--verify", "--quiet", "HEAD").ConfigureAwait(false))?.Trim();
+        var baseCommit = (await RunAsync("git", folder, GitTimeout, ct,
+            "rev-parse", "--verify", "--quiet", baseRef + "^{commit}").ConfigureAwait(false))?.Trim();
+
+        return ChatGitAttachment.Branch(branch!, baseRef, files ?? 0, added ?? 0, removed ?? 0,
+            branchCommit, baseCommit);
     }
 
     /// <summary>The open pull requests of the repository, as gh lists them.</summary>
@@ -221,6 +229,10 @@ public static class GitReferences
         psi.EnvironmentVariables["GH_PROMPT_DISABLED"] = "1";
         psi.EnvironmentVariables["GH_NO_UPDATE_NOTIFIER"] = "1";
         psi.EnvironmentVariables["NO_COLOR"] = "1";
+        // The stat lines are parsed as English ("3 files changed").
+        psi.EnvironmentVariables["LC_ALL"] = "C";
+
+        if (ct.IsCancellationRequested) return null;
 
         Process process;
         try
@@ -238,26 +250,49 @@ public static class GitReferences
         {
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
-            var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds), ct);
+            var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds));
 
-            bool done;
-            try
+            // A caller that gives up (a newer menu opening) stops the process
+            // at once; the wait above only ends with the process or the limit.
+            var gaveUp = new TaskCompletionSource<bool>();
+            using (ct.Register(() => gaveUp.TrySetResult(true)))
             {
-                done = await exited.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                done = false;
-            }
-
-            if (!done)
-            {
-                try { process.Kill(); } catch { }
-                return null;
+                var first = await Task.WhenAny(exited, gaveUp.Task).ConfigureAwait(false);
+                if (first != exited || !exited.Result)
+                {
+                    KillTree(process);
+                    return null;
+                }
             }
 
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             return process.ExitCode == 0 ? stdout.Result : null;
+        }
+    }
+
+    /// <summary>
+    /// Stops the process and the ones it started: gh runs git and others,
+    /// which <see cref="Process.Kill()"/> alone leaves running.
+    /// </summary>
+    internal static void KillTree(Process process)
+    {
+        try
+        {
+            if (process.HasExited) return;
+            using var taskkill = Process.Start(new ProcessStartInfo
+            {
+                FileName = "taskkill",
+                Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+            if (taskkill is null || !taskkill.WaitForExit(3000)) process.Kill();
+        }
+        catch
+        {
+            try { process.Kill(); } catch { }
         }
     }
 

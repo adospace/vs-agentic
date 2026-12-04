@@ -813,6 +813,15 @@ html, body {
     color: var(--success);
     opacity: 1;
 }
+/* The question "Show in chat" went to, marked for a moment. */
+.question-flash {
+    animation: question-flash 2s ease-out;
+    border-radius: 3px;
+}
+@keyframes question-flash {
+    0%, 40% { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    100% { background-color: transparent; }
+}
 .md-content blockquote {
     border-left: 3px solid var(--accent);
     margin: 0.5em 0;
@@ -2569,6 +2578,30 @@ function revealMatch(range) {
             _container.scrollTop += rect.top - box.top - _container.clientHeight / 3;
         }
     });
+}
+
+// "Show in chat" on the pinned question. Goes to the last paragraph of the
+// answer, where the question is, unfolds what hides it like a find match, and
+// marks it for a moment. The view stays where it is from then on: the user
+// has scrolled away from the bottom.
+function revealMessage(id) {
+    var el = messageElement(id);
+    if (!el) return;
+    var content = el.querySelector('.msg-content');
+    var target = (content && content.lastElementChild) || content || el;
+
+    var range = document.createRange();
+    range.selectNodeContents(target);
+    // Set before the scroll: unfolding a block resizes the chat, and the
+    // resize would otherwise take the view back to the bottom.
+    _userScrolledUp = true;
+    updateScrollButton();
+    revealMatch(range);
+
+    target.classList.remove('question-flash');
+    void target.offsetWidth;
+    target.classList.add('question-flash');
+    setTimeout(function() { target.classList.remove('question-flash'); }, 2000);
 }
 
 window.addEventListener('keydown', function(e) {

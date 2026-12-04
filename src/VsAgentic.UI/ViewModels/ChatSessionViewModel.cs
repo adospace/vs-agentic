@@ -9,6 +9,7 @@ using VsAgentic.Services.ClaudeCli.Permissions;
 using VsAgentic.Services.ClaudeCli.Questions;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.Models;
+using VsAgentic.Services.Services;
 using VsAgentic.UI.ViewModels.Banners;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
@@ -660,6 +661,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             var quiet = turn.TaskRuns && _chatService?.CanQueueMessages == true;
             if (!quiet) IsBusy = true;
 
+            // The previous turn's held-back card is saved before this turn's
+            // mark, or a reopened session shows it under this turn.
+            FlushTurnMarker();
+
             switch (turn.Source)
             {
                 case UnsolicitedTurnSource.ScheduledCheck:
@@ -751,6 +756,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             if (_sendCts is not null) return;
 
             IsBusy = false;
+            AddTurnChangesCard();
             TurnEnded?.Invoke();
             RequestScroll();
         });
@@ -841,6 +847,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         Dispatch(() =>
         {
             _fileChanges[stepId] = change;
+            if (!_turnFileSteps.Contains(stepId)) _turnFileSteps.Add(stepId);
             KeepFullText(stepId, change);
             MessageFileChangeSet?.Invoke(stepId, FileChanges.Summary(change));
 
@@ -864,6 +871,144 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             FileDiffRequested?.Invoke(diff);
     }
 
+    // ── Card of the turn's file changes ───────────────────────────────────
+    // Steps of the running turn that changed a file, oldest first, including
+    // a subagent's. When the turn ends they become one card below the answer.
+    private readonly List<string> _turnFileSteps = new();
+
+    // The files on each card, by card id, for the card's Diff buttons.
+    private readonly Dictionary<string, List<TurnFileEntry>> _turnCards = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Tool name of the notice that holds the card of the files a turn
+    /// changed. Saved with the ids of the steps it covers only: a reopened
+    /// session builds the card again from their saved file changes.
+    /// </summary>
+    public const string TurnChangesTool = "TurnChanges";
+
+    // Called just before TurnEnded, on the UI thread.
+    private void AddTurnChangesCard()
+    {
+        if (_turnFileSteps.Count == 0) return;
+        var changes = new List<KeyValuePair<string, FileChange>>(_turnFileSteps.Count);
+        foreach (var stepId in _turnFileSteps)
+        {
+            if (_fileChanges.TryGetValue(stepId, out var change))
+                changes.Add(new KeyValuePair<string, FileChange>(stepId, change));
+        }
+        _turnFileSteps.Clear();
+
+        var id = $"turnchanges-{Guid.NewGuid():N}";
+        var card = BuildTurnCard(id, changes);
+        if (card is null) return;
+        var heading = TurnFileChanges.Heading(_turnCards[id].Count);
+
+        Items.Add(new ChatItemViewModel
+        {
+            Type = ChatItemType.Notice,
+            ToolName = TurnChangesTool,
+            Content = heading,
+            Status = OutputItemStatus.Info,
+            IsStreaming = false
+        });
+        MessageAdded?.Invoke(id, ChatItemType.Notice, new ChatMessageData
+        {
+            Id = id,
+            Type = ChatItemType.Notice.ToString(),
+            ToolName = TurnChangesTool,
+            Content = heading,
+            Body = card,
+            Status = OutputItemStatus.Info.ToString()
+        });
+
+        // The heading is what an older build shows in place of the card.
+        var marker = new PersistedMessage
+        {
+            ItemType = ChatItemType.Notice.ToString(),
+            ToolName = TurnChangesTool,
+            Content = heading,
+            StatusText = OutputItemStatus.Info.ToString(),
+            TurnStepIds = changes.Select(c => c.Key).ToList(),
+        };
+
+        // The answer's text is saved when its item completes, and that can
+        // come after the turn has ended: the service reports it from its own
+        // thread. Saved before it, the card would come back above the answer
+        // in a reopened session.
+        // Its own steps too: a turn cut short (the chat closed, Stop) ends
+        // with a step still open, which is saved when it completes.
+        var cardSteps = new HashSet<string>(changes.Select(c => c.Key), StringComparer.Ordinal);
+        TurnMarker.Hold(marker, _activeItems
+            .Where(active => active.Value.Type == ChatItemType.Assistant || cardSteps.Contains(active.Key))
+            .Select(active => active.Key)
+            .ToList());
+    }
+
+    // The card's marker, until the answer items it waits for are saved.
+    private HeldMessage? _turnMarker;
+    private HeldMessage TurnMarker => _turnMarker ??= new HeldMessage(PersistMessageFireAndForget);
+
+    private void FlushTurnMarker() => _turnMarker?.Flush();
+
+    // Called after a completed item is saved.
+    private void OnItemSaved(string id) => _turnMarker?.ItemSaved(id);
+
+    /// <summary>
+    /// Groups the changes by file, keeps the files for the card's buttons and
+    /// returns what the web view draws, as JSON. Null when no change names a
+    /// file.
+    /// </summary>
+    private string? BuildTurnCard(string cardId, List<KeyValuePair<string, FileChange>> changes)
+    {
+        var entries = TurnFileChanges.Group(changes);
+        if (entries.Count == 0) return null;
+        _turnCards[cardId] = entries;
+
+        var files = new List<object>(entries.Count);
+        foreach (var entry in entries)
+        {
+            files.Add(new
+            {
+                path = entry.FilePath,
+                name = SafeFileName(entry.FilePath),
+                added = entry.AddedLines,
+                removed = entry.RemovedLines,
+                created = entry.IsNewFile,
+                edits = entry.StepIds.Count,
+                canDiff = TurnFileChanges.CanDiff(ChangesOf(entry)),
+            });
+        }
+        return System.Text.Json.JsonSerializer.Serialize(new { files });
+    }
+
+    private List<FileChange> ChangesOf(TurnFileEntry entry)
+    {
+        var list = new List<FileChange>(entry.StepIds.Count);
+        foreach (var stepId in entry.StepIds)
+        {
+            if (_fileChanges.TryGetValue(stepId, out var change)) list.Add(change);
+        }
+        return list;
+    }
+
+    private static string SafeFileName(string path)
+    {
+        try { return System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path; }
+        catch (ArgumentException) { return path; }
+    }
+
+    /// <summary>
+    /// Opens the diff of one file on a turn's card, over all the turn's
+    /// changes to it. Called from the card's button in the transcript.
+    /// </summary>
+    public void OpenTurnFileDiff(string cardId, int index)
+    {
+        if (!_turnCards.TryGetValue(cardId, out var entries)) return;
+        if (index < 0 || index >= entries.Count) return;
+        if (TurnFileChanges.Diff(ChangesOf(entries[index])) is { } diff)
+            FileDiffRequested?.Invoke(diff);
+    }
+
     private void KeepFullText(string stepId, FileChange change)
     {
         if (change.FullTextLength == 0) return;
@@ -882,6 +1027,28 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             // Its hunks may have been too large to keep as well.
             if (FileChanges.Summary(oldest) is { } summary)
                 MessageFileChangeSet?.Invoke(oldestId, summary);
+            DropTurnDiffsOf(oldestId);
+        }
+    }
+
+    /// <summary>
+    /// Raised when a file on a turn's card can no longer be shown as a diff:
+    /// the text it needs was dropped to keep memory in bounds. The arguments
+    /// are the card id and the file's index on the card.
+    /// </summary>
+    public event Action<string, int>? TurnFileDiffGone;
+
+    // The card was drawn with a Diff button for each file that could be
+    // compared then. A step whose text is gone takes it from its file.
+    private void DropTurnDiffsOf(string stepId)
+    {
+        foreach (var card in _turnCards)
+        {
+            for (var i = 0; i < card.Value.Count; i++)
+            {
+                if (card.Value[i].StepIds.Contains(stepId) && !TurnFileChanges.CanDiff(ChangesOf(card.Value[i])))
+                    TurnFileDiffGone?.Invoke(card.Key, i);
+            }
         }
     }
 
@@ -1429,6 +1596,21 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 if (msg.FileChange is { } fileChange)
                     _fileChanges[restoreId] = fileChange;
 
+                // The card names its steps by their ids from the live session.
+                // Those steps were saved before it, so their changes are in.
+                var body = msg.Body;
+                if (type == ChatItemType.Notice && msg.ToolName == TurnChangesTool)
+                {
+                    var turnChanges = new List<KeyValuePair<string, FileChange>>();
+                    foreach (var stepId in msg.TurnStepIds ?? new List<string>())
+                    {
+                        if (restoredIds.TryGetValue(stepId, out var restoredStep)
+                            && _fileChanges.TryGetValue(restoredStep, out var stepChange))
+                            turnChanges.Add(new KeyValuePair<string, FileChange>(restoredStep, stepChange));
+                    }
+                    body = BuildTurnCard(restoreId, turnChanges);
+                }
+
                 restoreData.Add(new ChatMessageData
                 {
                     Id = restoreId,
@@ -1438,7 +1620,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     Content = msg.Content,
                     ToolName = msg.ToolName,
                     Title = msg.Title ?? "",
-                    Body = msg.Body,
+                    Body = body,
                     BodyMode = msg.BodyMode ?? "Markdown",
                     ExpanderTitle = msg.ExpanderTitle ?? "",
                     Status = msg.StatusText,
@@ -1690,6 +1872,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             ? null
             : await PersistImagesAsync(sentImages);
 
+        // The last turn's card, if its answer never completed, goes first.
+        FlushTurnMarker();
         PersistMessageFireAndForget(new PersistedMessage
         {
             ItemType = ChatItemType.User.ToString(),
@@ -1835,6 +2019,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 if (!_inUnsolicitedTurn)
                 {
                     IsBusy = false;
+                    AddTurnChangesCard();
                     TurnEnded?.Invoke();
                 }
             }
@@ -1944,6 +2129,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        _turnFileSteps.Clear();
+        _turnCards.Clear();
+        _turnMarker?.Discard();
         AllCleared?.Invoke();
     }
 
@@ -2127,6 +2315,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     FileChange = _fileChanges.TryGetValue(item.Id, out var fileChange) ? fileChange : null,
                     CreatedUtc = DateTime.UtcNow
                 });
+                OnItemSaved(item.Id);
             }
         });
     }
@@ -2277,6 +2466,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        // A card held back for its answer is saved now: closing the chat
+        // would otherwise lose it for good. First, while the session is known.
+        try { FlushTurnMarker(); } catch { }
+
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -188,6 +189,16 @@ public partial class ChatSessionControl : UserControl
         viewModel.SideQuestionAnswered += (id, answer, error) =>
             _ = ChatWebView.SetSideAnswerAsync(id, answer, error);
 
+        viewModel.MessageRevealRequested += (id) =>
+            _ = ChatWebView.RevealMessageAsync(id);
+
+        // A live region is read when it says it changed, not when it shows.
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ChatSessionViewModel.PinnedQuestion)) return;
+            Dispatcher.BeginInvoke(new Action(OnPinnedQuestionChanged), DispatcherPriority.Loaded);
+        };
+
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
         SetWorkingDots(viewModel.IsWorking);
@@ -247,6 +258,16 @@ public partial class ChatSessionControl : UserControl
         // the page reports itself.
         IsKeyboardFocusWithinChanged += OnKeyboardFocusWithinChanged;
         ChatWebView.ContentFocusChanged += OnChatContentFocusChanged;
+    }
+
+    // After the layout pass that shows the notice, so the peer reads the new
+    // name. Nothing to say when the notice went away.
+    private void OnPinnedQuestionChanged()
+    {
+        if (PinnedQuestionNotice.Visibility != Visibility.Visible) return;
+        var peer = UIElementAutomationPeer.FromElement(PinnedQuestionText)
+                   ?? UIElementAutomationPeer.CreatePeerForElement(PinnedQuestionText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     // The dots' ring: seconds per turn, and seconds per turn of the two axes

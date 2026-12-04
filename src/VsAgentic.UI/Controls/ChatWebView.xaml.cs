@@ -728,6 +728,16 @@ public partial class ChatWebView : UserControl
         return ExecuteOrQueueAsync($"findNext({(direction < 0 ? -1 : 1)})");
     }
 
+    /// <summary>
+    /// Scrolls to a message, opens what folds it away and marks its last
+    /// paragraph for a moment. For "Show in chat" on the pinned question.
+    /// </summary>
+    public Task RevealMessageAsync(string id)
+    {
+        return ExecuteOrQueueAsync(
+            $"revealMessage({JsonSerializer.Serialize(id)})");
+    }
+
     public Task SetThemeColorsAsync(Dictionary<string, string> colors)
     {
         var json = JsonSerializer.Serialize(colors);

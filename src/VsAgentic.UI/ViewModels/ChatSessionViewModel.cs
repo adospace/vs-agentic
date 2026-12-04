@@ -751,6 +751,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             if (_sendCts is not null) return;
 
             IsBusy = false;
+            PinQuestionOfLastAnswer();
             TurnEnded?.Invoke();
             RequestScroll();
         });
@@ -1453,7 +1454,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 });
             }
             if (restoreData.Count > 0)
+            {
                 MessagesRestored?.Invoke(restoreData);
+                PinQuestionOfRestored(restoreData);
+            }
 
             var historyJson = await store.GetConversationHistoryAsync(folder, sessionId.Value);
             if (historyJson is not null && _chatService is not null)
@@ -1666,6 +1670,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // Shown before the images are stored: a queued message enters the
         // chat while the turn runs on, and its next step must come after it.
         var userMsgId = $"user-{++_userMsgCounter}";
+        UnpinQuestion();
         Items.Add(new ChatItemViewModel
         {
             Type = ChatItemType.User,
@@ -1835,6 +1840,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 if (!_inUnsolicitedTurn)
                 {
                     IsBusy = false;
+                    PinQuestionOfLastAnswer();
                     TurnEnded?.Invoke();
                 }
             }
@@ -1944,6 +1950,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        _lastAnswerId = null;
+        _lastAnswer = null;
+        UnpinQuestion();
         AllCleared?.Invoke();
     }
 
@@ -1973,6 +1982,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _activeItems[item.Id] = vm;
             Items.Add(vm);
             NoteSubagentStep(item);
+            if (isAi) NoteAnswerStarted(item.Id, item.ParentId, vm);
             MessageAdded?.Invoke(item.Id, type, new ChatMessageData
             {
                 Id = item.Id,

@@ -68,6 +68,13 @@ public partial class ConflictBannerViewModel : ObservableObject
             SubText = "Check the changes (Diff in the chat), then mark the files as resolved. That stages them; it does not commit.";
         }
 
+        // Nobody can edit a binary file free of a conflict, and the notice
+        // picks no sides for both-changed files: it is finished elsewhere.
+        var binary = open.Where(f => f.IsBinary).ToList();
+        if (binary.Count > 0)
+            DetailMessage += "\nBinary, cannot be finished here: " + Names(binary) + ". Choose a side for "
+                + (binary.Count == 1 ? "it" : "them") + " in Git Changes.";
+
         // The merge editor before Visual Studio 18.12 builds its result from
         // the conflict, not from the file, and accepting it replaces the edits.
         if (resolved.Count > 0)

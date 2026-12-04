@@ -45,6 +45,13 @@ public sealed class GitConflictFile
     public bool IsMissing { get; init; }
 
     /// <summary>
+    /// A both-modified or both-added file with binary content. Git writes no
+    /// block into it and nobody can edit it free of one, so it stays open
+    /// until a side is chosen outside the notice. Read when the state is read.
+    /// </summary>
+    public bool IsBinary { get; init; }
+
+    /// <summary>
     /// The choice is keep or delete. Only one side has the file: one side
     /// deleted it (DU, UD, DD), or added it while the other side renamed or
     /// deleted it (AU, UA). Or both sides changed it and it was then deleted
@@ -152,10 +159,19 @@ public static class GitConflicts
     /// </summary>
     public static async Task<(string Root, string GitDir)?> FindRepositoryAsync(string folder, CancellationToken ct = default)
     {
-        var output = await RunGitAsync(folder, ct, "rev-parse", "--show-toplevel", "--absolute-git-dir").ConfigureAwait(false);
-        if (output is null) return null;
+        var result = await RunGitCoreAsync(folder, null, ct, "rev-parse", "--show-toplevel", "--absolute-git-dir").ConfigureAwait(false);
+        // No git, or no folder.
+        if (result is null) return null;
+        if (result.ExitCode != 0)
+        {
+            if (IsNotARepository(result.Error)) return null;
+            // Any other failure (a repository git refuses as unsafe, a broken
+            // index) is not a sign that the conflicts are gone.
+            throw new InvalidOperationException(
+                "git rev-parse failed in " + folder + ": " + FirstLineOf(result.Error));
+        }
 
-        var lines = output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+        var lines = result.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
         if (lines.Length < 2) return null;
         return (ToWindowsPath(lines[0]), ToWindowsPath(lines[1]));
     }
@@ -207,6 +223,7 @@ public static class GitConflicts
             {
                 CanKeep = exists,
                 IsMissing = !exists && code is "UU" or "AA",
+                IsBinary = exists && code is "UU" or "AA" && IsBinaryFile(full),
             });
         }
 
@@ -234,8 +251,21 @@ public static class GitConflicts
         var ready = state.Resolved.Select(f => f.Path).Where(wanted.Contains).ToList();
         if (ready.Count == 0) return ready;
 
-        var output = await RunGitAsync(state.RepositoryRoot, ct, new[] { "add", "--" }.Concat(ready).ToArray()).ConfigureAwait(false);
-        return output is null ? null : ready;
+        // From a file: a merge can leave more paths than a command line holds.
+        // Not standard input, where .NET Framework writes the console's byte
+        // order mark first, which would become part of the first path.
+        var list = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(list, string.Concat(ready.Select(p => p + "\0")), new UTF8Encoding(false));
+            var output = await RunGitAsync(state.RepositoryRoot, ct,
+                "add", "--pathspec-from-file=" + list, "--pathspec-file-nul").ConfigureAwait(false);
+            return output is null ? null : ready;
+        }
+        finally
+        {
+            try { File.Delete(list); } catch (IOException) { }
+        }
     }
 
     /// <summary>
@@ -352,8 +382,11 @@ public static class GitConflicts
         string root, IReadOnlyList<string> paths, CancellationToken ct)
     {
         var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
-        var output = await RunGitAsync(root, ct,
-            new[] { "check-attr", "-z", "conflict-marker-size", "--" }.Concat(paths).ToArray()).ConfigureAwait(false);
+        // With -z, --stdin takes NUL-separated paths: no command-line limit.
+        // .NET Framework writes the console's byte order mark before our
+        // input; the first entry, ".", takes it and is not one of the paths.
+        var output = await RunGitWithPathsAsync(root, new[] { "." }.Concat(paths), ct,
+            "check-attr", "-z", "--stdin", "conflict-marker-size").ConfigureAwait(false);
         if (output is null) return sizes;
 
         // "path\0attribute\0value\0" per path.
@@ -367,6 +400,22 @@ public static class GitConflicts
     }
 
     private static bool CanHoldBlocks(string code) => code is "UU" or "AA" or "AU" or "UA";
+
+    // Git's own test: a NUL byte in the first 8000.
+    private static bool IsBinaryFile(string fullPath)
+    {
+        try
+        {
+            using var stream = File.OpenRead(fullPath);
+            var head = new byte[8000];
+            var read = stream.Read(head, 0, head.Length);
+            return Array.IndexOf(head, (byte)0, 0, read) >= 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Whether the file holds a conflict block. A file that cannot be read,
@@ -466,6 +515,20 @@ public static class GitConflicts
         }
     }
 
+    /// <summary>
+    /// What git says for a folder outside any repository, or for the folder
+    /// of a bare one: there is no working folder to hold conflicts.
+    /// </summary>
+    public static bool IsNotARepository(string gitError) =>
+        gitError.IndexOf("not a git repository", StringComparison.OrdinalIgnoreCase) >= 0
+        || gitError.IndexOf("must be run in a work tree", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    private static string FirstLineOf(string text)
+    {
+        var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
+        return string.IsNullOrEmpty(line) ? "no message" : line!;
+    }
+
     private static string ToWindowsPath(string path) =>
         Path.DirectorySeparatorChar == '\\' ? path.Replace('/', '\\') : path;
 
@@ -481,6 +544,47 @@ public static class GitConflicts
     /// </summary>
     private static async Task<string?> RunGitAsync(string folder, CancellationToken ct, params string[] args)
     {
+        var result = await RunGitCoreAsync(folder, null, ct, args).ConfigureAwait(false);
+        return result is { ExitCode: 0 } ? result.Output : null;
+    }
+
+    /// <summary>
+    /// As <see cref="RunGitAsync"/>, with <paramref name="paths"/> given to git
+    /// on standard input, NUL-separated. A path list on the command line stops
+    /// at about 32K characters on Windows; standard input has no such limit.
+    /// .NET Framework writes the byte order mark of the console's input
+    /// encoding into the pipe when the process starts (UTF-8 with a BOM under
+    /// some hosts), so the first entry may arrive with it.
+    /// </summary>
+    private static async Task<string?> RunGitWithPathsAsync(
+        string folder, IEnumerable<string> paths, CancellationToken ct, params string[] args)
+    {
+        var input = Encoding.UTF8.GetBytes(string.Concat(paths.Select(p => p + "\0")));
+        var result = await RunGitCoreAsync(folder, input, ct, args).ConfigureAwait(false);
+        return result is { ExitCode: 0 } ? result.Output : null;
+    }
+
+    private sealed class GitResult
+    {
+        public GitResult(int exitCode, string output, string error)
+        {
+            ExitCode = exitCode;
+            Output = output;
+            Error = error;
+        }
+
+        public int ExitCode { get; }
+        public string Output { get; }
+        public string Error { get; }
+    }
+
+    /// <summary>
+    /// Runs git; null when it cannot start or the folder is not there. See
+    /// <see cref="RunGitAsync"/> for the environment. Messages are in English
+    /// (<c>LC_ALL=C</c>), as the caller reads some of them.
+    /// </summary>
+    private static async Task<GitResult?> RunGitCoreAsync(string folder, byte[]? input, CancellationToken ct, params string[] args)
+    {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
 
         var psi = new ProcessStartInfo
@@ -490,6 +594,7 @@ public static class GitConflicts
             WorkingDirectory = folder,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = input is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -499,6 +604,7 @@ public static class GitConflicts
         psi.EnvironmentVariables["GIT_OPTIONAL_LOCKS"] = "0";
         psi.EnvironmentVariables["NO_COLOR"] = "1";
         psi.EnvironmentVariables["GIT_LITERAL_PATHSPECS"] = "1";
+        psi.EnvironmentVariables["LC_ALL"] = "C";
 
         Process? process;
         try
@@ -516,6 +622,20 @@ public static class GitConflicts
         {
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
+            if (input is not null)
+            {
+                // The bytes as they are: the writer's encoding is the console's.
+                try
+                {
+                    var stdin = process.StandardInput.BaseStream;
+                    await stdin.WriteAsync(input, 0, input.Length).ConfigureAwait(false);
+                    stdin.Close();
+                }
+                catch (IOException)
+                {
+                    // Git ended without reading it; its exit code tells.
+                }
+            }
             var exited = Task.Run(() => process.WaitForExit((int)GitTimeout.TotalMilliseconds), ct);
 
             bool done;
@@ -536,7 +656,7 @@ public static class GitConflicts
             }
 
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            return process.ExitCode == 0 ? stdout.Result : null;
+            return new GitResult(process.ExitCode, stdout.Result, stderr.Result);
         }
     }
 

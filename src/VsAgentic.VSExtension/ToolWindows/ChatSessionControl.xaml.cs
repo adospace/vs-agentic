@@ -43,6 +43,8 @@ public partial class ChatSessionControl : UserControl
 
     public ChatSessionControl()
     {
+        // A WPF control: built by the tool window on the UI thread.
+        ThreadHelper.ThrowIfNotOnUIThread();
         InitializeComponent();
         InitializeDictationInput();
 

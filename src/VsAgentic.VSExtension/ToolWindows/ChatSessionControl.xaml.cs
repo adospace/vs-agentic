@@ -545,6 +545,57 @@ public partial class ChatSessionControl : UserControl
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
         ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyPromptSuggestionBrush();
+    }
+
+    /// <summary>
+    /// The suggested prompt is a step dimmer than the placeholder, so it does
+    /// not read as text already typed: the shell's tertiary text against the
+    /// placeholder's secondary. Visual Studio 2022 has no tertiary text, and
+    /// there the suggestion takes the placeholder's color.
+    /// </summary>
+    private void ApplyPromptSuggestionBrush()
+    {
+        if (ShellPalette.TryGetColor("TextFillTertiary") is Color tertiary)
+        {
+            var brush = new SolidColorBrush(tertiary);
+            brush.Freeze();
+            Resources["PromptSuggestionBrush"] = brush;
+        }
+        else
+        {
+            Resources["PromptSuggestionBrush"] = FindResource(VsBrushes.GrayTextKey);
+        }
+    }
+
+    /// <summary>
+    /// Puts the suggested prompt into the empty input box, ready to edit or
+    /// send. False with text in the box or no suggestion.
+    /// </summary>
+    private bool TryAcceptPromptSuggestion()
+    {
+        if (!string.IsNullOrEmpty(InputTextBox.Text) ||
+            DataContext is not ChatSessionViewModel { PromptSuggestion: { } suggestion })
+        {
+            return false;
+        }
+
+        InputTextBox.Text = suggestion;
+        InputTextBox.CaretIndex = suggestion.Length;
+        return true;
+    }
+
+    /// <summary>
+    /// The suggestion lies over the input box. A click on the Tab chip takes
+    /// the suggestion; a click anywhere else on it focuses the box, as a click
+    /// on the box would.
+    /// </summary>
+    private void PromptSuggestion_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (PromptSuggestionChip.IsMouseOver) TryAcceptPromptSuggestion();
+        InputTextBox.Focus();
+        Keyboard.Focus(InputTextBox);
+        e.Handled = true;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)
@@ -836,16 +887,20 @@ public partial class ChatSessionControl : UserControl
             }
         }
 
-        // Escape empties the input, which Ctrl+Z brings back. The next Escape
-        // removes the attachments, so the text goes first and a second press
-        // is needed for both. An open @ list takes the key first, in
-        // PreviewKeyDown, so the first Escape only closes it. With nothing
-        // left the key goes on to Visual Studio.
+        // Escape empties the input, which Ctrl+Z brings back. In the empty box
+        // the next Escape hides the suggested prompt, and the one after it
+        // removes the attachments, so each press takes one thing away. An open
+        // @ list takes the key first, in PreviewKeyDown, so the first Escape
+        // only closes it. With nothing left the key goes on to Visual Studio.
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             if (!string.IsNullOrEmpty(InputTextBox.Text))
             {
                 InputTextBox.Clear();
+                e.Handled = true;
+            }
+            else if (DataContext is ChatSessionViewModel session && session.DismissPromptSuggestion())
+            {
                 e.Handled = true;
             }
             else if (DataContext is ChatSessionViewModel vm && vm.RemoveAllAttachments())
@@ -1157,6 +1212,16 @@ public partial class ChatSessionControl : UserControl
         }
 
         if (SlashPopup.IsOpen && HandleSlashKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // Tab takes the suggested prompt into the empty box, ready to edit or
+        // send. With text in the box, or no suggestion, Tab moves focus on as
+        // before.
+        if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None &&
+            TryAcceptPromptSuggestion())
         {
             e.Handled = true;
             return;

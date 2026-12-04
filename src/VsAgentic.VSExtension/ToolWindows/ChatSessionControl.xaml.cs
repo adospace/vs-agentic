@@ -52,8 +52,9 @@ public partial class ChatSessionControl : UserControl
         // there is no room, below.
         ModelPickerPopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
 
-        // The usage panel opens the same way. It only shows values, so the
-        // focus stays on the readings; Escape there closes it.
+        // The usage panel opens the same way. It opens with the focus on its
+        // first row, so a screen reader reads the rows; Tab goes round them
+        // and Escape closes it and gives the focus back to the readings.
         UsagePopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
         UsageToggle.PreviewKeyDown += (_, e) =>
         {
@@ -62,6 +63,19 @@ public partial class ChatSessionControl : UserControl
                 UsageToggle.IsChecked = false;
                 e.Handled = true;
             }
+        };
+        UsagePopup.Opened += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (UsagePopup.IsOpen && UsagePopup.Child is UIElement panel)
+                    panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            }));
+        UsagePopup.Closed += (_, _) =>
+        {
+            // Focus left in the closed panel would sit in a hidden window. A
+            // click elsewhere has already moved it, and keeps it there.
+            if (Keyboard.FocusedElement is not DependencyObject focused || IsInside(focused, UsagePopup.Child))
+                UsageToggle.Focus();
         };
 
         // The panel works from the keyboard: it opens with the focus on the
@@ -119,14 +133,26 @@ public partial class ChatSessionControl : UserControl
             ModelPickerPanel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
-    private bool IsInModelPickerPanel(DependencyObject element)
+    private bool IsInModelPickerPanel(DependencyObject element) => IsInside(element, ModelPickerPanel);
+
+    private static bool IsInside(DependencyObject element, DependencyObject? container)
     {
         for (var node = element; node is not null;
              node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
         {
-            if (ReferenceEquals(node, ModelPickerPanel)) return true;
+            if (ReferenceEquals(node, container)) return true;
         }
         return false;
+    }
+
+    private void UsagePanel_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            UsageToggle.IsChecked = false;
+            UsageToggle.Focus();
+            e.Handled = true;
+        }
     }
 
     private static IEnumerable<T> FindDescendants<T>(DependencyObject root) where T : DependencyObject

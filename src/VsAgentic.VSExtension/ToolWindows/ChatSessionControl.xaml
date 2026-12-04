@@ -1342,7 +1342,7 @@
                                                AllowsTransparency="True"
                                                PopupAnimation="Fade"
                                                IsOpen="{Binding IsChecked, ElementName=UsageToggle, Mode=TwoWay}">
-                                            <local:UsageDetails/>
+                                            <local:UsageDetails PreviewKeyDown="UsagePanel_PreviewKeyDown"/>
                                         </Popup>
 
                                         <!-- One button for model, effort and Fast mode, reading

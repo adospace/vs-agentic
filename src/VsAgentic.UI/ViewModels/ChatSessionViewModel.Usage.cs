@@ -617,7 +617,7 @@ public partial class ChatSessionViewModel
     // is reported, the account has plan limits and the estimate means nothing,
     // so the meter shows a dash.
 
-    private const string NotReportedDisplay = "—";
+    private const string NotReportedDisplay = UsagePanelText.NotReportedDisplay;
 
     public string ShortWindowDisplay =>
         Usage.ShortWindowLimit is { } limit ? FormatPercent(limit.Percent)
@@ -637,70 +637,16 @@ public partial class ChatSessionViewModel
     // A click on the readings opens a panel with the details: each limit with
     // its reset time, the context window, and what this session has spent.
 
-    /// <summary>
-    /// The limit rows of the panel: 5-hour, weekly, then one per model with a
-    /// weekly window of its own. A window the CLI has not reported shows the
-    /// local estimate instead, without a bar, as the status bar does.
-    /// </summary>
-    public IReadOnlyList<UsageLimitRow> LimitRows
-    {
-        get
-        {
-            var rows = new List<UsageLimitRow>();
-
-            if (Usage.ShortWindowLimit is { } shortLimit)
-                rows.Add(LimitRow("5-hour limit", shortLimit));
-            else if (Usage.ShortWindowNotReported)
-                rows.Add(NotReportedRow("5-hour limit"));
-            else if (Usage.ShortWindowBudget > 0)
-                rows.Add(EstimateRow("Last 5 hours", Usage.ShortWindowTokens, Usage.ShortWindowBudget));
-
-            if (Usage.LongWindowLimit is { } longLimit)
-                rows.Add(LimitRow("Weekly · all models", longLimit));
-            else if (Usage.LongWindowNotReported)
-                rows.Add(NotReportedRow("Weekly · all models"));
-            else if (Usage.LongWindowBudget > 0)
-                rows.Add(EstimateRow("Last 7 days", Usage.LongWindowTokens, Usage.LongWindowBudget));
-
-            foreach (var model in Usage.ModelLimits)
-            {
-                // The CLI names the window ("Fable", or a name that already
-                // says it is weekly); the prefix is added only when missing.
-                var title = model.Name.IndexOf("week", StringComparison.OrdinalIgnoreCase) >= 0
-                    ? model.Name
-                    : $"Weekly · {model.Name}";
-                rows.Add(LimitRow(title, model));
-            }
-
-            return rows;
-        }
-    }
+    /// <inheritdoc cref="UsagePanelText.LimitRows"/>
+    public IReadOnlyList<UsageLimitRow> LimitRows => UsagePanelText.LimitRows(Usage, DateTimeOffset.Now);
 
     public bool HasLimitRows => LimitRows.Count > 0;
 
-    /// <summary>Where the numbers above come from, which differs per row.</summary>
-    public string LimitsNote
-    {
-        get
-        {
-            var reported = Usage.ShortWindowLimit is not null || Usage.LongWindowLimit is not null || Usage.ModelLimits.Count > 0;
-            var estimated = (Usage.ShortWindowLimit is null && !Usage.ShortWindowNotReported && Usage.ShortWindowBudget > 0)
-                            || (Usage.LongWindowLimit is null && !Usage.LongWindowNotReported && Usage.LongWindowBudget > 0);
+    /// <inheritdoc cref="UsagePanelText.LimitsNote"/>
+    public string LimitsNote => UsagePanelText.LimitsNote(Usage);
 
-            var notes = new List<string>();
-            if (reported)
-                notes.Add("Limits are reported by Claude Code for your account, so they include use outside VsAgentic.");
-            if (estimated)
-                notes.Add("Rows without a bar are an estimate from the tokens VsAgentic counted on this machine. "
-                          + "Set the budget under Tools → Options → VsAgentic.");
-            return string.Join("\n", notes);
-        }
-    }
-
-    /// <summary>Cumulative cost the CLI reported for this session; a dash before the first reply.</summary>
-    public string SessionCostDisplay => Usage.CostUsd is { } cost
-        ? cost.ToString("C2", CultureInfo.GetCultureInfo("en-US"))
-        : "—";
+    /// <inheritdoc cref="UsagePanelText.Cost"/>
+    public string SessionCostDisplay => UsagePanelText.Cost(Usage);
 
     /// <summary>
     /// The share of input tokens served from the cache. Output is not input,
@@ -723,132 +669,16 @@ public partial class ChatSessionViewModel
 
     public string CacheWriteTokensDisplay => FormatTokens(Usage.CacheCreationTokens);
 
-    /// <summary>What a screen reader hears on the button that opens the panel.</summary>
-    public string UsageSummary
-    {
-        get
-        {
-            var parts = new List<string>();
-            if (HasWindowMeters)
-            {
-                parts.Add($"weekly {LongWindowDisplay}");
-                parts.Add($"5 hours {ShortWindowDisplay}");
-            }
-            parts.Add($"session {SessionTokensDisplay} tokens");
-            parts.Add($"context {ContextDisplay}");
-            return "Usage: " + string.Join(", ", parts);
-        }
-    }
-
-    private static UsageLimitRow LimitRow(string title, PlanLimitWindow limit) => new(
-        title,
-        limit.ResetsAt is { } resetsAt ? $"Resets {FormatResetTime(resetsAt)}" : "",
-        FormatPercent(limit.Percent),
-        limit.Fraction,
-        SessionUsage.LevelOf(limit.Fraction),
-        showBar: true);
-
-    // Claude Code reports the other window but not this one: no bar, no estimate.
-    private static UsageLimitRow NotReportedRow(string title) => new(
-        title,
-        // Short, so the row title is not cut off; the note below the rows
-        // already says the limits come from Claude Code.
-        "Not reported",
-        NotReportedDisplay,
-        0d,
-        UsageLevel.Normal,
-        showBar: false);
-
-    private static UsageLimitRow EstimateRow(string title, long used, long budget) => new(
-        title,
-        "Estimate",
-        FormatBudget(used, budget),
-        SessionUsage.Fraction(used, budget),
-        UsageLevel.Normal,
-        showBar: false);
+    /// <inheritdoc cref="UsagePanelText.Summary"/>
+    public string UsageSummary => UsagePanelText.Summary(Usage, LimitRows, ContextRow);
 
     // ── Formatting ────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Compact form for the status bar, where width is scarce: 950, 12.3k, 1.2M.
-    /// </summary>
-    private static string FormatTokens(long tokens)
-    {
-        if (tokens <= 0) return "0";
-        if (tokens < 1_000) return tokens.ToString(CultureInfo.InvariantCulture);
+    private static string FormatTokens(long tokens) => UsagePanelText.Tokens(tokens);
 
-        if (tokens < 1_000_000)
-        {
-            var thousands = tokens / 1_000d;
-            // Two significant-ish digits under 10k, none above: "9.4k", "127k".
-            return thousands < 10
-                ? thousands.ToString("0.#", CultureInfo.InvariantCulture) + "k"
-                : Math.Round(thousands).ToString("0", CultureInfo.InvariantCulture) + "k";
-        }
+    private static string FormatPercent(double percent) => UsagePanelText.Percent(percent);
 
-        var millions = tokens / 1_000_000d;
-        return millions < 10
-            ? millions.ToString("0.##", CultureInfo.InvariantCulture) + "M"
-            : Math.Round(millions).ToString("0", CultureInfo.InvariantCulture) + "M";
-    }
-
-    /// <summary>Whole percent: "13%". The CLI reports whole numbers too.</summary>
-    private static string FormatPercent(double percent) =>
-        Math.Round(percent).ToString("0", CultureInfo.InvariantCulture) + "%";
-
-    /// <summary>
-    /// Local time, with the day added once the reset is more than a day out:
-    /// "at 11:49", or "Sat 16:00" for the weekly window.
-    /// </summary>
-    private static string FormatResetTime(DateTimeOffset resetsAt)
-    {
-        // Rounded to the minute: the CLI reports one window at 14:59:59 and
-        // the other at 15:00:00, and "14:59" next to "15:00" reads as two times.
-        var local = resetsAt.ToLocalTime();
-        local = local.AddSeconds(30).AddTicks(-(local.AddSeconds(30).Ticks % TimeSpan.TicksPerMinute));
-        var format = local - DateTimeOffset.Now > TimeSpan.FromHours(24) ? "ddd HH:mm" : "'at' HH:mm";
-        return local.ToString(format, CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// The tilde marks the budget as the estimate it is. The count beside it is
-    /// measured, so it goes without.
-    /// </summary>
-    private static string FormatBudget(long used, long budget) =>
-        budget > 0
-            ? $"{FormatTokens(used)} / ~{FormatTokens(budget)}"
-            : FormatTokens(used);
-}
-
-/// <summary>
-/// One limit in the usage panel: a title, when it resets, the reading, and a
-/// bar. <see cref="ShowBar"/> is false for a local estimate, whose budget is a
-/// guess.
-/// </summary>
-public sealed class UsageLimitRow
-{
-    public UsageLimitRow(string title, string detail, string value, double fraction, UsageLevel level, bool showBar)
-    {
-        Title = title;
-        Detail = detail;
-        Value = value;
-        Fraction = fraction;
-        Level = level;
-        ShowBar = showBar;
-    }
-
-    public string Title { get; }
-
-    /// <summary>"Resets at 15:40", "Resets Sat 15:00", "Estimate", or empty.</summary>
-    public string Detail { get; }
-
-    public string Value { get; }
-
-    public double Fraction { get; }
-
-    public UsageLevel Level { get; }
-
-    public bool ShowBar { get; }
+    private static string FormatBudget(long used, long budget) => UsagePanelText.Budget(used, budget);
 }
 
 /// <summary>

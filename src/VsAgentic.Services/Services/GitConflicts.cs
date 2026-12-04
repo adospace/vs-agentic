@@ -31,18 +31,27 @@ public sealed class GitConflictFile
     public string Code { get; }
 
     /// <summary>
-    /// True while the file still holds a conflict block. Only both-modified and
-    /// both-added files get one; a binary file never does.
+    /// True while the file still holds a conflict block. Both-modified and
+    /// both-added files get one, and so does a file both sides renamed (AU,
+    /// UA) when both also changed the same lines; a binary file never does.
     /// </summary>
     public bool HasMarkers { get; }
 
     /// <summary>
-    /// Only one side has the file: one side deleted it (DU, UD, DD), or added
-    /// it while the other side renamed or deleted it (AU, UA). There is no
-    /// block to edit; the choice is keep or delete. Git writes no markers into
-    /// such a file, so an untouched one would otherwise look resolved.
+    /// Git lists the file as both modified or both added, but it is not in the
+    /// working folder: someone deleted it. It has no block left to find, yet
+    /// it is not resolved either. Read when the state is read.
     /// </summary>
-    public bool IsKeepOrDeleteConflict => Code is "DU" or "UD" or "DD" or "AU" or "UA";
+    public bool IsMissing { get; init; }
+
+    /// <summary>
+    /// The choice is keep or delete. Only one side has the file: one side
+    /// deleted it (DU, UD, DD), or added it while the other side renamed or
+    /// deleted it (AU, UA). Or both sides changed it and it was then deleted
+    /// from the working folder. Git writes no markers into most of these, so
+    /// an untouched one would otherwise look resolved.
+    /// </summary>
+    public bool IsKeepOrDeleteConflict => Code is "DU" or "UD" or "DD" or "AU" or "UA" || IsMissing;
 
     /// <summary>
     /// True until someone has made a choice for the file. An edited file whose
@@ -50,6 +59,12 @@ public sealed class GitConflictFile
     /// lists it as unmerged until the user accepts the merge.
     /// </summary>
     public bool NeedsResolving => IsKeepOrDeleteConflict || HasMarkers;
+
+    /// <summary>
+    /// Keep can stage the file now: it is in the working folder and holds no
+    /// conflict block. A renamed file can hold one; Claude edits it first.
+    /// </summary>
+    public bool CanKeepNow => CanKeep && !HasMarkers;
 
     /// <summary>The kind of conflict in the words of <c>git status</c>.</summary>
     public string Kind => GitConflicts.DescribeCode(Code);
@@ -107,7 +122,8 @@ public sealed class GitConflictState
     /// </summary>
     public string Signature =>
         Operation + "|" + Incoming + "|" + string.Join("\n",
-            Files.Select(f => (f.NeedsResolving ? "open " : "done ") + f.Code + " " + f.Path).OrderBy(s => s, StringComparer.Ordinal));
+            Files.Select(f => (f.NeedsResolving ? "open " : "done ") + (f.HasMarkers ? "block " : "") + (f.IsMissing ? "missing " : "")
+                + f.Code + " " + f.Path).OrderBy(s => s, StringComparer.Ordinal));
 }
 
 /// <summary>
@@ -160,8 +176,10 @@ public static class GitConflicts
         var entries = ParseStatus(status);
         if (entries.Count == 0) return null;
 
-        // Only both-modified and both-added files get blocks.
-        var withBlocks = entries.Where(e => e.Code is "UU" or "AA").Select(e => e.Path).ToList();
+        // Both-modified and both-added files get blocks. So does a file both
+        // sides renamed and edited on the same lines (AU, UA), with markers
+        // one longer than the size.
+        var withBlocks = entries.Where(e => CanHoldBlocks(e.Code)).Select(e => e.Path).ToList();
         var markerSizes = withBlocks.Count == 0
             ? new Dictionary<string, int>()
             : await ReadMarkerSizesAsync(root, withBlocks, ct).ConfigureAwait(false);
@@ -171,9 +189,21 @@ public static class GitConflicts
         {
             ct.ThrowIfCancellationRequested();
             var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
-            var markers = code is "UU" or "AA"
-                && FileHasMarkers(full, markerSizes.TryGetValue(path, out var size) ? size : DefaultMarkerSize);
-            files.Add(new GitConflictFile(path, code, markers) { CanKeep = File.Exists(full) });
+            var exists = File.Exists(full);
+            var size = markerSizes.TryGetValue(path, out var s) ? s : DefaultMarkerSize;
+            var markers = exists && code switch
+            {
+                "UU" or "AA" => FileHasMarkers(full, size, atLeast: false),
+                // Git did not have to write a block here, so a binary or
+                // unreadable file is not taken for one.
+                "AU" or "UA" => FileHasMarkers(full, size, atLeast: true, unknownIsMarked: false),
+                _ => false,
+            };
+            files.Add(new GitConflictFile(path, code, markers)
+            {
+                CanKeep = exists,
+                IsMissing = !exists && code is "UU" or "AA",
+            });
         }
 
         var operation = DetectOperation(gitDir);
@@ -216,7 +246,8 @@ public static class GitConflicts
         var state = await ReadAsync(folder, ct).ConfigureAwait(false);
         var file = state?.Files.FirstOrDefault(f => f.Path == path && f.IsKeepOrDeleteConflict);
         if (state is null || file is null) return false;
-        if (keep && !File.Exists(Path.Combine(state.RepositoryRoot, path.Replace('/', Path.DirectorySeparatorChar)))) return false;
+        // Not a file that holds a block: that would stage the markers.
+        if (keep && !file.CanKeepNow) return false;
 
         var args = keep ? new[] { "add", "--", path } : new[] { "rm", "-q", "--", path };
         return await RunGitAsync(state.RepositoryRoot, ct, args).ConfigureAwait(false) is not null;
@@ -267,9 +298,11 @@ public static class GitConflicts
     /// block: an agent that removed the <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</c> line
     /// and stopped leaves a file that is not resolved. A marker is exactly
     /// <paramref name="markerSize"/> '&lt;', '|' or '&gt;', then the end of the
-    /// line or a space; or a line of exactly that many '=' alone.
+    /// line or a space; or a line of exactly that many '=' alone. With
+    /// <paramref name="atLeast"/>, longer runs count too: Git writes markers
+    /// one longer than the size into a file both sides renamed.
     /// </summary>
-    public static bool HasConflictMarkers(string text, int markerSize = DefaultMarkerSize)
+    public static bool HasConflictMarkers(string text, int markerSize = DefaultMarkerSize, bool atLeast = false)
     {
         using var reader = new StringReader(text);
         string? line;
@@ -280,13 +313,19 @@ public static class GitConflicts
         }
         return false;
 
-        bool IsMarker(string line, char c) =>
-            line.Length >= markerSize
-            && RunOf(line, c) == markerSize
-            && (line.Length == markerSize || line[markerSize] == ' ');
+        bool Fits(int run) => atLeast ? run >= markerSize : run == markerSize;
 
-        bool IsSeparator(string line) =>
-            line.TrimEnd().Length == markerSize && RunOf(line, '=') == markerSize;
+        bool IsMarker(string line, char c)
+        {
+            var run = RunOf(line, c);
+            return Fits(run) && (line.Length == run || line[run] == ' ');
+        }
+
+        bool IsSeparator(string line)
+        {
+            var run = RunOf(line, '=');
+            return Fits(run) && line.TrimEnd().Length == run;
+        }
 
         static int RunOf(string line, char c)
         {
@@ -318,28 +357,34 @@ public static class GitConflicts
         return sizes;
     }
 
-    private static bool FileHasMarkers(string fullPath, int markerSize)
+    private static bool CanHoldBlocks(string code) => code is "UU" or "AA" or "AU" or "UA";
+
+    /// <summary>
+    /// Whether the file holds a conflict block. A file that cannot be read,
+    /// is too large or is binary gives <paramref name="unknownIsMarked"/>.
+    /// </summary>
+    private static bool FileHasMarkers(string fullPath, int markerSize, bool atLeast, bool unknownIsMarked = true)
     {
         try
         {
             var info = new FileInfo(fullPath);
             if (!info.Exists) return false;
             // Cannot tell; Git does not hand a file this large to anyone to edit by hand anyway.
-            if (info.Length > MaxScannedBytes) return true;
+            if (info.Length > MaxScannedBytes) return unknownIsMarked;
 
             var bytes = File.ReadAllBytes(fullPath);
             // A binary file gets no blocks; it stays unresolved until a side is chosen.
-            if (Array.IndexOf(bytes, (byte)0, 0, Math.Min(bytes.Length, 8000)) >= 0) return true;
+            if (Array.IndexOf(bytes, (byte)0, 0, Math.Min(bytes.Length, 8000)) >= 0) return unknownIsMarked;
 
-            return HasConflictMarkers(Encoding.UTF8.GetString(bytes), markerSize);
+            return HasConflictMarkers(Encoding.UTF8.GetString(bytes), markerSize, atLeast);
         }
         catch (IOException)
         {
-            return true;
+            return unknownIsMarked;
         }
         catch (UnauthorizedAccessException)
         {
-            return true;
+            return unknownIsMarked;
         }
     }
 

@@ -371,6 +371,105 @@ public class GitConflictsTests
     }
 
     [Fact]
+    public async Task ReadAsync_ARenameOnBothSidesWithEditedLines_KeepsKeepAwayUntilTheBlocksAreGone()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        repo.Write("a.txt", "one\ntwo\nthree\nfour\nfive\n");
+        repo.Git("add", ".");
+        repo.Git("commit", "-m", "base");
+        repo.Git("checkout", "-b", "feature/x");
+        repo.Git("mv", "a.txt", "c.txt");
+        repo.Write("c.txt", "one\nTWO feature\nthree\nfour\nfive\n");
+        repo.Git("commit", "-am", "rename to c and edit");
+        repo.Git("checkout", "main");
+        repo.Git("mv", "a.txt", "b.txt");
+        repo.Write("b.txt", "one\nTWO main\nthree\nfour\nfive\n");
+        repo.Git("commit", "-am", "rename to b and edit");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+
+        var state = await GitConflicts.ReadAsync(repo.Root);
+
+        // Git writes a block, with markers one longer than usual, into both
+        // renamed files. Keep would stage it.
+        var renamed = state!.Files.Where(f => f.Code is "AU" or "UA").ToList();
+        Assert.Equal(new[] { "b.txt", "c.txt" }, renamed.Select(f => f.Path).OrderBy(p => p));
+        Assert.All(renamed, f => Assert.True(f.HasMarkers, f.Path));
+        Assert.All(renamed, f => Assert.True(f.IsKeepOrDeleteConflict, f.Path));
+        Assert.All(renamed, f => Assert.False(f.CanKeepNow, f.Path));
+        Assert.False(await GitConflicts.SettleDeleteConflictAsync(repo.Root, "b.txt", keep: true));
+        Assert.Contains("<<<<<<<", File.ReadAllText(Path.Combine(repo.Root, "b.txt")));
+        // Still unmerged in the index: nothing was staged.
+        Assert.NotEqual("", repo.Output("ls-files", "-u", "--", "b.txt").Trim());
+
+        // The agent may edit these files; the request says so.
+        var request = ConflictResolutionRequest.Build(state);
+        Assert.Contains("`b.txt` (" + state.Files.Single(f => f.Path == "b.txt").Kind + ", has conflict markers)", request);
+
+        // Edited free of blocks: still a keep-or-delete choice, and Keep works.
+        repo.Write("b.txt", "one\nTWO main and feature\nthree\nfour\nfive\n");
+        state = await GitConflicts.ReadAsync(repo.Root);
+        var b = state!.Files.Single(f => f.Path == "b.txt");
+        Assert.False(b.HasMarkers);
+        Assert.True(b.NeedsResolving);
+        Assert.True(b.CanKeepNow);
+        Assert.True(await GitConflicts.SettleDeleteConflictAsync(repo.Root, "b.txt", keep: true));
+        Assert.Equal("one\nTWO main and feature\nthree\nfour\nfive\n", repo.Output("show", ":b.txt"));
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public async Task ReadAsync_AConflictedFileDeletedFromDisk_StaysOpenAndIsNotMarkedResolved()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        repo.Write("m.txt", "one\n");
+        repo.Git("add", ".");
+        repo.Git("commit", "-m", "base");
+        repo.Git("checkout", "-b", "feature/x");
+        repo.Write("m.txt", "feature\n");
+        repo.Git("commit", "-am", "feature change");
+        repo.Git("checkout", "main");
+        repo.Write("m.txt", "main\n");
+        repo.Git("commit", "-am", "main change");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+        File.Delete(Path.Combine(repo.Root, "m.txt"));
+
+        var state = await GitConflicts.ReadAsync(repo.Root);
+
+        var m = Assert.Single(state!.Files);
+        Assert.Equal("UU", m.Code);
+        Assert.True(m.IsMissing);
+        Assert.True(m.NeedsResolving);
+        Assert.Empty(state.Resolved);
+        Assert.Empty(await GitConflicts.MarkResolvedAsync(repo.Root, new[] { "m.txt" }) ?? new[] { "failed" });
+        // Still unmerged in the index: the deletion was not staged.
+        Assert.NotEqual("", repo.Output("ls-files", "-u", "--", "m.txt").Trim());
+
+        // It is offered with Delete, which the user chooses knowingly; Keep has nothing to keep.
+        Assert.True(m.IsKeepOrDeleteConflict);
+        Assert.False(m.CanKeepNow);
+        Assert.Contains("`m.txt` (both modified, missing from the working folder)", ConflictResolutionRequest.Build(state));
+        Assert.True(await GitConflicts.SettleDeleteConflictAsync(repo.Root, "m.txt", keep: false));
+        Assert.Null(await GitConflicts.ReadAsync(repo.Root));
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public void Markers_AtLeastTheSize_CountForARenamedFile()
+    {
+        var text = "one\n<<<<<<<< HEAD:b.txt\nmain\n========\nfeature\n>>>>>>>> feature/x:c.txt\n";
+        Assert.False(GitConflicts.HasConflictMarkers(text));
+        Assert.True(GitConflicts.HasConflictMarkers(text, atLeast: true));
+        // Shorter than the size is still text.
+        Assert.False(GitConflicts.HasConflictMarkers("<<<<<< six\n====== \n>>>>>> six\n", atLeast: true));
+    }
+
+    [Fact]
     public async Task ReadAsync_NotARepository_IsNull()
     {
         var folder = Path.Combine(Path.GetTempPath(), "vsagentic-noconflict-" + Guid.NewGuid().ToString("N"));

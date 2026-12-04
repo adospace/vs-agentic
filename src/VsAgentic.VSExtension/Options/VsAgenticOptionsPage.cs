@@ -95,6 +95,12 @@ public class VsAgenticOptionsPage : DialogPage
     public bool UseClaudeMcpServers { get; set; }
 
     [Category("Claude CLI")]
+    [DisplayName("Allow Remote Control")]
+    [Description("False (default): chats do not offer Remote Control. True: each chat gets a Remote button under the input. Turned on there, it opens a session that the Claude app on your phone or claude.ai joins, and messages sent from there run in that chat in Visual Studio, with the chat's permissions. Anyone signed in to your Claude account can send them. Each chat has to turn it on separately. Turning this off ends Remote Control in every open chat.")]
+    [DefaultValue(false)]
+    public bool AllowRemoteControl { get; set; }
+
+    [Category("Claude CLI")]
     [DisplayName("Background command limit")]
     [Description("Most time Claude may give a shell command before the CLI stops it. The CLI treats this extension as an unattended session: it stops a background command (a dev server, a watcher) after 30 minutes unless Claude asks for longer, and allows at most 2 hours. The other values raise that maximum through BASH_MAX_TIMEOUT_MS. The CLI applies the variable to every Bash command, so the maximum for a foreground command rises as well. The default timeouts stay. CliDefault leaves the variable alone. A value already set in the environment Visual Studio started with is kept. Applies to sessions started after the change.")]
     [DefaultValue(BackgroundCommandLimit.CliDefault)]

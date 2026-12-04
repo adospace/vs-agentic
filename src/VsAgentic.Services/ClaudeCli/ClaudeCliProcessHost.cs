@@ -281,6 +281,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // The stream-json input/output flags only apply in print mode.
         sb.Append("-p --input-format stream-json --output-format stream-json --verbose");
 
+        // The CLI echoes each user message it takes as a "user" event with
+        // isReplay. Without it, a message sent from the phone through remote
+        // control starts a turn whose prompt the chat never sees: the CLI
+        // reports only its command_lifecycle. Our own messages come back too,
+        // under the uuid we gave them, and are told apart by it.
+        sb.Append(" --replay-user-messages");
+
         // Sent only for a mode the user picked. Any --permission-mode, also
         // "default", overrides permissions.defaultMode from the user's own CLI
         // settings. A change in the chat window goes to a running process as a

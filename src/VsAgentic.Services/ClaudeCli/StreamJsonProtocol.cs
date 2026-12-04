@@ -312,6 +312,27 @@ internal static class StreamJsonProtocol
         });
 
     /// <summary>
+    /// Build the <c>remote_control</c> request. On, the CLI opens a session on
+    /// claude.ai that the Claude app or a browser joins, and answers with its
+    /// <c>session_url</c> and <c>bridge_session_id</c>; <c>system/bridge_state</c>
+    /// follows ("ready", then "connected"). Off closes it, with no
+    /// <c>bridge_state</c> after the answer (measured on CLI 2.1.332).
+    ///
+    /// <paramref name="reattachSessionId"/>, the <c>bridge_session_id</c> of an
+    /// earlier process of the same conversation, opens that session again:
+    /// the address stays the same (measured on CLI 2.1.332, process restarted
+    /// with <c>--resume</c>).
+    /// </summary>
+    public static string BuildRemoteControl(string requestId, bool on, string? name = null, string? reattachSessionId = null) =>
+        BuildControlRequest(requestId, "remote_control", w =>
+        {
+            w.WriteBoolean("enabled", on);
+            if (!on) return;
+            if (!string.IsNullOrWhiteSpace(name)) w.WriteString("name", name);
+            if (!string.IsNullOrEmpty(reattachSessionId)) w.WriteString("reattach_session_id", reattachSessionId);
+        });
+
+    /// <summary>
     /// Build the answer to a control request the CLI sent us:
     /// <c>{"type":"control_response","response":{"subtype":"success","request_id":…,"response":{…}}}</c>.
     /// <paramref name="writeFields"/> writes the fields of the inner response.

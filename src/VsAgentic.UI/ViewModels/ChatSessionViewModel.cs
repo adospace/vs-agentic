@@ -638,6 +638,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
+        InitializeRemoteControl(chatService, options.Value.AllowRemoteControl);
     }
 
     // True while a turn the CLI started on its own is running. It holds the
@@ -1661,7 +1662,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// Adds the user's message to the chat, stores it with the session, and
     /// names the session after its first message.
     /// </summary>
-    private async Task ShowUserMessageAsync(string message, List<ChatImageAttachment>? sentImages)
+    private async Task ShowUserMessageAsync(string message, List<ChatImageAttachment>? sentImages, string title = UserMessageTitle)
     {
         // Shown before the images are stored: a queued message enters the
         // chat while the turn runs on, and its next step must come after it.
@@ -1670,14 +1671,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             Type = ChatItemType.User,
             Content = message,
-            Title = "You"
+            Title = title
         });
         MessageAdded?.Invoke(userMsgId, ChatItemType.User, new ChatMessageData
         {
             Id = userMsgId,
             Type = "User",
             Content = message,
-            Title = "You",
+            Title = title,
             Images = sentImages?.Select(i => i.ToDataUri()).ToList()
         });
         RequestScroll();
@@ -1694,7 +1695,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             ItemType = ChatItemType.User.ToString(),
             Content = message,
-            Title = "You",
+            Title = title,
             ImageFileNames = storedImageNames,
             CreatedUtc = DateTime.UtcNow
         });
@@ -2303,6 +2304,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.UnsolicitedTurnCompleted -= OnUnsolicitedTurnCompleted;
                 _chatService.AppliedEffortChanged -= OnChatServiceAppliedEffortChanged;
                 _chatService.FastModeChanged -= OnChatServiceFastModeChanged;
+                DetachRemoteControl();
                 _chatService.BackgroundTasksChanged -= OnChatServiceBackgroundTasksChanged;
                 _chatService.MessageStarted -= OnChatServiceMessageStarted;
                 _chatService.PermissionModeChanged -= OnChatServicePermissionModeChanged;

@@ -1569,7 +1569,9 @@ function addMessage(id, type, dataJson) {
         div.classList.add('msg-user');
         var label = document.createElement('div');
         label.className = 'msg-label';
-        label.textContent = 'YOU';
+        // "You" for a message typed here; "Remote" for one sent from another
+        // device through remote control. Older sessions saved "You" only.
+        label.textContent = data.Title && data.Title !== 'You' ? data.Title.toUpperCase() : 'YOU';
         div.appendChild(label);
 
         if (data.Images && data.Images.length) {

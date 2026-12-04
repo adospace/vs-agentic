@@ -1787,6 +1787,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            // The stopped turn's output is saved already; the history must
+            // match it, or a fork made now ends a turn early.
+            PersistConversationHistoryFireAndForget();
+
             // Once per Stop, however many messages the stopped turn had read.
             if (_stopNoticeShown) return;
             _stopNoticeShown = true;
@@ -1810,6 +1814,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             if (queued is { Started: false })
                 ReturnToInput(queued);
+
+            // As after Stop: what the turn did before it failed is saved.
+            PersistConversationHistoryFireAndForget();
 
             var catchErrId = $"err-{++_userMsgCounter}";
             var catchErrContent = $"**Error:** {ex.Message}";

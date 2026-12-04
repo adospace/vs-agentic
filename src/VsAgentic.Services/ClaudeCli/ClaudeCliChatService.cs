@@ -315,8 +315,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     // of that process would time out.
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
-    // The note for the next message after a fresh process. A side question
-    // can start the process; the message after it still needs the note.
+    // The note for the next message after a fresh process, set by every
+    // start. A side question can start the process; the message after it
+    // still needs the note.
     private string? _promptsBackNote;
 
     /// <summary>
@@ -366,8 +367,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             if (!wasRunning)
             {
                 InitializeProcess();
-                if (TakePromptsBackNote(freshProcess: true) is { } note)
-                    Volatile.Write(ref _promptsBackNote, note);
+                // The note belongs to this process: one an earlier process
+                // left unsent does not describe it, so none replaces it too.
+                Volatile.Write(ref _promptsBackNote, TakePromptsBackNote(freshProcess: true));
             }
         }
         finally

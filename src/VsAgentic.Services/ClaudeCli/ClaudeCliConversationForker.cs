@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using VsAgentic.Services.Abstractions;
@@ -72,6 +73,46 @@ public sealed class ClaudeCliConversationForker : IConversationForker
         {
             return null;
         }
+    }
+
+    // A chat saved before the history kept its last message has no point.
+    public bool CopiesToTheEnd(string forkHistory)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(forkHistory);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && ReadString(doc.RootElement, ForkAtProperty) is null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="result"/>, the CLI's result event, says the
+    /// conversation to fork has no message <paramref name="forkAtMessageUuid"/>.
+    /// The CLI then exits before the turn, and does so again on every start
+    /// with the same point.
+    /// </summary>
+    public static bool ReportsMissingForkPoint(JsonElement result, string forkAtMessageUuid)
+    {
+        if (string.IsNullOrEmpty(forkAtMessageUuid)) return false;
+        if (result.ValueKind != JsonValueKind.Object
+            || !result.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Array)
+            return false;
+
+        // CLI 2.1.332: "No message found with message.uuid of: <uuid>".
+        foreach (var e in errors.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.String) continue;
+            var text = e.GetString() ?? string.Empty;
+            if (text.StartsWith("No message found with message.uuid", StringComparison.OrdinalIgnoreCase)
+                && text.IndexOf(forkAtMessageUuid, StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+        return false;
     }
 
     private static string? ReadString(JsonElement root, string name) =>

@@ -57,9 +57,12 @@ public partial class ChatSessionControl : UserControl
         InitializeDictationInput();
 
         // The input grows with its text up to a limit, which also never takes
-        // more than half the window, so it follows the window's height.
+        // more than half the window, so it follows the window's height. The
+        // line height is read off the box once it is laid out, hence the
+        // box's own SizeChanged too.
         UpdateInputMaxHeight();
         RootPanel.SizeChanged += (_, _) => UpdateInputMaxHeight();
+        InputTextBox.SizeChanged += (_, _) => UpdateInputMaxHeight();
 
         // The model panel opens above its button with their right edges in
         // line. The button sits near the right of the status bar, so a panel
@@ -987,16 +990,33 @@ public partial class ChatSessionControl : UserControl
     }
 
     /// <summary>
-    /// The height of <see cref="InputDefaultLines"/> lines in the input,
-    /// measured the way the text box lays out its lines.
+    /// The height of <see cref="InputDefaultLines"/> lines in the input.
     /// </summary>
+    /// <remarks>
+    /// Read off the laid-out text box rather than worked out from the font:
+    /// Visual Studio draws text in Display mode, which rounds each line to
+    /// whole pixels, so Segoe UI at 13 takes 18 px a line instead of the
+    /// font's 17.3, and ten lines computed from the font left the tenth
+    /// behind a scroll bar. The extent over the line count is the line height
+    /// the box really uses; its height less the viewport is the padding and
+    /// the edge. Before the first layout the font gives an estimate, rounded
+    /// up so it errs on the side of room.
+    /// </remarks>
     private double InputDefaultHeight()
     {
         var box = InputTextBox;
-        var lineHeight = box.FontFamily.LineSpacing * box.FontSize;
-        return Math.Ceiling(InputDefaultLines * lineHeight
+        var lines = box.LineCount;
+        if (lines > 0 && box.ExtentHeight > 0 && box.ActualHeight > 0 && box.ViewportHeight > 0)
+        {
+            var lineHeight = box.ExtentHeight / lines;
+            var chrome = box.ActualHeight - box.ViewportHeight;
+            return Math.Ceiling(InputDefaultLines * lineHeight + chrome);
+        }
+
+        var estimate = Math.Ceiling(box.FontFamily.LineSpacing * box.FontSize);
+        return InputDefaultLines * estimate
             + box.Padding.Top + box.Padding.Bottom
-            + box.BorderThickness.Top + box.BorderThickness.Bottom);
+            + box.BorderThickness.Top + box.BorderThickness.Bottom;
     }
 
     /// <summary>

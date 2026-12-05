@@ -20,9 +20,19 @@ public partial class ChatSessionControl : UserControl
 {
     private const double InputMinHeight = 36;
 
+    /// <summary>
+    /// How many lines the input grows to before it scrolls. About the height
+    /// at which the chat caps a long prompt behind "Show more".
+    /// </summary>
+    private const int InputDefaultLines = 10;
+
     private bool _isResizing;
     private double _resizeStartScreenY;
     private double _resizeStartHeight;
+
+    // The height the user dragged the grip to, or null for the default of
+    // InputDefaultLines. Only a limit: the input still fits its text below it.
+    private double? _inputHeightLimit;
 
     // -1 when no mention is active. Otherwise, the caret position right after
     // the triggering '@' — text from this index up to the caret is the filter.
@@ -45,6 +55,11 @@ public partial class ChatSessionControl : UserControl
     {
         InitializeComponent();
         InitializeDictationInput();
+
+        // The input grows with its text up to a limit, which also never takes
+        // more than half the window, so it follows the window's height.
+        UpdateInputMaxHeight();
+        RootPanel.SizeChanged += (_, _) => UpdateInputMaxHeight();
 
         // The model panel opens above its button with their right edges in
         // line. The button sits near the right of the status bar, so a panel
@@ -773,6 +788,9 @@ public partial class ChatSessionControl : UserControl
             chrome.ScaleX = level;
             chrome.ScaleY = level;
         }
+
+        // Half the window holds fewer unscaled pixels at a higher zoom.
+        UpdateInputMaxHeight();
     }
 
     private void ShowZoomToast(double level)
@@ -883,6 +901,15 @@ public partial class ChatSessionControl : UserControl
     {
         if (sender is not IInputElement grip) return;
 
+        // A double-click returns the limit to the default number of lines.
+        if (e.ClickCount == 2)
+        {
+            _inputHeightLimit = null;
+            UpdateInputMaxHeight();
+            e.Handled = true;
+            return;
+        }
+
         _isResizing = true;
         // Use screen-space coordinates so we are not affected by the textbox
         // resizing under us during drag (which would change positions in
@@ -909,11 +936,11 @@ public partial class ChatSessionControl : UserControl
         var delta = (_resizeStartScreenY - currentScreenY) / zoom;
         var requested = _resizeStartHeight + delta;
 
-        var maxHeight = Math.Max(InputMinHeight, RootPanel.ActualHeight / (2 * zoom));
-        var newHeight = Math.Max(InputMinHeight, Math.Min(requested, maxHeight));
+        var newHeight = Math.Max(InputMinHeight, Math.Min(requested, InputHalfWindowHeight()));
 
-        // Pin the textbox to the dragged height so it neither grows with
-        // content nor shrinks below the user's chosen size.
+        // The drag sets the limit the input grows to. While dragging, the box
+        // takes that height so the user sees it; on release it fits its text.
+        _inputHeightLimit = newHeight;
         InputTextBox.MinHeight = newHeight;
         InputTextBox.MaxHeight = newHeight;
     }
@@ -922,12 +949,64 @@ public partial class ChatSessionControl : UserControl
     {
         if (!_isResizing) return;
 
-        _isResizing = false;
+        EndInputResize();
         if (Mouse.Captured is IInputElement captured && ReferenceEquals(captured, sender))
         {
             Mouse.Capture(null);
         }
         e.Handled = true;
+    }
+
+    // The capture can also go without a button release, for example when
+    // another window takes the focus mid-drag. The box must not stay at the
+    // dragged height then.
+    private void ResizeGrip_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_isResizing) EndInputResize();
+    }
+
+    private void EndInputResize()
+    {
+        _isResizing = false;
+        InputTextBox.MinHeight = InputMinHeight;
+        UpdateInputMaxHeight();
+    }
+
+    /// <summary>
+    /// Sets how high the input may grow: the dragged limit, or by default
+    /// <see cref="InputDefaultLines"/> lines of its font, and never more than
+    /// half the window. Below that the box fits its text; above it, it scrolls
+    /// and keeps the caret in view.
+    /// </summary>
+    private void UpdateInputMaxHeight()
+    {
+        if (_isResizing) return;
+
+        var limit = _inputHeightLimit ?? InputDefaultHeight();
+        InputTextBox.MaxHeight = Math.Max(InputMinHeight, Math.Min(limit, InputHalfWindowHeight()));
+    }
+
+    /// <summary>
+    /// The height of <see cref="InputDefaultLines"/> lines in the input,
+    /// measured the way the text box lays out its lines.
+    /// </summary>
+    private double InputDefaultHeight()
+    {
+        var box = InputTextBox;
+        var lineHeight = box.FontFamily.LineSpacing * box.FontSize;
+        return Math.Ceiling(InputDefaultLines * lineHeight
+            + box.Padding.Top + box.Padding.Bottom
+            + box.BorderThickness.Top + box.BorderThickness.Bottom);
+    }
+
+    /// <summary>
+    /// Half the window's height in the input's own, unscaled units. Before the
+    /// first layout the window has no height yet, so there is no cap.
+    /// </summary>
+    private double InputHalfWindowHeight()
+    {
+        if (RootPanel.ActualHeight <= 0) return double.PositiveInfinity;
+        return Math.Max(InputMinHeight, RootPanel.ActualHeight / (2 * ZoomScale));
     }
 
     // ------------------------------------------------------------------

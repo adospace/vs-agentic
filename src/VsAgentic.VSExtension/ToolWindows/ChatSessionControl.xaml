@@ -741,7 +741,9 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Resize grip: thin transparent strip the user can drag up/down -->
+                <!-- Resize grip: thin transparent strip the user can drag up/down.
+                     The drag sets how high the input may grow, not a fixed
+                     height; a double-click returns to the default. -->
                 <Border x:Name="ResizeGrip"
                         Grid.Row="0"
                         Height="6"
@@ -750,7 +752,8 @@
                         MouseLeftButtonDown="ResizeGrip_MouseLeftButtonDown"
                         MouseMove="ResizeGrip_MouseMove"
                         MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"
-                        ToolTip="Drag to resize input"/>
+                        LostMouseCapture="ResizeGrip_LostMouseCapture"
+                        ToolTip="Drag to set how high the input grows. Double-click to reset."/>
 
                 <!-- Rounded input container holding the textbox + status bar.
 
@@ -831,7 +834,6 @@
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
                                      MinHeight="36"
-                                     MaxHeight="120"
                                      VerticalScrollBarVisibility="Auto"
                                      KeyDown="InputTextBox_KeyDown"
                                      PreviewKeyDown="InputTextBox_PreviewKeyDown"

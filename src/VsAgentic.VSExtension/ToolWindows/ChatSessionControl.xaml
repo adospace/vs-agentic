@@ -1035,8 +1035,11 @@
                                  a user whose hand is on the mouse. A click on the text
                                  only focuses the box, as if the text were not there,
                                  so the box can still be clicked to type something
-                                 else. See PromptSuggestion_MouseDown. -->
-                            <TextBlock Margin="11,6,8,6"
+                                 else. See PromptSuggestion_MouseDown.
+
+                                 44 px on the right, as the text box keeps, so the
+                                 wrapped text stays clear of the microphone. -->
+                            <TextBlock Margin="11,6,44,6"
                                        VerticalAlignment="Top"
                                        Cursor="IBeam"
                                        PreviewMouseLeftButtonDown="PromptSuggestion_MouseDown"

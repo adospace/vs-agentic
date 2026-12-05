@@ -985,38 +985,51 @@ public partial class ChatSessionControl : UserControl
     {
         if (_isResizing) return;
 
-        var limit = _inputHeightLimit ?? InputDefaultHeight();
+        double limit;
+        if (_inputHeightLimit is double dragged)
+        {
+            limit = dragged;
+        }
+        else
+        {
+            var lines = InputDefaultHeight();
+            if (double.IsNaN(lines)) return;
+            limit = lines;
+        }
+
         InputTextBox.MaxHeight = Math.Max(InputMinHeight, Math.Min(limit, InputHalfWindowHeight()));
     }
 
     /// <summary>
-    /// The height of <see cref="InputDefaultLines"/> lines in the input.
+    /// The height of the first <see cref="InputDefaultLines"/> lines of the
+    /// input: no limit while the text has no more lines than that, and NaN
+    /// while the box is not laid out, which keeps the limit it has.
     /// </summary>
     /// <remarks>
-    /// Read off the laid-out text box rather than worked out from the font:
-    /// Visual Studio draws text in Display mode, which rounds each line to
-    /// whole pixels, so Segoe UI at 13 takes 18 px a line instead of the
-    /// font's 17.3, and ten lines computed from the font left the tenth
-    /// behind a scroll bar. The extent over the line count is the line height
-    /// the box really uses; its height less the viewport is the padding and
-    /// the edge. Before the first layout the font gives an estimate, rounded
-    /// up so it errs on the side of room.
+    /// Measured on the text itself, from the top of the first line to the top
+    /// of the line after the last one shown, plus the padding and the edge
+    /// (the box height less the viewport). Worked out from the font, the
+    /// height came out short: Visual Studio draws text in Display mode, which
+    /// rounds each line to whole pixels (Segoe UI at 13 takes 18 px, not
+    /// 17.3). The extent over the line count did not hold either: on a paste
+    /// the line count is already new while the extent is not, so the limit
+    /// came out at a line or two, and a box at its limit never changes size
+    /// again to correct it. With no limit until line 11, a short text cannot
+    /// be held back by a wrong measurement.
     /// </remarks>
     private double InputDefaultHeight()
     {
         var box = InputTextBox;
         var lines = box.LineCount;
-        if (lines > 0 && box.ExtentHeight > 0 && box.ActualHeight > 0 && box.ViewportHeight > 0)
-        {
-            var lineHeight = box.ExtentHeight / lines;
-            var chrome = box.ActualHeight - box.ViewportHeight;
-            return Math.Ceiling(InputDefaultLines * lineHeight + chrome);
-        }
+        if (lines < 0 || box.ActualHeight <= 0) return double.NaN;
+        if (lines <= InputDefaultLines) return double.PositiveInfinity;
 
-        var estimate = Math.Ceiling(box.FontFamily.LineSpacing * box.FontSize);
-        return InputDefaultLines * estimate
-            + box.Padding.Top + box.Padding.Bottom
-            + box.BorderThickness.Top + box.BorderThickness.Bottom;
+        var first = box.GetRectFromCharacterIndex(0);
+        var next = box.GetRectFromCharacterIndex(box.GetCharacterIndexFromLineIndex(InputDefaultLines));
+        if (first.IsEmpty || next.IsEmpty) return double.NaN;
+
+        var chrome = box.ActualHeight - box.ViewportHeight;
+        return Math.Ceiling(next.Top - first.Top + chrome);
     }
 
     /// <summary>

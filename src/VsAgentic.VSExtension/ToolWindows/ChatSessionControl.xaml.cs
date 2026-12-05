@@ -496,13 +496,9 @@ public partial class ChatSessionControl : UserControl
     /// The fill of the prompt box.
     /// </summary>
     /// <remarks>
-    /// A raised surface, so the box stands apart from the chat. The combo box
-    /// fill the rest of the window takes, ControlFillActiveInput, is #1E1E1E at
-    /// 70% in the Dark theme, over a window of #1F1F1F: the box was the window.
-    /// SolidBackgroundFillQuaternary is #2C2C2C in Dark and white in Light,
-    /// over #F5F5F5. In Visual Studio 2022 the text box fill stands, which is
-    /// lighter than the window in the Dark theme as well. Its own key, apart
-    /// from the combo box fill, because the popups and banners keep that one.
+    /// Its own key, apart from the combo box fill, because the popups and
+    /// banners keep that one. The color is set from code, see
+    /// ApplyPromptBoxBackground.
     /// </remarks>
     public static object PromptBoxBackgroundKey => CommonControlsColors.TextBoxBackgroundBrushKey;
 
@@ -533,7 +529,6 @@ public partial class ChatSessionControl : UserControl
         (VsBrushes.ComboBoxBorderKey, "ControlStrokeDefault"),
         (PromptBoxBorderKey, "SurfaceStrokeDefault"),
         (PromptBoxFocusBorderKey, "AccentFillDefault"),
-        (PromptBoxBackgroundKey, "SolidBackgroundFillQuaternary"),
         (VsBrushes.WindowTextKey, "TextFillPrimary"),
         (VsBrushes.GrayTextKey, "TextFillSecondary"),
         (VsBrushes.PanelHyperlinkKey, "HyperlinkFillPrimary"),
@@ -550,6 +545,41 @@ public partial class ChatSessionControl : UserControl
     private void ApplyShellBrushes()
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
+        ApplyPromptBoxBackground();
+    }
+
+    /// <summary>
+    /// The prompt box fill: the chat background with some of the text color
+    /// mixed in on a dark background, white on a light one. A high contrast
+    /// theme keeps its own text box fill.
+    /// </summary>
+    /// <remarks>
+    /// Taken from the chat background rather than from a palette color,
+    /// because no palette color keeps its distance from it in every theme: the
+    /// Dark theme draws the chat in #282828, and both ControlFillActiveInput
+    /// and SolidBackgroundFillQuaternary come out within 4 steps of it, so the
+    /// box merged into the chat. 8% of the text color is about 17 steps there.
+    /// A light background has no room above it, so there the box is white and
+    /// its edge does the rest.
+    /// </remarks>
+    private void ApplyPromptBoxBackground()
+    {
+        if (SystemParameters.HighContrast)
+        {
+            Resources.Remove(PromptBoxBackgroundKey);
+            return;
+        }
+
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var fill = RelativeLuminance(background) >= 0.5
+            ? System.Drawing.Color.White
+            : Blend(background, ShellPalette.TryGetColor("TextFillPrimary") is Color text
+                ? System.Drawing.Color.FromArgb(text.R, text.G, text.B)
+                : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey), 0.08);
+
+        var brush = new SolidColorBrush(Color.FromRgb(fill.R, fill.G, fill.B));
+        brush.Freeze();
+        Resources[PromptBoxBackgroundKey] = brush;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

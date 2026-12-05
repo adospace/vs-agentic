@@ -734,7 +734,7 @@
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
                 Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}"
-                Padding="6,2,6,6">
+                Padding="6,2,6,8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -760,16 +760,19 @@
                      message. Only a file drop is taken here; text dragged out of
                      an editor falls through to the textbox, which inserts it.
 
-                     The edge is the text box edge rather than the combo box edge
+                     The box is a card that stands apart from the chat: a raised
+                     fill and a rounded edge (see PromptBoxBackgroundKey). The
+                     edge is the text box edge rather than the combo box edge
                      the rest of the window uses: a VS 2026 theme draws the latter
                      so faintly that the box blends into the chat. With the focus
                      inside, it takes the theme accent, as the active window
-                     frame does. -->
+                     frame does, and doubles in width, so the focus still shows
+                     where a theme draws the normal edge strongly. The padding
+                     shrinks by the same pixel, so the content does not move. -->
                 <Border x:Name="PromptBox"
                         Grid.Row="1"
-                        CornerRadius="4"
-                        Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
-                        BorderThickness="1"
+                        CornerRadius="10"
+                        Background="{DynamicResource {x:Static local:ChatSessionControl.PromptBoxBackgroundKey}}"
                         SnapsToDevicePixels="True"
                         AllowDrop="True"
                         PreviewDragOver="PromptBox_PreviewDragOver"
@@ -780,10 +783,14 @@
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush"
                                     Value="{DynamicResource {x:Static local:ChatSessionControl.PromptBoxBorderKey}}"/>
+                            <Setter Property="BorderThickness" Value="1"/>
+                            <Setter Property="Padding" Value="1"/>
                             <Style.Triggers>
                                 <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                     <Setter Property="BorderBrush"
                                             Value="{DynamicResource {x:Static local:ChatSessionControl.PromptBoxFocusBorderKey}}"/>
+                                    <Setter Property="BorderThickness" Value="2"/>
+                                    <Setter Property="Padding" Value="0"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -1016,13 +1023,9 @@
                             </TextBlock>
                         </Grid>
 
-                        <!-- Status bar (separated from textbox by a top line) -->
-                        <Border Grid.Row="2"
-                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
-                                BorderThickness="0,1,0,0">
-                            <Border.Background>
-                                <SolidColorBrush Color="{DynamicResource {x:Static vs:VsColors.ComboBoxBackgroundKey}}"/>
-                            </Border.Background>
+                        <!-- Status bar: part of the card, on the card's own fill,
+                             with no line between it and the text. -->
+                        <Border Grid.Row="2">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -1031,8 +1034,11 @@
                                 </Grid.ColumnDefinitions>
 
                                 <!-- The flash: a gray layer under the buttons, see
-                                     FlashStoryboard. -->
+                                     FlashStoryboard. Its lower corners follow the
+                                     card: 10 less the 1 px edge and the 1 px
+                                     padding. -->
                                 <Border Grid.ColumnSpan="3"
+                                        CornerRadius="0,0,8,8"
                                         Background="#808080"
                                         Opacity="0"
                                         IsHitTestVisible="False">
@@ -1685,7 +1691,7 @@
                              with a local value and keep it after the drop. -->
                         <Border x:Name="DropHighlight"
                                 Grid.Row="0" Grid.RowSpan="3"
-                                CornerRadius="4"
+                                CornerRadius="8"
                                 BorderThickness="2"
                                 BorderBrush="{DynamicResource {x:Static vs:VsBrushes.HighlightKey}}"
                                 IsHitTestVisible="False"

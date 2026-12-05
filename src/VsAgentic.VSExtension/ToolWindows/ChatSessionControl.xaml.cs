@@ -493,6 +493,20 @@ public partial class ChatSessionControl : UserControl
     public static object PromptBoxFocusBorderKey => CommonControlsColors.TextBoxBorderFocusedBrushKey;
 
     /// <summary>
+    /// The fill of the prompt box.
+    /// </summary>
+    /// <remarks>
+    /// A raised surface, so the box stands apart from the chat. The combo box
+    /// fill the rest of the window takes, ControlFillActiveInput, is #1E1E1E at
+    /// 70% in the Dark theme, over a window of #1F1F1F: the box was the window.
+    /// SolidBackgroundFillQuaternary is #2C2C2C in Dark and white in Light,
+    /// over #F5F5F5. In Visual Studio 2022 the text box fill stands, which is
+    /// lighter than the window in the Dark theme as well. Its own key, apart
+    /// from the combo box fill, because the popups and banners keep that one.
+    /// </remarks>
+    public static object PromptBoxBackgroundKey => CommonControlsColors.TextBoxBackgroundBrushKey;
+
+    /// <summary>
     /// The color that marks the user's own messages.
     /// </summary>
     /// <remarks>
@@ -519,6 +533,7 @@ public partial class ChatSessionControl : UserControl
         (VsBrushes.ComboBoxBorderKey, "ControlStrokeDefault"),
         (PromptBoxBorderKey, "SurfaceStrokeDefault"),
         (PromptBoxFocusBorderKey, "AccentFillDefault"),
+        (PromptBoxBackgroundKey, "SolidBackgroundFillQuaternary"),
         (VsBrushes.WindowTextKey, "TextFillPrimary"),
         (VsBrushes.GrayTextKey, "TextFillSecondary"),
         (VsBrushes.PanelHyperlinkKey, "HyperlinkFillPrimary"),
@@ -528,23 +543,13 @@ public partial class ChatSessionControl : UserControl
     };
 
     /// <summary>
-    /// The status row binds a color rather than a brush; it used to animate that
-    /// color for its flash, which now fades a layer over it instead. It has to
-    /// follow the prompt box background above.
-    /// </summary>
-    private static readonly (object Key, string ShellColor)[] ChromeColors =
-    {
-        (VsColors.ComboBoxBackgroundKey, "ControlFillActiveInput"),
-    };
-
-    /// <summary>
-    /// Points the prompt box and the status row at the shell palette, so that a
-    /// theme which defines only the shell colors still reaches them.
+    /// Points the prompt box and the rest of the chrome at the shell palette, so
+    /// that a theme which defines only the shell colors still reaches them. The
+    /// status row has no fill of its own: it shows the prompt box fill.
     /// </summary>
     private void ApplyShellBrushes()
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
-        ShellPalette.OverrideColors(this, ChromeColors);
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

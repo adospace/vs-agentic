@@ -493,6 +493,16 @@ public partial class ChatSessionControl : UserControl
     public static object PromptBoxFocusBorderKey => CommonControlsColors.TextBoxBorderFocusedBrushKey;
 
     /// <summary>
+    /// The fill of the prompt box.
+    /// </summary>
+    /// <remarks>
+    /// Its own key, apart from the combo box fill, because the popups and
+    /// banners keep that one. The color is set from code, see
+    /// ApplyPromptBoxBackground.
+    /// </remarks>
+    public static object PromptBoxBackgroundKey => CommonControlsColors.TextBoxBackgroundBrushKey;
+
+    /// <summary>
     /// The color that marks the user's own messages.
     /// </summary>
     /// <remarks>
@@ -528,23 +538,57 @@ public partial class ChatSessionControl : UserControl
     };
 
     /// <summary>
-    /// The status row binds a color rather than a brush; it used to animate that
-    /// color for its flash, which now fades a layer over it instead. It has to
-    /// follow the prompt box background above.
-    /// </summary>
-    private static readonly (object Key, string ShellColor)[] ChromeColors =
-    {
-        (VsColors.ComboBoxBackgroundKey, "ControlFillActiveInput"),
-    };
-
-    /// <summary>
-    /// Points the prompt box and the status row at the shell palette, so that a
-    /// theme which defines only the shell colors still reaches them.
+    /// Points the prompt box and the rest of the chrome at the shell palette, so
+    /// that a theme which defines only the shell colors still reaches them. The
+    /// status row has no fill of its own: it shows the prompt box fill.
     /// </summary>
     private void ApplyShellBrushes()
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
-        ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyPromptBoxBackground();
+    }
+
+    /// <summary>
+    /// The prompt box fill and shadow. The fill is the chat background with
+    /// some of the text color mixed in on a dark background, white on a light
+    /// one, and then a faint tint of the color that marks the user's messages,
+    /// so the box shows where to click even without the focus. A high contrast
+    /// theme keeps its own text box fill and has no shadow.
+    /// </summary>
+    /// <remarks>
+    /// Taken from the chat background rather than from a palette color,
+    /// because no palette color keeps its distance from it in every theme: the
+    /// Dark theme draws the chat in #282828, and both ControlFillActiveInput
+    /// and SolidBackgroundFillQuaternary come out within 4 steps of it, so the
+    /// box merged into the chat. 8% of the text color is about 17 steps there.
+    /// A light background has no room above it, so there the box is white
+    /// before the tint, and the tint and the shadow set it apart.
+    /// </remarks>
+    private void ApplyPromptBoxBackground()
+    {
+        if (SystemParameters.HighContrast)
+        {
+            Resources.Remove(PromptBoxBackgroundKey);
+            PromptBoxShadow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var light = RelativeLuminance(background) >= 0.5;
+        var raised = light
+            ? System.Drawing.Color.White
+            : Blend(background, ShellPalette.TryGetColor("TextFillPrimary") is Color text
+                ? System.Drawing.Color.FromArgb(text.R, text.G, text.B)
+                : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey), 0.08);
+        var fill = Blend(raised, PromptAccent(ThemeAccent()), light ? 0.06 : 0.08);
+
+        var brush = new SolidColorBrush(Color.FromRgb(fill.R, fill.G, fill.B));
+        brush.Freeze();
+        Resources[PromptBoxBackgroundKey] = brush;
+
+        // Black shows little on a dark background, so it is stronger there.
+        PromptBoxShadow.Visibility = Visibility.Visible;
+        PromptBoxShadowEffect.Opacity = light ? 0.16 : 0.55;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

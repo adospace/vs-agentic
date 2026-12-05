@@ -41,11 +41,38 @@ html, body {
     overflow-y: auto;
     overflow-x: hidden;
     height: 100%;
-    padding: 8px 0;
+    /* The bottom space is as tall as the fade below, so the last line clears
+       it when the chat is scrolled to the end. */
+    padding: 8px 0 var(--bottom-fade) 0;
+    /* The scrollbar's room is kept also while there is nothing to scroll, so
+       the messages keep their width and line up with the message box, which
+       leaves that room free on its right. */
+    scrollbar-gutter: stable;
     /* Chromium draws the scrolled content on a layer of its own and keeps
        ClearType only where that layer is opaque; without a background of its
        own, all chat text falls back to grayscale antialiasing. */
     background: var(--bg-primary);
+}
+
+/* The chat fades out above the message box, so the conversation visibly ends
+   before the box starts. A layer of its own over the scrolled content: the
+   content layer stays opaque and keeps ClearType. The scrollbar is left out
+   of it. Under the jump-to-latest button and the side question, over the
+   copy buttons inside the messages. */
+:root { --bottom-fade: 28px; }
+body::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 8px;
+    bottom: 0;
+    height: var(--bottom-fade);
+    background: linear-gradient(to bottom, transparent, var(--bg-primary));
+    pointer-events: none;
+    z-index: 20;
+}
+@media (forced-colors: active) {
+    body::after { display: none; }
 }
 
 /* Custom scrollbar styling */

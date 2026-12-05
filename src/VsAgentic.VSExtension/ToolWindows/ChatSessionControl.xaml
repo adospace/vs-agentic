@@ -1056,11 +1056,15 @@
                                 </Grid.ColumnDefinitions>
 
                                 <!-- The flash: a gray layer under the buttons, see
-                                     FlashStoryboard. Its lower corners follow the
-                                     card: 10 less the 1 px edge and the 1 px
-                                     padding. -->
+                                     FlashStoryboard. It runs only while the focus
+                                     is elsewhere, when the card has a 1 px edge
+                                     and 1 px padding: the negative margin takes
+                                     the layer over the padding up to the edge,
+                                     and its lower corners follow the edge, 10
+                                     less 1. -->
                                 <Border Grid.ColumnSpan="3"
-                                        CornerRadius="0,0,8,8"
+                                        Margin="-1,0,-1,-1"
+                                        CornerRadius="0,0,9,9"
                                         Background="#808080"
                                         Opacity="0"
                                         IsHitTestVisible="False">

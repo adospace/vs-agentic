@@ -741,9 +741,11 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Resize grip: thin transparent strip the user can drag up/down.
-                     The drag sets how high the input may grow, not a fixed
-                     height; a double-click returns to the default. -->
+                <!-- Resize grip: thin strip above the box the user can drag
+                     up/down. The box keeps the dragged height, in whole lines,
+                     until the message is sent or the grip double-clicked. A
+                     short bar in the middle shows the strip under the mouse,
+                     which is otherwise hard to find. -->
                 <Border x:Name="ResizeGrip"
                         Grid.Row="0"
                         Height="6"
@@ -753,7 +755,27 @@
                         MouseMove="ResizeGrip_MouseMove"
                         MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"
                         LostMouseCapture="ResizeGrip_LostMouseCapture"
-                        ToolTip="Drag to set how high the input grows. Double-click to reset."/>
+                        ToolTip="Drag to resize the input. Double-click to fit the text again.">
+                    <Rectangle Width="32"
+                               Height="3"
+                               RadiusX="1.5"
+                               RadiusY="1.5"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"
+                               Fill="{DynamicResource {x:Static local:ChatSessionControl.PromptBoxFocusBorderKey}}">
+                        <Rectangle.Style>
+                            <Style TargetType="Rectangle">
+                                <Setter Property="Visibility" Value="Hidden"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=ResizeGrip}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Rectangle.Style>
+                    </Rectangle>
+                </Border>
 
                 <!-- Rounded input container holding the textbox + status bar.
 

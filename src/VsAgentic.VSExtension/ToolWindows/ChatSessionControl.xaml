@@ -997,8 +997,12 @@
                                     </StackPanel>
                                 </Border>
                             </Popup>
+                            <!-- The hint keeps clear of the microphone in the corner,
+                                 as the text box does with its 44 px on the right,
+                                 and is shortened where the box is too narrow. -->
                             <TextBlock Text="Type your message, CTRL+Enter to send, / for commands, @ to insert"
-                                       Margin="11,6,0,0"
+                                       Margin="11,6,44,0"
+                                       TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Top"
                                        IsHitTestVisible="False"
                                        FontSize="13"

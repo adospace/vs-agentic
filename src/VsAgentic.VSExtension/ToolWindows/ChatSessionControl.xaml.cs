@@ -549,9 +549,11 @@ public partial class ChatSessionControl : UserControl
     }
 
     /// <summary>
-    /// The prompt box fill: the chat background with some of the text color
-    /// mixed in on a dark background, white on a light one. A high contrast
-    /// theme keeps its own text box fill.
+    /// The prompt box fill and shadow. The fill is the chat background with
+    /// some of the text color mixed in on a dark background, white on a light
+    /// one, and then a faint tint of the color that marks the user's messages,
+    /// so the box shows where to click even without the focus. A high contrast
+    /// theme keeps its own text box fill and has no shadow.
     /// </summary>
     /// <remarks>
     /// Taken from the chat background rather than from a palette color,
@@ -559,27 +561,34 @@ public partial class ChatSessionControl : UserControl
     /// Dark theme draws the chat in #282828, and both ControlFillActiveInput
     /// and SolidBackgroundFillQuaternary come out within 4 steps of it, so the
     /// box merged into the chat. 8% of the text color is about 17 steps there.
-    /// A light background has no room above it, so there the box is white and
-    /// its edge does the rest.
+    /// A light background has no room above it, so there the box is white
+    /// before the tint, and the tint and the shadow set it apart.
     /// </remarks>
     private void ApplyPromptBoxBackground()
     {
         if (SystemParameters.HighContrast)
         {
             Resources.Remove(PromptBoxBackgroundKey);
+            PromptBoxShadow.Visibility = Visibility.Collapsed;
             return;
         }
 
         var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
-        var fill = RelativeLuminance(background) >= 0.5
+        var light = RelativeLuminance(background) >= 0.5;
+        var raised = light
             ? System.Drawing.Color.White
             : Blend(background, ShellPalette.TryGetColor("TextFillPrimary") is Color text
                 ? System.Drawing.Color.FromArgb(text.R, text.G, text.B)
                 : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey), 0.08);
+        var fill = Blend(raised, PromptAccent(ThemeAccent()), light ? 0.06 : 0.08);
 
         var brush = new SolidColorBrush(Color.FromRgb(fill.R, fill.G, fill.B));
         brush.Freeze();
         Resources[PromptBoxBackgroundKey] = brush;
+
+        // Black shows little on a dark background, so it is stronger there.
+        PromptBoxShadow.Visibility = Visibility.Visible;
+        PromptBoxShadowEffect.Opacity = light ? 0.16 : 0.55;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)

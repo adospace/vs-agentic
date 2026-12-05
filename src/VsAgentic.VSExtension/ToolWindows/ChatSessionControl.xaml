@@ -752,6 +752,28 @@
                         MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"
                         ToolTip="Drag to resize input"/>
 
+                <!-- The shadow of the box: a plain card of the same shape under
+                     it. On a sibling rather than on the box itself, because an
+                     effect renders the element and all it holds as a bitmap,
+                     and the text in the box would lose ClearType. It has the
+                     8 px above the box to fall into; above that the chat's
+                     window covers it. Strength and visibility are set from
+                     code, see ApplyPromptBoxBackground. -->
+                <Border x:Name="PromptBoxShadow"
+                        Grid.Row="1"
+                        CornerRadius="10"
+                        IsHitTestVisible="False"
+                        Background="{DynamicResource {x:Static local:ChatSessionControl.PromptBoxBackgroundKey}}">
+                    <Border.Effect>
+                        <DropShadowEffect x:Name="PromptBoxShadowEffect"
+                                          Color="Black"
+                                          Direction="270"
+                                          ShadowDepth="1"
+                                          BlurRadius="7"
+                                          Opacity="0"/>
+                    </Border.Effect>
+                </Border>
+
                 <!-- Rounded input container holding the textbox + status bar.
 
                      The whole box takes a drop, not just the textbox: the strip

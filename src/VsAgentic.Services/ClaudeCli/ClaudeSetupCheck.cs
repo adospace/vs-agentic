@@ -332,7 +332,7 @@ public static class ClaudeSetupCheck
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
-    private sealed class RunResult
+    internal sealed class RunResult
     {
         public string Stdout = "";
         public string Stderr = "";
@@ -344,7 +344,7 @@ public static class ClaudeSetupCheck
     /// Runs the CLI the way the chat starts it: the configured path as the
     /// file name, no shell, the API key cleared.
     /// </summary>
-    private static async Task<RunResult> RunAsync(string cliPath, string arguments, CancellationToken ct)
+    internal static async Task<RunResult> RunAsync(string cliPath, string arguments, CancellationToken ct)
     {
         var result = new RunResult();
         var psi = new ProcessStartInfo

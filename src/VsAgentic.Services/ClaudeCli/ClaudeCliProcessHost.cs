@@ -108,12 +108,45 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         await shutdown.ConfigureAwait(false);
 
+        // A CLI that does not know --permission-prompts stops at the unknown
+        // flag, every time. It starts without it instead: prompts stay on.
+        var deny = _options.DenyPermissionPrompts;
+        Version? tooOld = null;
+        if (deny)
+        {
+            var version = await CliVersion.GetAsync(_options.ClaudeCliPath, cancellationToken).ConfigureAwait(false);
+            if (!CliVersion.HasPermissionPromptsFlag(version))
+            {
+                deny = false;
+                tooOld = version;
+                _logger.LogWarning("[ClaudeCli] Claude Code {Version} has no --permission-prompts (since {Needed}); starting with prompts on",
+                    version, CliVersion.PermissionPromptsFlag);
+            }
+        }
+
         lock (_lifecycleLock)
         {
             if (IsRunning) return;
+            _promptsDenied = deny;
+            CliTooOldForDenyingPrompts = tooOld;
             StartLocked();
         }
     }
+
+    // What the running process was started with.
+    private bool _promptsDenied;
+
+    /// <summary>
+    /// Whether the running process was started with <c>--permission-prompts none</c>.
+    /// False when the switch is on but the CLI is too old for the flag.
+    /// </summary>
+    public bool PermissionPromptsDenied => _promptsDenied;
+
+    /// <summary>
+    /// The CLI version when the switch was on but the last start left the
+    /// flag out because that CLI does not know it; null otherwise.
+    /// </summary>
+    public Version? CliTooOldForDenyingPrompts { get; private set; }
 
     private void StartLocked()
     {
@@ -343,7 +376,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // and the turn carries on. The permission tool above is then not
         // asked at all; the CLI also drops AskUserQuestion and ExitPlanMode
         // from the model's tools.
-        if (_options.DenyPermissionPrompts)
+        if (_promptsDenied)
             sb.Append(" --permission-prompts none");
 
         sb.Append(" --strict-mcp-config");
@@ -366,7 +399,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // in the headless tool set (we verified via the system/init event),
         // but the default model behavior in print mode is to answer inline.
         // Not sent when the tool is not offered (see DenyPermissionPrompts).
-        if (!_options.DenyPermissionPrompts)
+        if (!_promptsDenied)
         {
             sb.Append(" --append-system-prompt ");
             sb.Append(EscapeArgument(AskUserQuestionPromptNudge.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ')));

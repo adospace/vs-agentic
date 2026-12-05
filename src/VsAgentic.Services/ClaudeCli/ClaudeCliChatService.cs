@@ -798,6 +798,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _ = InitializeProcessAsync();
         if (_fastModeRequested)
             _ = SendFastModeAsync(true);
+        // The advisor too, the same way.
+        if (_advisorRequested is { } advisor)
+            _ = SendAdvisorAsync(advisor);
     }
 
     // Longer than other requests: nothing waits for this answer, and the
@@ -1004,6 +1007,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _logger.LogDebug("[ClaudeCli] get_settings failed: {Error}", reply.Error ?? "empty answer");
             SetAppliedEffort(null);
+            SetAdvisorStatus(AdvisorStatus.Unknown);
             return;
         }
 
@@ -1013,6 +1017,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             ? ClaudeEffortExtensions.FromCliValue(CliProcessInfo.ReadString(applied, "effort"))
             : null;
         SetAppliedEffort(effort);
+
+        // The same answer says which advisor the CLI uses: a model that
+        // cannot advise the session's model stays off without an error.
+        SetAdvisorStatus(AdvisorStatus.Read(body));
     }
 
     private ClaudeEffort? _appliedEffort;
@@ -1029,6 +1037,62 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         try { AppliedEffortChanged?.Invoke(effort); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] AppliedEffortChanged handler threw"); }
+    }
+
+    // ── Advisor ───────────────────────────────────────────────────────────
+    // As with fast mode, the request is kept apart from what the CLI reports.
+    // The request lasts for the session and goes to every new process as a
+    // flag setting, so the user's settings files never change. The status is
+    // read back with get_settings (RefreshAppliedEffortAsync), because
+    // apply_flag_settings answers success also for a model the CLI then does
+    // not use.
+
+    private volatile string? _advisorRequested;
+    private AdvisorStatus _advisor = AdvisorStatus.Unknown;
+
+    public string? AdvisorRequested => _advisorRequested;
+
+    public AdvisorStatus Advisor => _advisor;
+
+    public event Action<AdvisorStatus>? AdvisorChanged;
+
+    public void SetAdvisor(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) model = null;
+        if (string.Equals(_advisorRequested, model, StringComparison.OrdinalIgnoreCase)) return;
+
+        // Null is sent too, while a process runs: it removes the override this
+        // session sent before. A new process has no override to remove.
+        _advisorRequested = model;
+
+        if (_host.IsRunning)
+            _ = SendAdvisorAsync(model);
+        else
+            _logger.LogInformation("[ClaudeCli] Advisor set to {Model}; applies when the CLI starts", model ?? "(settings)");
+    }
+
+    private async Task SendAdvisorAsync(string? model)
+    {
+        EnsureDispatcherStarted();
+        var reply = await _control.SendAsync(requestId => StreamJsonProtocol.BuildAdvisor(requestId, model))
+            .ConfigureAwait(false);
+
+        if (reply.Succeeded)
+            _logger.LogInformation("[ClaudeCli] Advisor {Model} sent to the CLI", model ?? "(settings)");
+        else
+            _logger.LogWarning("[ClaudeCli] CLI did not take advisor {Model}: {Error}", model ?? "(settings)", reply.Error);
+
+        await RefreshAppliedEffortAsync().ConfigureAwait(false);
+    }
+
+    private void SetAdvisorStatus(AdvisorStatus status)
+    {
+        if (_advisor.SameAs(status)) return;
+        _advisor = status;
+        _logger.LogInformation("[ClaudeCli] Advisor: {Status}", status);
+
+        try { AdvisorChanged?.Invoke(status); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] AdvisorChanged handler threw"); }
     }
 
     private async Task DispatchEventAsync(JsonElement evt)
@@ -2548,10 +2612,69 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 case "tool_result":
                     HandleToolResultBlock(stream, block);
                     break;
+
+                case "server_tool_use":
+                    HandleServerToolUseBlock(stream, block);
+                    break;
+
+                case "advisor_tool_result":
+                    HandleAdvisorResultBlock(stream, block);
+                    break;
             }
         }
         stream.LastEventAt = DateTime.UtcNow;
     }
+
+    // ── Advisor steps ─────────────────────────────────────────────────────
+    // The API runs the advisor itself, so a call is not a tool_use: it comes
+    // as a server_tool_use block named "advisor", and its answer as an
+    // advisor_tool_result block in the next event of the same message
+    // (measured on CLI 2.1.332). The CLI runs nothing and asks no approval.
+
+    /// <summary>The server tool's name.</summary>
+    internal const string AdvisorToolName = "advisor";
+
+    private const string AdvisorStepName = "Advisor";
+
+    private void HandleServerToolUseBlock(StepStream turn, JsonElement block)
+    {
+        // Other server tools have no step of their own, as before.
+        if (CliProcessInfo.ReadString(block, "name") != AdvisorToolName) return;
+
+        FinalizeThinkingItem(turn);
+        FinalizeResponseItem(turn);
+        FinalizeToolItem(turn);
+
+        var item = new OutputItem
+        {
+            Id = CliProcessInfo.ReadString(block, "id") ?? Guid.NewGuid().ToString("N"),
+            ToolName = AdvisorStepName,
+            Title = "Asking the advisor" + AdvisorNameSuffix(),
+            Status = OutputItemStatus.Pending,
+            ParentId = turn.ParentId
+        };
+        _outputListener.OnStepStarted(item);
+        turn.ToolItem = item;
+    }
+
+    private void HandleAdvisorResultBlock(StepStream turn, JsonElement block)
+    {
+        var item = turn.ToolItem;
+        if (item is null || item.ToolName != AdvisorStepName
+            || item.Id != CliProcessInfo.ReadString(block, "tool_use_id"))
+            return;
+
+        var (ok, body) = AdvisorStep.ReadResult(block);
+        item.Status = ok ? OutputItemStatus.Success : OutputItemStatus.Error;
+        item.Title = (ok ? "Asked the advisor" : "The advisor did not answer") + AdvisorNameSuffix();
+        item.Body = body;
+        item.Delta = null;
+        _outputListener.OnStepCompleted(item);
+        turn.ToolItem = null;
+    }
+
+    private string AdvisorNameSuffix() =>
+        _advisor.Model is { } model ? $" ({ClaudeAdvisor.DisplayName(model, ClaudeModelCatalog.Reported)})" : "";
 
     private void HandleThinkingBlock(StepStream turn, JsonElement block)
     {
@@ -3129,8 +3252,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         if (turn.ToolItem.Status == OutputItemStatus.Pending)
         {
             // A plan still open here got no answer: the turn was stopped
-            // while it waited. It was neither approved nor sent back.
-            CompleteToolItem(turn, turn.ToolItem.ToolName == PlanToolName
+            // while it waited. It was neither approved nor sent back. Nor
+            // did an advisor call still open here bring its answer.
+            CompleteToolItem(turn, turn.ToolItem.ToolName is PlanToolName or AdvisorStepName
                 ? OutputItemStatus.Info
                 : OutputItemStatus.Success);
         }
@@ -3162,6 +3286,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         if (item.ToolName == "Agent")
             return item.Title;
+        // Closed without its answer: the turn was stopped while it waited.
+        if (item.ToolName == AdvisorStepName)
+            return "Asked the advisor";
         if (item.ToolName.StartsWith(IdeContextRegistry.McpToolPrefix, StringComparison.Ordinal) &&
             IdeContext?.Find(item.ToolName) is { } ideTool)
         {
@@ -3977,6 +4104,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
             // Read again when the process starts.
             SetAppliedEffort(null);
+            SetAdvisorStatus(AdvisorStatus.Unknown);
         }
 
         // The model reported so far no longer describes what the next turn runs
@@ -4043,7 +4171,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 includeEffort ? effort ?? "(cli default)" : "(unchanged)");
 
             // A new model can change the effort in force: a level it does not
-            // support is lowered, and one without effort sends none.
+            // support is lowered, and one without effort sends none. It can
+            // also turn the advisor off, for a model it cannot advise.
             await RefreshAppliedEffortAsync().ConfigureAwait(false);
             return;
         }
@@ -4352,6 +4481,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // The request stays: it is the user's choice for the session, and the
         // next process gets it. The status comes from that process.
         SetFastModeStatus(FastModeStatus.Unknown);
+        // The advisor request stays as well.
+        SetAdvisorStatus(AdvisorStatus.Unknown);
         RaiseUsageChanged();
     }
 

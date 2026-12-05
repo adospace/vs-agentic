@@ -24,7 +24,7 @@ public sealed class SlashCommandOption
     // the CLI would switch behind the panel's back; the menu opens the panel
     // instead.
     private static readonly HashSet<string> PanelCommands =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "model", "effort", "fast" };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "model", "effort", "fast", ClaudeAdvisor.CommandName };
 
     /// <summary>The setup check; typed without arguments it runs in VsAgentic.</summary>
     public const string SetupCheckName = "doctor";
@@ -40,7 +40,7 @@ public sealed class SlashCommandOption
         OpensModelPanel = info.IsBuiltin && PanelCommands.Contains(info.Name);
         var isSetupCheck = info.IsBuiltin && string.Equals(info.Name, SetupCheckName, StringComparison.OrdinalIgnoreCase);
         Description = OpensModelPanel
-            ? "Opens the model panel (model, reasoning effort, Fast mode)"
+            ? "Opens the model panel (model, reasoning effort, Fast mode, advisor)"
             : isSetupCheck ? SetupCheckDescription : info.Description;
         if (isSetupCheck) ArgumentHint = null;
     }
@@ -120,14 +120,17 @@ public partial class ChatSessionViewModel
 
         _slashCommands = options;
         OnPropertyChanged(nameof(SlashCommands));
+
+        // The advisor's models come from the same list, as its command's hint.
+        RebuildAdvisorOptions();
     }
 
-    // ── /model, /effort and /fast typed in full ───────────────────────────
+    // ── /model, /effort, /fast and /advisor typed in full ─────────────────
     // Sent to the CLI, they would switch it behind the panel's back. They go
     // through the panel's own state instead, as a pick in the panel does.
 
     private static readonly Regex PanelCommandRe = new Regex(
-        @"^/(model|effort|fast)(?:\s+(\S+))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"^/(model|effort|fast|advisor)(?:\s+(\S+))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Opens the model panel; false when the view cannot show it (its button
@@ -184,6 +187,9 @@ public partial class ChatSessionViewModel
                 if (!CanToggleFastMode || (on && SelectedModel?.SupportsFastMode != true)) return false;
                 IsFastModeOn = on;
                 return true;
+
+            case ClaudeAdvisor.CommandName:
+                return TrySetAdvisorFromCommand(arg);
         }
         return false;
     }

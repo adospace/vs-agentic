@@ -44,6 +44,10 @@ html, body {
     /* The bottom space is as tall as the fade below, so the last line clears
        it when the chat is scrolled to the end. */
     padding: 8px 0 var(--bottom-fade) 0;
+    /* The scrollbar's room is kept also while there is nothing to scroll, so
+       the messages keep their width and line up with the message box, which
+       leaves that room free on its right. */
+    scrollbar-gutter: stable;
     /* Chromium draws the scrolled content on a layer of its own and keeps
        ClearType only where that layer is opaque; without a background of its
        own, all chat text falls back to grayscale antialiasing. */

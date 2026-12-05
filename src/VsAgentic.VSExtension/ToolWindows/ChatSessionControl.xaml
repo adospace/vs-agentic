@@ -730,11 +730,15 @@
     <DockPanel x:Name="RootPanel"
                Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}">
 
-        <!-- Input Area -->
+        <!-- Input Area. The sides line the box up with the messages above it:
+             a message keeps 12 px from either side of the chat, which on the
+             right also holds the 8 px the chat always keeps for its scrollbar.
+             Inside the zoom transform, as the chat's own spacing scales with
+             the same zoom. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
                 Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}"
-                Padding="6,2,6,8">
+                Padding="12,2,20,8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>

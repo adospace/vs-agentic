@@ -8,6 +8,17 @@
 
 <img alt="VsAgentic - AI coding assistant for Visual Studio 2026" src="https://github.com/user-attachments/assets/cde8d1a6-c1bd-40f1-99a3-ed11b9f5c839" />
 
+## 🚀 Highlights
+
+- **A real coding agent inside Visual Studio.** Claude Code reads, edits, builds and tests your solution, on the Claude subscription you already pay for.
+- **Claude sees what Visual Studio sees.** It reads the Error List, looks up symbols as the compiler sees them, runs Find All References and Go To Implementation, and can see where the debugger stopped.
+- **Fix an error in one click.** Choose **Fix in VsAgentic Chat** in the Error List, the editor or the light bulb.
+- **Review before you commit.** Claude reviews your uncommitted changes and puts the findings in the Error List.
+- **You stay in control.** Approve each tool call, allow it for the session or always, see every edit in the Visual Studio diff viewer, and approve Claude's plan before it starts.
+- **Give Claude the right context.** Attach files, screenshots, the editor selection, a commit, a branch or a pull request.
+- **Work on several things at once.** Run many chats side by side, keep typing while Claude works, ask a side question without interrupting it, and get a notification when a chat needs you.
+- **Know what you spend.** The bar under the input shows the context window, your 5-hour and weekly plan limits, and the cost of the session.
+
 ---
 
 ## ✨ Features
@@ -18,21 +29,64 @@ VsAgentic uses the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-c
 ### ⚙️ Configurable Settings
 Settings are available in the Visual Studio **Tools → Options → VsAgentic** dialog:
 
+**Claude CLI**
 - **Claude CLI Path** — path to the `claude` executable (defaults to `claude` on PATH)
-- **CLI Permission Mode** — controls how the CLI handles tool permissions
-- **Model** / **Reasoning effort** — remembered from the dropdowns under the chat input
+- **CLI Permission Mode** — the permission mode a new chat starts in. The dropdown under the chat input changes it for one chat. See [Permissions](#-permissions)
+- **Model** / **Reasoning effort** — remembered from the model button under the chat input
+- **Show thinking summaries** — show a **Thinking** step with a short summary of what Claude thought before it answered (on by default)
+- **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
 - **Background command limit** — most time Claude may give a shell command before the CLI stops it. The CLI allows 2 hours (`CliDefault`, the default); the other values raise this through `BASH_MAX_TIMEOUT_MS` for a background command (dev server, watcher) and for a foreground command alike
+- **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
+- **Check setup** — click **…** to check the CLI and its version, the sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check
+
+**Commits and pull requests**
+- **Attribution** — the line Claude adds at the end of a commit message and a pull request description: your Claude Code setting (`CliSetting`, the default), no line (`Off`), or your own text (`Custom`)
+
+**Usage meters**
 - **Plan** — which subscription the 5h / 7d estimates are sized against (`Unlimited` hides the 5h / 7d readings)
 - **5-hour / weekly token budget** — override the estimated limits behind those estimates
 
+**Appearance and notifications**
+- **Zoom (%)** — size of the chat text. Ctrl+mouse wheel, Ctrl+Plus and Ctrl+Minus in the chat change it too, and Ctrl+0 restores 100%
+- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off
+
+**Editor context, debugger and sessions**
+- **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip
+- **Let Claude read the debugger** — `Off` (default), `WhereItStopped` or `WhereItStoppedAndValues`. See [Visual Studio tools for Claude](#-visual-studio-tools-for-claude)
+- **Keep days of activity** — a session with no activity for this many days is archived, and an archived session is deleted after the same time (default 30; 0 turns the cleanup off)
+
 ### 🧰 Built-in Agentic Tools
 Claude Code comes with a full suite of agentic tools — file search, code search, file reading/editing, bash commands, web fetching, and sub-agent delegation. The CLI manages all tools natively; VsAgentic displays tool steps inline so you can follow every action.
+
+- A subagent's steps appear under its **Agent** step
+- Edit and Write steps have a **Diff** button that opens the change in the Visual Studio diff viewer
+- A running step can be moved to the background with **Run in background**. A strip under the chat lists running background tasks, and each one has a button that stops it. A finished background command has an **Open output** link
+- API retries, compaction and hook messages appear in the chat as notices
+
+### 🧠 Visual Studio Tools for Claude
+VsAgentic gives Claude tools that ask Visual Studio itself, so Claude sees what the IDE sees:
+
+| Tool | What Claude gets |
+|------|------------------|
+| `get_editor_context` | The file open in the editor and the selected lines, including unsaved changes |
+| `get_diagnostics` | The errors and warnings in the Error List |
+| `get_symbol_context` | A C# or VB symbol as the compiler sees it: kind, type, parameters, declaration and documentation |
+| `find_references` | Where a symbol is used, as **Find All References** finds it |
+| `find_implementations` | The implementations of an interface or a virtual member, as **Go To Implementation** finds them |
+| `get_debug_context` | Where the debugger stopped and why: the exception type and the call stack, but no values |
+| `get_debug_values` | Arguments, locals and the exception message of one frame. Every call asks you first. Values that look like secrets are withheld |
+
+The debugger tools are off until you turn them on in **Tools → Options → VsAgentic → Debugger**, or with the debugger button in a chat for that chat only.
 
 ### 💬 Persistent Chat Sessions
 - Sessions are saved per-workspace under `%AppData%\VsAgentic\workspaces\`
 - Conversation history is fully restored when you reopen VS
 - Auto-generated session titles based on your first message
-- Manage sessions from the **VsAgentic Sessions** panel (open, rename, delete)
+- Manage sessions from the **VsAgentic Sessions** panel:
+  - **Rename** (or F2), **Pin to top**, **Archive**, and in the archive **Restore** or **Delete permanently**. Delete asks first
+  - Search by session name and message content
+  - See which sessions are working, waiting for you or running background tasks, and the current step
+- Old sessions are archived and then deleted after **Keep days of activity** (see above)
 
 ### 📊 Usage in the Status Bar
 The status bar under the chat input shows where your tokens are going:
@@ -40,7 +94,9 @@ The status bar under the chat input shows where your tokens are going:
 - **Context** — how full the model's context window is, so a compaction is never a surprise
 - **5h / 7d** — how much of your plan's 5-hour and weekly limits is used, as Claude Code reports it for your account; the tooltip shows when each window resets and any model-specific weekly limit
 - **Session** — what this conversation has cost so far, broken down by input, output and cache in the tooltip
-- **Model / effort** dropdowns — switch either without leaving the chat; the conversation is resumed, not lost. Effort `Default` sends no level to the CLI
+- **Model** button — one panel for the model, the reasoning effort and **Fast mode** (for models that have it). Switch without leaving the chat; the conversation is resumed, not lost. Effort `Default` sends no level to the CLI. `/model`, `/effort` and `/fast` open the panel too, and `/model opus`, `/effort high` or `/fast on` set it directly
+
+Click the readings to open **Usage details** with all of them in one panel.
 
 In a narrow pane the readings drop out one by one; the context reading stays longest.
 
@@ -50,6 +106,41 @@ Until then — and with a Claude Code that cannot report plan limits, or when th
 
 ### 🖼️ Rich Markdown Rendering
 Responses are rendered with full Markdown support — syntax-highlighted code blocks, tables, lists, and inline formatting — via an embedded WebView2 control.
+
+- Code blocks and block quotes have their own copy button. Copying a message gives the Markdown it was built from, with tables and code fences intact
+- File paths in the chat are links that open the file in the editor
+- **Ctrl+F** finds text in the open chat
+- The chat follows the colors of your Visual Studio theme
+
+### ✍️ Working in the Chat
+- **Send while Claude works.** The message waits as **Queued**, and Claude reads it at its next step. The × button takes it back into the message box
+- **Ask a side question** with `/btw` or **Ctrl+Shift+Enter**. Claude answers in a separate panel without stopping its work, and the question does not join the conversation
+- **Commands and skills.** Type `/` for a menu of the commands and skills Claude Code reports, including your own and those from plugins. The list fills after Claude's first answer
+- **Thinking summaries.** A **Thinking** step shows a short summary of what Claude thought before it answered
+- **Plan card.** In plan mode, Claude's plan appears as a card: **Yes, accept edits**, **Yes, ask before edits**, or **Keep planning** with your feedback
+- **Questions.** Claude's questions appear as a card that you can answer with the mouse or the keyboard (**Alt+1…9** picks an option, **Ctrl+Enter** submits)
+- **Long messages** you sent are shortened in the chat, with **Show more** to expand them
+- **Login and updates.** When the CLI is not signed in, a banner offers **Sign in with Claude**. When a newer CLI exists, a banner offers to update it
+
+### 📎 Context and Attachments
+- **@ menu** — type `@` to insert a file or folder path, or to attach a commit, the changes of the current branch, or a pull request
+- **Files and images** — paste with Ctrl+V (screenshots and files copied in Explorer), drop files on the message box, or use the attach button. Images go inline; other files are sent as a path
+- **Editor** — click the chip with the active file and selection, or right-click in the editor and choose **Add to VsAgentic Chat**
+- **AGENTS.md** — when the solution has an `AGENTS.md` that your `CLAUDE.md` does not load, a banner offers **Import AGENTS.md**. It adds `@AGENTS.md` to `CLAUDE.md`, or creates `CLAUDE.md` with that line
+
+### 🔐 Permissions
+When Claude wants to run a tool that needs approval, a banner asks you:
+
+- **Allow** or **Deny**
+- **Allow for this session**, and under **More ways to allow**: **Always allow**, **Allow similar for this session** and **Always allow similar**
+- **Other…** — tell Claude what to do instead
+- **View diff** — see a file change before you allow it
+
+The permission mode dropdown under the chat input changes the mode for that chat: **CLI setting**, **Manual**, **Accept edits**, **Plan**, **Auto** and **Bypass**. The **Run unattended** switch at its bottom lets Claude keep going: calls that need your approval are skipped instead of waiting for you.
+
+### 🩺 Fix and Review
+- **Fix in VsAgentic Chat** — from the Error List context menu, the editor context menu, the light bulb, or the icon in the editor margin. It writes the request with the error locations into the chat you used last. You review it and send it
+- **Review** — the review button next to the attach buttons asks Claude to review your uncommitted changes. The findings appear in the Error List, and a double-click opens the line. Text in the message box tells Claude what to focus on
 
 ### 🪟 Multi-Window Support
 - Open multiple chat sessions simultaneously as floating or docked tool windows
@@ -100,6 +191,8 @@ claude login
 
 This will open your browser to authenticate with your Claude account. You need an active **Pro** or **Max** subscription.
 
+If you skip this step, or the login expires, the chat shows a **Sign in with Claude** button that runs the login in a console window.
+
 > For detailed instructions, see the official [Claude Code authentication docs](https://docs.anthropic.com/en/docs/claude-code/getting-started#authentication).
 
 ### 3. Verify the CLI works
@@ -122,6 +215,8 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 
 ### Troubleshooting
 
+To check the setup, type `/doctor` in a chat, or click **…** next to **Check setup** in **Tools → Options → VsAgentic**. The check looks at the CLI, the sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Nothing is sent to Claude.
+
 | Error | Cause | Fix |
 |-------|-------|-----|
 | **"Not logged in · Please run /login"** | The CLI is not authenticated | Run `claude login` from a terminal and complete the browser-based login flow |
@@ -134,8 +229,21 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 ## 🎮 Usage
 
 1. **Open a solution** — VsAgentic automatically scopes all file operations to your solution's root directory.
-2. **Type a message** in the chat input and press **Enter** or click **Send**.
+2. **Type a message** in the chat input and press **Ctrl+Enter** or click **Send**. **Enter** starts a new line.
 3. **Watch Claude work** — tool calls are shown inline as expandable steps so you can follow every action.
+
+### Keyboard shortcuts
+
+| Keys | Where | Action |
+|------|-------|--------|
+| **Ctrl+Enter** | Message box | Send |
+| **Ctrl+Shift+Enter** | Message box | Ask a side question (`/btw`) |
+| **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
+| **@** / **/** | Message box | Open the @ menu or the command menu |
+| **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
+| **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
+| **Alt+1…9**, **Ctrl+Enter** | Question card | Pick an option, submit |
+| **F2** | Sessions panel | Rename the selected session |
 
 ### Example prompts
 
@@ -160,11 +268,13 @@ Run the unit tests and fix any failures you find.
 ## 🗂️ Project Structure
 
 ```
-VsAgentic.sln
-├── VsAgentic.VSExtension/   # VSIX entry point — commands, tool windows, package bootstrap
-├── VsAgentic.UI/            # Shared WPF controls, ViewModels, Markdown renderer (WebView2)
-├── VsAgentic.Services/      # Core service layer — CLI integration, session store
-└── VsAgentic.Console/       # Console host (for development & testing)
+src/VsAgentic.slnx
+├── VsAgentic.VSExtension/                  # VSIX entry point — commands, tool windows, options, package bootstrap
+├── VsAgentic.UI/                           # Shared WPF controls, ViewModels, Markdown renderer (WebView2)
+├── VsAgentic.Services/                     # Core service layer — CLI integration, session store, IDE tools
+├── VsAgentic.Services.McpPermissionServer/ # MCP server the CLI calls for permission prompts and the Visual Studio tools
+├── VsAgentic.Services.Tests/               # Unit tests
+└── VsAgentic.Console/                      # Console host (for development & testing)
 ```
 
 ---

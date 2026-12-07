@@ -155,6 +155,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // Listen for clicks and menu picks on file links in rendered markdown
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
+        ChatWebView.FileNameResolver = ResolveFileNamesAsync;
 
         InitializeZoom();
         InitializeAttentionNotifier();
@@ -1238,6 +1239,22 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         OpenDocumentAtLine(resolved, line);
                         break;
 
+                    case FileLinkAction.OpenWithDefaultApp when Directory.Exists(resolved):
+                        StartExplorer($"\"{resolved}\"");
+                        break;
+
+                    case FileLinkAction.OpenWithDefaultApp when IsProgram(resolved):
+                        // The path comes from model output. Opening a program
+                        // or a script would run it, so only documents open.
+                        SetStatusBarText($"VsAgentic: Not opening {Path.GetFileName(resolved)}: it would run as a program");
+                        break;
+
+                    case FileLinkAction.OpenWithDefaultApp:
+                        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))
+                        {
+                        }
+                        break;
+
                     case FileLinkAction.CopyPath:
                         Clipboard.SetText(resolved);
                         SetStatusBarText($"VsAgentic: Copied {resolved}");
@@ -1307,6 +1324,47 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
     private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
+    /// <summary>
+    /// File types that Windows runs rather than opens: programs, scripts,
+    /// shortcuts and installers. PATHEXT adds whatever else this machine runs.
+    /// </summary>
+    private static readonly string[] ProgramExtensions =
+    {
+        ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+        ".wsf", ".wsh", ".hta", ".msc", ".cpl", ".scr", ".pif", ".lnk", ".url", ".scf",
+        ".msi", ".msp", ".reg", ".jar", ".application", ".appref-ms", ".settingcontent-ms",
+        ".library-ms", ".search-ms", ".appx", ".msix", ".appinstaller", ".vsix", ".py", ".pyw",
+    };
+
+    private static bool IsProgram(string path)
+    {
+        var extension = Path.GetExtension(path);
+        if (string.IsNullOrEmpty(extension)) return true; // Windows asks what to do; nothing to open
+        if (ProgramExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return true;
+        var pathExt = Environment.GetEnvironmentVariable("PATHEXT") ?? "";
+        return pathExt.Split(';').Any(e => string.Equals(e.Trim(), extension, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Looks up file names the model wrote without a folder. The search runs
+    /// where <see cref="ResolveLinkedPath"/> looks for a relative path: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// It runs off the UI thread, since a large repository takes a while.
+    /// </summary>
+    private Task<IReadOnlyDictionary<string, string>> ResolveFileNamesAsync(IReadOnlyList<string> names)
+    {
+        var solutionDirectory = _solutionDirectory;
+        if (solutionDirectory is null || !Directory.Exists(solutionDirectory))
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+
+        return Task.Run(() =>
+        {
+            var start = new DirectoryInfo(solutionDirectory);
+            var root = FindRepositoryRoot(start) ?? start;
+            return FileNameSearch.Find(names, root.FullName);
+        });
+    }
+
     private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo start)
     {
         for (var dir = start; dir is not null; dir = dir.Parent)
@@ -1355,6 +1413,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (disposing)
         {
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
+            ChatWebView.FileNameResolver = null;
 
             _editorContext?.Dispose();
             _editorContext = null;

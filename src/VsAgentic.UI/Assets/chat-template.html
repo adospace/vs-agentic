@@ -899,6 +899,97 @@ var wholePathRe = /^(?:(?:[A-Za-z]:[\\\/]|\.{0,2}\/)(?:(?:[\w\-\.@]+|[\w@][\w\-@
 // ordinary prose opens a run that swallows half a sentence.
 var textScanRe = new RegExp('"[^"\\r\\n]+"|' + filePathRe.source, 'g');
 
+// A file name without a folder, as a whole code span: `PREDLOG_047.sql`,
+// `App.xaml.cs:42`. Unlike a path, a name alone does not say where the file
+// is, and many words in code spans have the same shape (`node.nodeValue`). So
+// such a span becomes a link only once the file is found: in the paths the
+// session's own steps show, or by the host searching the repository.
+var bareNameRe = /^([\w\-@][\w\-\.@]*\.[a-z][a-zA-Z0-9]{0,9})((?::\d+)(?:-\d+)?)?$/;
+
+// Lower-cased name -> full path, or null when the host found nothing. A name
+// that is in the map but undefined is waiting for the host's answer.
+var _fileNames = {};
+var _fileNamesToAsk = [];
+
+function fileNameOf(path) {
+    var clean = path.replace(/:\d+(?:-\d+)?$/, '');
+    var parts = clean.split(/[\\\/]/);
+    return parts[parts.length - 1];
+}
+
+// The last link in the chat to a file with this name: the step that wrote or
+// read it shows its full path. A link with a drive wins over a relative one.
+function knownPathFor(name) {
+    var lower = name.toLowerCase();
+    var links = document.querySelectorAll('a.file-link[data-path]');
+    var relative = null;
+    for (var i = links.length - 1; i >= 0; i--) {
+        var path = links[i].dataset.path.replace(/:\d+(?:-\d+)?$/, '');
+        if (!/[\\\/]/.test(path)) continue;
+        if (fileNameOf(path).toLowerCase() !== lower) continue;
+        if (/^[A-Za-z]:[\\\/]/.test(path)) return path;
+        if (!relative) relative = path;
+    }
+    return relative;
+}
+
+function makeBareNameLink(code, path, line) {
+    var a = document.createElement('a');
+    a.href = '#';
+    a.className = 'file-link';
+    a.dataset.path = path + (line || '');
+    a.textContent = code.textContent;
+    a.title = path;
+    code.textContent = '';
+    code.appendChild(a);
+}
+
+function linkBareFileName(code) {
+    var m = bareNameRe.exec(code.textContent.trim());
+    if (!m) return;
+    var name = m[1];
+    var key = name.toLowerCase();
+    var known = knownPathFor(name);
+    if (known) { makeBareNameLink(code, known, m[2]); return; }
+    if (key in _fileNames) {
+        if (_fileNames[key]) makeBareNameLink(code, _fileNames[key], m[2]);
+        return;
+    }
+    _fileNames[key] = undefined;
+    _fileNamesToAsk.push(name);
+}
+
+function requestFileNames() {
+    if (!_fileNamesToAsk.length) return;
+    var names = _fileNamesToAsk;
+    _fileNamesToAsk = [];
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'resolveFileNames', names:names}));
+    } catch (e) {
+        // No host (a page opened on its own): the names stay plain code.
+    }
+}
+
+// The host's answer: name -> full path, or null. Links every code span that
+// names one of the files found, also those rendered while the search ran.
+function fileNamesResolved(map) {
+    var any = false;
+    for (var name in map) {
+        _fileNames[name.toLowerCase()] = map[name] || null;
+        if (map[name]) any = true;
+    }
+    if (!any) return;
+    var codes = document.querySelectorAll('code');
+    for (var i = 0; i < codes.length; i++) {
+        var code = codes[i];
+        if (code.closest('pre') || code.querySelector('a')) continue;
+        var m = bareNameRe.exec(code.textContent.trim());
+        if (!m) continue;
+        var path = _fileNames[m[1].toLowerCase()];
+        if (path) makeBareNameLink(code, path, m[2]);
+    }
+}
+
 // Appends txt[from, start) as text and txt[start, end) as a file link, and
 // returns where the next piece starts.
 function appendFileLink(frag, txt, from, start, end) {
@@ -933,8 +1024,11 @@ function linkifyFilePaths(container) {
             a.title = 'Open in editor';
             code.textContent = '';
             code.appendChild(a);
+        } else {
+            linkBareFileName(code);
         }
     }
+    requestFileNames();
     var links = container.querySelectorAll('a[href]');
     for (var j = 0; j < links.length; j++) {
         var link = links[j];
@@ -2208,6 +2302,9 @@ function clearAll() {
     _pendingText = null;
     _checkBlock = null;
     _orphanSteps = {};
+    // A file not found before may exist by now.
+    _fileNames = {};
+    _fileNamesToAsk = [];
     _userScrolledUp = false;
     updateScrollButton();
     hideSideQuestion();
@@ -2865,6 +2962,7 @@ document.addEventListener('contextmenu', function(e) {
     var path = link && link.dataset.path;
     if (path) {
         items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
+        items.push({ label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
         items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
         items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
     }

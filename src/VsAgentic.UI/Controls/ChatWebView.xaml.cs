@@ -33,6 +33,27 @@ public partial class ChatWebView : UserControl
     public static ILogger Logger { get; set; } = NullLogger.Instance;
 
     /// <summary>
+    /// Set by the host. Takes file names without a folder, as the model wrote
+    /// them in code spans, and returns the full path found for each; a name
+    /// that is not found is left out. The page links a name only once it has
+    /// a path, so a word that merely looks like a file name stays plain code.
+    /// </summary>
+    public static Func<IReadOnlyList<string>, Task<IReadOnlyDictionary<string, string>>>? FileNameResolver { get; set; }
+
+    /// <summary>
+    /// Set by the host. Takes the raw path of a file link whose menu has just
+    /// opened and says what the menu should offer for it.
+    /// </summary>
+    public static Func<string, Task<FileLinkInfo?>>? FileLinkInfoProvider { get; set; }
+
+    /// <summary>
+    /// The page asks once per rendered message. A message rarely names more
+    /// than a few files; the cap keeps a list of names from turning into a
+    /// long search.
+    /// </summary>
+    private const int MaxFileNamesPerLookup = 50;
+
+    /// <summary>
     /// How long a user data folder survives once its owner can no longer be
     /// confirmed. See <see cref="IsTooOld"/> and
     /// <see cref="PurgeLegacySharedFolder"/>.
@@ -561,12 +582,33 @@ public partial class ChatWebView : UserControl
                 var action = root.GetProperty("action").GetString() switch
                 {
                     "open" => FileLinkAction.Open,
+                    "openWithDefaultApp" => FileLinkAction.OpenWithDefaultApp,
                     "copyPath" => FileLinkAction.CopyPath,
+                    "copyContents" => FileLinkAction.CopyContents,
                     "showInExplorer" => FileLinkAction.ShowInExplorer,
                     _ => (FileLinkAction?)null,
                 };
                 if (!string.IsNullOrEmpty(path) && action.HasValue)
                     FileLinkRequested?.Invoke(path!, action.Value);
+            }
+            else if (type == "fileLinkInfo")
+            {
+                var path = root.GetProperty("path").GetString();
+                var request = root.GetProperty("request").GetInt32();
+                if (!string.IsNullOrEmpty(path))
+                    _ = DescribeFileLinkAsync(path!, request);
+            }
+            else if (type == "resolveFileNames")
+            {
+                var names = root.GetProperty("names").EnumerateArray()
+                    .Select(n => n.GetString())
+                    .Where(n => !string.IsNullOrEmpty(n) && n!.Length <= 255)
+                    .Select(n => n!)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(MaxFileNamesPerLookup)
+                    .ToList();
+                if (names.Count > 0)
+                    _ = ResolveFileNamesAsync(names);
             }
             else if (type == "zoom")
             {
@@ -597,6 +639,59 @@ public partial class ChatWebView : UserControl
         {
             // Ignore malformed messages
         }
+    }
+
+    /// <summary>
+    /// Looks the names up and hands the answer back to the page. Every name
+    /// gets an answer, found or not, so the page stops waiting for it.
+    /// </summary>
+    private async Task ResolveFileNamesAsync(IReadOnlyList<string> names)
+    {
+        IReadOnlyDictionary<string, string> found = new Dictionary<string, string>();
+        try
+        {
+            if (FileNameResolver is { } resolver)
+                found = await resolver(names);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] File name lookup failed.");
+        }
+
+        var answer = names.ToDictionary(
+            n => n,
+            n => found.TryGetValue(n, out var path) ? path : null,
+            StringComparer.OrdinalIgnoreCase);
+        await ExecuteOrQueueAsync($"fileNamesResolved({JsonSerializer.Serialize(answer)})");
+    }
+
+    /// <summary>
+    /// Answers the menu that has just opened on a file link. The page shows
+    /// the menu at once and fills in the program name when this arrives.
+    /// </summary>
+    private async Task DescribeFileLinkAsync(string path, int request)
+    {
+        FileLinkInfo? info = null;
+        try
+        {
+            if (FileLinkInfoProvider is { } provider)
+                info = await provider(path);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] File link info failed.");
+        }
+        if (info is null) return;
+
+        var answer = new
+        {
+            found = info.Found,
+            appName = info.AppName,
+            appIcon = info.AppIcon,
+            isProgram = info.IsProgram,
+            textProblem = info.TextProblem,
+        };
+        await ExecuteOrQueueAsync($"fileLinkInfo({request}, {JsonSerializer.Serialize(answer)})");
     }
 
     // --- Public API ---

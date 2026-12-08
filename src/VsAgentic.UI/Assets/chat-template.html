@@ -265,9 +265,55 @@ html, body {
     color: var(--text-primary);
     user-select: none;
 }
+.ctx-menu-item {
+    display: flex;
+    align-items: center;
+}
 .ctx-menu-item:hover {
     background: var(--accent);
     color: #fff;
+}
+/* A fixed column, so the labels line up whether or not an item has an icon. */
+.ctx-menu-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0 8px 0 -8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.ctx-menu-icon img { width: 16px; height: 16px; }
+.ctx-menu-item.disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.ctx-menu-item.disabled:hover {
+    background: transparent;
+    color: var(--text-primary);
+}
+/* Why the items below are disabled. Not an item: no hover, no click. */
+.ctx-menu-note {
+    display: flex;
+    align-items: center;
+    padding: 4px 16px;
+    font-size: 12px;
+    /* Full text color: the note must read better than the greyed items. */
+    color: var(--text-primary);
+    max-width: 360px;
+    cursor: default;
+    user-select: none;
+}
+.ctx-menu-note .ctx-menu-icon { color: var(--error); }
+.ctx-menu-note-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ctx-menu-sep {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--border);
 }
 
 /* Message containers */
@@ -899,6 +945,97 @@ var wholePathRe = /^(?:(?:[A-Za-z]:[\\\/]|\.{0,2}\/)(?:(?:[\w\-\.@]+|[\w@][\w\-@
 // ordinary prose opens a run that swallows half a sentence.
 var textScanRe = new RegExp('"[^"\\r\\n]+"|' + filePathRe.source, 'g');
 
+// A file name without a folder, as a whole code span: `PREDLOG_047.sql`,
+// `App.xaml.cs:42`. Unlike a path, a name alone does not say where the file
+// is, and many words in code spans have the same shape (`node.nodeValue`). So
+// such a span becomes a link only once the file is found: in the paths the
+// session's own steps show, or by the host searching the repository.
+var bareNameRe = /^([\w\-@][\w\-\.@]*\.[a-z][a-zA-Z0-9]{0,9})((?::\d+)(?:-\d+)?)?$/;
+
+// Lower-cased name -> full path, or null when the host found nothing. A name
+// that is in the map but undefined is waiting for the host's answer.
+var _fileNames = {};
+var _fileNamesToAsk = [];
+
+function fileNameOf(path) {
+    var clean = path.replace(/:\d+(?:-\d+)?$/, '');
+    var parts = clean.split(/[\\\/]/);
+    return parts[parts.length - 1];
+}
+
+// The last link in the chat to a file with this name: the step that wrote or
+// read it shows its full path. A link with a drive wins over a relative one.
+function knownPathFor(name) {
+    var lower = name.toLowerCase();
+    var links = document.querySelectorAll('a.file-link[data-path]');
+    var relative = null;
+    for (var i = links.length - 1; i >= 0; i--) {
+        var path = links[i].dataset.path.replace(/:\d+(?:-\d+)?$/, '');
+        if (!/[\\\/]/.test(path)) continue;
+        if (fileNameOf(path).toLowerCase() !== lower) continue;
+        if (/^[A-Za-z]:[\\\/]/.test(path)) return path;
+        if (!relative) relative = path;
+    }
+    return relative;
+}
+
+function makeBareNameLink(code, path, line) {
+    var a = document.createElement('a');
+    a.href = '#';
+    a.className = 'file-link';
+    a.dataset.path = path + (line || '');
+    a.textContent = code.textContent;
+    a.title = path;
+    code.textContent = '';
+    code.appendChild(a);
+}
+
+function linkBareFileName(code) {
+    var m = bareNameRe.exec(code.textContent.trim());
+    if (!m) return;
+    var name = m[1];
+    var key = name.toLowerCase();
+    var known = knownPathFor(name);
+    if (known) { makeBareNameLink(code, known, m[2]); return; }
+    if (key in _fileNames) {
+        if (_fileNames[key]) makeBareNameLink(code, _fileNames[key], m[2]);
+        return;
+    }
+    _fileNames[key] = undefined;
+    _fileNamesToAsk.push(name);
+}
+
+function requestFileNames() {
+    if (!_fileNamesToAsk.length) return;
+    var names = _fileNamesToAsk;
+    _fileNamesToAsk = [];
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'resolveFileNames', names:names}));
+    } catch (e) {
+        // No host (a page opened on its own): the names stay plain code.
+    }
+}
+
+// The host's answer: name -> full path, or null. Links every code span that
+// names one of the files found, also those rendered while the search ran.
+function fileNamesResolved(map) {
+    var any = false;
+    for (var name in map) {
+        _fileNames[name.toLowerCase()] = map[name] || null;
+        if (map[name]) any = true;
+    }
+    if (!any) return;
+    var codes = document.querySelectorAll('code');
+    for (var i = 0; i < codes.length; i++) {
+        var code = codes[i];
+        if (code.closest('pre') || code.querySelector('a')) continue;
+        var m = bareNameRe.exec(code.textContent.trim());
+        if (!m) continue;
+        var path = _fileNames[m[1].toLowerCase()];
+        if (path) makeBareNameLink(code, path, m[2]);
+    }
+}
+
 // Appends txt[from, start) as text and txt[start, end) as a file link, and
 // returns where the next piece starts.
 function appendFileLink(frag, txt, from, start, end) {
@@ -933,8 +1070,11 @@ function linkifyFilePaths(container) {
             a.title = 'Open in editor';
             code.textContent = '';
             code.appendChild(a);
+        } else {
+            linkBareFileName(code);
         }
     }
+    requestFileNames();
     var links = container.querySelectorAll('a[href]');
     for (var j = 0; j < links.length; j++) {
         var link = links[j];
@@ -2208,6 +2348,9 @@ function clearAll() {
     _pendingText = null;
     _checkBlock = null;
     _orphanSteps = {};
+    // A file not found before may exist by now.
+    _fileNames = {};
+    _fileNamesToAsk = [];
     _userScrolledUp = false;
     updateScrollButton();
     hideSideQuestion();
@@ -2834,23 +2977,134 @@ function showCtxMenu(e, items) {
         document.body.appendChild(_ctxMenu);
     }
     _ctxMenu.innerHTML = '';
+    _ctxMenuItems = {};
     items.forEach(function(item) {
+        if (item.separator) {
+            // Only between two groups: not first, and not twice in a row.
+            var last = _ctxMenu.lastElementChild;
+            if (last && !last.classList.contains('ctx-menu-sep')) {
+                var sep = document.createElement('div');
+                sep.className = 'ctx-menu-sep';
+                _ctxMenu.appendChild(sep);
+            }
+            return;
+        }
         var el = document.createElement('div');
         el.className = 'ctx-menu-item';
-        el.textContent = item.label;
-        el.addEventListener('click', function() {
+        var icon = document.createElement('span');
+        icon.className = 'ctx-menu-icon';
+        el.appendChild(icon);
+        var label = document.createElement('span');
+        label.textContent = item.label;
+        el.appendChild(label);
+        el.addEventListener('click', function(ev) {
+            if (el.classList.contains('disabled')) {
+                // A disabled item keeps the menu open, as in Windows menus.
+                ev.stopPropagation();
+                return;
+            }
             _ctxMenu.style.display = 'none';
             item.run();
         });
         _ctxMenu.appendChild(el);
+        if (item.id) _ctxMenuItems[item.id] = { el: el, icon: icon, label: label };
     });
+    var lastEl = _ctxMenu.lastElementChild;
+    if (lastEl && lastEl.classList.contains('ctx-menu-sep')) lastEl.remove();
     _ctxMenu.style.display = 'block';
-    // Position near cursor, clamped to viewport. Measured once shown, since
-    // the size depends on the items.
-    var x = Math.min(e.clientX, window.innerWidth - _ctxMenu.offsetWidth - 4);
-    var y = Math.min(e.clientY, window.innerHeight - _ctxMenu.offsetHeight - 4);
+    _ctxMenuAt = { x: e.clientX, y: e.clientY };
+    placeCtxMenu();
+}
+
+var _ctxMenuItems = {};
+var _ctxMenuAt = null;
+
+// Position near the cursor, clamped to the viewport. Measured once shown,
+// since the size depends on the items, and again when a label changes.
+function placeCtxMenu() {
+    var x = Math.min(_ctxMenuAt.x, window.innerWidth - _ctxMenu.offsetWidth - 4);
+    var y = Math.min(_ctxMenuAt.y, window.innerHeight - _ctxMenu.offsetHeight - 4);
     _ctxMenu.style.left = Math.max(0, x) + 'px';
     _ctxMenu.style.top = Math.max(0, y) + 'px';
+}
+
+function setCtxItemDisabled(id, disabled, reason) {
+    var item = _ctxMenuItems[id];
+    if (!item) return;
+    item.el.classList.toggle('disabled', disabled);
+    item.el.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    item.el.title = disabled && reason ? reason : '';
+}
+
+// The file link menu asks the host about the file when it opens: which
+// program opens it, whether that would run it, whether it is text. The
+// menu is shown at once; the answer only renames and disables items.
+var _fileLinkRequest = 0;
+var _fileLinkPath = null;
+
+function requestFileLinkInfo(path) {
+    _fileLinkRequest++;
+    _fileLinkPath = path;
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'fileLinkInfo', path:path, request:_fileLinkRequest}));
+    } catch (e) {
+        // No host: the menu keeps its plain labels.
+    }
+}
+
+function fileLinkInfo(request, info) {
+    // An answer for a menu that has closed or been replaced changes nothing.
+    if (request !== _fileLinkRequest || !_ctxMenu || _ctxMenu.style.display === 'none') return;
+    // A disabled item says why in its own words: a tooltip alone is found
+    // only by someone who already wonders why the item is grey.
+    if (!info.found) {
+        // Every file item would only report "File not found". Copy of the
+        // link text stays: it needs no file. One line on top says why.
+        ['open', 'defaultApp', 'copyPath', 'copyContents', 'showInExplorer'].forEach(function(id) {
+            setCtxItemDisabled(id, true, 'File not found');
+        });
+        var note = document.createElement('div');
+        note.className = 'ctx-menu-note';
+        note.setAttribute('role', 'note');
+        var mark = document.createElement('span');
+        mark.className = 'ctx-menu-icon';
+        mark.textContent = '⚠';
+        note.appendChild(mark);
+        var text = document.createElement('span');
+        text.className = 'ctx-menu-note-text';
+        text.textContent = 'File not found: ' + (_fileLinkPath || '');
+        note.appendChild(text);
+        note.title = text.textContent;
+        note.addEventListener('click', function(ev) { ev.stopPropagation(); });
+        _ctxMenu.insertBefore(note, _ctxMenu.firstChild);
+        var sep = document.createElement('div');
+        sep.className = 'ctx-menu-sep';
+        _ctxMenu.insertBefore(sep, note.nextSibling);
+        placeCtxMenu();
+        return;
+    }
+    var app = _ctxMenuItems.defaultApp;
+    if (app) {
+        if (info.isProgram) {
+            app.label.textContent = 'Open with default app – not for programs';
+            setCtxItemDisabled('defaultApp', true, 'Opening a program or a script from the chat would run it');
+        } else if (info.appName) {
+            app.label.textContent = 'Open in ' + info.appName;
+            if (info.appIcon) {
+                var img = document.createElement('img');
+                img.src = info.appIcon;
+                img.alt = '';
+                app.icon.textContent = '';
+                app.icon.appendChild(img);
+            }
+        }
+    }
+    var copy = _ctxMenuItems.copyContents;
+    if (copy && info.textProblem) {
+        copy.label.textContent = 'Copy file contents – ' + info.textProblem;
+        setCtxItemDisabled('copyContents', true, 'Only text files up to 1 MB are copied');
+    }
+    placeCtxMenu();
 }
 
 document.addEventListener('contextmenu', function(e) {
@@ -2864,9 +3118,14 @@ document.addEventListener('contextmenu', function(e) {
     var link = e.target.closest('a.file-link');
     var path = link && link.dataset.path;
     if (path) {
-        items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
-        items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
-        items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        // Opening first, then the rest, as in Explorer's own menu.
+        items.push({ id: 'open', label: 'Open', run: function() { requestFileLink('open', path); } });
+        items.push({ id: 'defaultApp', label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
+        items.push({ separator: true });
+        items.push({ id: 'copyPath', label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
+        items.push({ id: 'copyContents', label: 'Copy file contents', run: function() { requestFileLink('copyContents', path); } });
+        items.push({ id: 'showInExplorer', label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        items.push({ separator: true });
     }
 
     var sel = window.getSelection().toString();
@@ -2877,6 +3136,7 @@ document.addEventListener('contextmenu', function(e) {
     if (items.length) {
         e.preventDefault();
         showCtxMenu(e, items);
+        if (path) requestFileLinkInfo(path);
     }
 });
 

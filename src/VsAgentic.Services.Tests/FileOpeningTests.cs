@@ -77,8 +77,10 @@ public class FileOpeningTests : IDisposable
         var large = Write("big.txt", Encoding.ASCII.GetBytes(new string('a', FileOpening.MaxTextBytes + 1)));
 
         Assert.False(FileOpening.IsText(binary));
+        Assert.Equal("binary file", FileOpening.TextProblem(binary));
         Assert.Null(FileOpening.ReadText(binary));
         Assert.False(FileOpening.IsText(large));
+        Assert.Equal("larger than 1 MB", FileOpening.TextProblem(large));
         Assert.Null(FileOpening.ReadText(Path.Combine(_dir, "missing.txt")));
     }
 

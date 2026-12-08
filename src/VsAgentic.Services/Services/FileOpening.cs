@@ -69,22 +69,29 @@ public static class FileOpening
 
     /// <summary>
     /// True when the file is small enough and looks like text: no NUL byte in
-    /// its first 8 KB, unless a UTF-16 or UTF-32 byte order mark says why.
+    /// its first 8 KB, unless a Unicode byte order mark says why.
     /// </summary>
-    public static bool IsText(string path)
+    public static bool IsText(string path) => TextProblem(path) is null;
+
+    /// <summary>
+    /// Why "Copy file contents" cannot copy the file, in words for the menu
+    /// ("binary file", "larger than 1 MB"), or null when it can.
+    /// </summary>
+    public static string? TextProblem(string path)
     {
         try
         {
             var info = new FileInfo(path);
-            if (!info.Exists || info.Length > MaxTextBytes) return false;
+            if (!info.Exists) return "file not found";
+            if (info.Length > MaxTextBytes) return "larger than 1 MB";
             using var stream = info.OpenRead();
             var head = new byte[Math.Min(8192, (int)info.Length)];
             var read = stream.Read(head, 0, head.Length);
-            return LooksLikeText(head, read);
+            return LooksLikeText(head, read) ? null : "binary file";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return "cannot be read";
         }
     }
 

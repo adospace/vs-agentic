@@ -24,5 +24,8 @@ public enum FileLinkAction
 /// <param name="AppName">The program "Open in …" names; null for the plain label.</param>
 /// <param name="AppIcon">That program's icon as a PNG data URI, or null.</param>
 /// <param name="IsProgram">Opening the file would run it, so the item is disabled.</param>
-/// <param name="IsText">The file is text that "Copy file contents" can copy.</param>
-public sealed record FileLinkInfo(bool Found, string? AppName, string? AppIcon, bool IsProgram, bool IsText);
+/// <param name="TextProblem">
+/// Why "Copy file contents" cannot copy the file ("binary file", "larger than
+/// 1 MB"), shown next to the disabled item; null when it can.
+/// </param>
+public sealed record FileLinkInfo(bool Found, string? AppName, string? AppIcon, bool IsProgram, string? TextProblem);

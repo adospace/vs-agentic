@@ -1252,7 +1252,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         var text = File.Exists(resolved) ? FileOpening.ReadText(resolved) : null;
                         if (text is null)
                         {
-                            SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: not a text file up to 1 MB");
+                            var problem = File.Exists(resolved) ? FileOpening.TextProblem(resolved) ?? "cannot be read" : "folder";
+                            SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: {problem}");
                             break;
                         }
                         if (text.Length == 0)
@@ -1363,8 +1364,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private Task<FileLinkInfo?> DescribeFileLinkAsync(string rawPath) => Task.Run<FileLinkInfo?>(() =>
     {
         var resolved = ResolveLinkedPath(ParseLinkPath(rawPath, out _));
-        if (resolved is null) return new FileLinkInfo(false, null, null, false, false);
-        if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, false);
+        if (resolved is null) return new FileLinkInfo(false, null, null, false, "file not found");
+        if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, "folder");
 
         var isProgram = FileOpening.IsProgram(resolved);
         string? name = null, icon = null;
@@ -1374,7 +1375,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             if (app.Executable is { } exe)
                 icon = AppIcons.GetOrAdd(exe, IconDataUri);
         }
-        return new FileLinkInfo(true, name, string.IsNullOrEmpty(icon) ? null : icon, isProgram, FileOpening.IsText(resolved));
+        return new FileLinkInfo(true, name, string.IsNullOrEmpty(icon) ? null : icon, isProgram, FileOpening.TextProblem(resolved));
     });
 
     private static string IconDataUri(string executable)

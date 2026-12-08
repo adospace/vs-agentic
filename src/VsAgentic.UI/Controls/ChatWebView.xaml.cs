@@ -689,7 +689,7 @@ public partial class ChatWebView : UserControl
             appName = info.AppName,
             appIcon = info.AppIcon,
             isProgram = info.IsProgram,
-            isText = info.IsText,
+            textProblem = info.TextProblem,
         };
         await ExecuteOrQueueAsync($"fileLinkInfo({request}, {JsonSerializer.Serialize(answer)})");
     }

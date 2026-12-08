@@ -292,6 +292,24 @@ html, body {
     background: transparent;
     color: var(--text-primary);
 }
+/* Why the items below are disabled. Not an item: no hover, no click. */
+.ctx-menu-note {
+    display: flex;
+    align-items: center;
+    padding: 4px 16px;
+    font-size: 12px;
+    /* Full text color: the note must read better than the greyed items. */
+    color: var(--text-primary);
+    max-width: 360px;
+    cursor: default;
+    user-select: none;
+}
+.ctx-menu-note .ctx-menu-icon { color: var(--error); }
+.ctx-menu-note-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .ctx-menu-sep {
     height: 1px;
     margin: 4px 8px;
@@ -3022,9 +3040,11 @@ function setCtxItemDisabled(id, disabled, reason) {
 // program opens it, whether that would run it, whether it is text. The
 // menu is shown at once; the answer only renames and disables items.
 var _fileLinkRequest = 0;
+var _fileLinkPath = null;
 
 function requestFileLinkInfo(path) {
     _fileLinkRequest++;
+    _fileLinkPath = path;
     try {
         window.chrome.webview.postMessage(JSON.stringify({type:'fileLinkInfo', path:path, request:_fileLinkRequest}));
     } catch (e) {
@@ -3035,18 +3055,39 @@ function requestFileLinkInfo(path) {
 function fileLinkInfo(request, info) {
     // An answer for a menu that has closed or been replaced changes nothing.
     if (request !== _fileLinkRequest || !_ctxMenu || _ctxMenu.style.display === 'none') return;
+    // A disabled item says why in its own words: a tooltip alone is found
+    // only by someone who already wonders why the item is grey.
     if (!info.found) {
         // Every file item would only report "File not found". Copy of the
-        // link text stays: it needs no file.
+        // link text stays: it needs no file. One line on top says why.
         ['open', 'defaultApp', 'copyPath', 'copyContents', 'showInExplorer'].forEach(function(id) {
             setCtxItemDisabled(id, true, 'File not found');
         });
+        var note = document.createElement('div');
+        note.className = 'ctx-menu-note';
+        note.setAttribute('role', 'note');
+        var mark = document.createElement('span');
+        mark.className = 'ctx-menu-icon';
+        mark.textContent = '⚠';
+        note.appendChild(mark);
+        var text = document.createElement('span');
+        text.className = 'ctx-menu-note-text';
+        text.textContent = 'File not found: ' + (_fileLinkPath || '');
+        note.appendChild(text);
+        note.title = text.textContent;
+        note.addEventListener('click', function(ev) { ev.stopPropagation(); });
+        _ctxMenu.insertBefore(note, _ctxMenu.firstChild);
+        var sep = document.createElement('div');
+        sep.className = 'ctx-menu-sep';
+        _ctxMenu.insertBefore(sep, note.nextSibling);
+        placeCtxMenu();
         return;
     }
     var app = _ctxMenuItems.defaultApp;
     if (app) {
         if (info.isProgram) {
-            setCtxItemDisabled('defaultApp', true, 'Opening this file would run it');
+            app.label.textContent = 'Open with default app – not for programs';
+            setCtxItemDisabled('defaultApp', true, 'Opening a program or a script from the chat would run it');
         } else if (info.appName) {
             app.label.textContent = 'Open in ' + info.appName;
             if (info.appIcon) {
@@ -3058,8 +3099,11 @@ function fileLinkInfo(request, info) {
             }
         }
     }
-    if (!info.isText)
-        setCtxItemDisabled('copyContents', true, 'Not a text file up to 1 MB');
+    var copy = _ctxMenuItems.copyContents;
+    if (copy && info.textProblem) {
+        copy.label.textContent = 'Copy file contents – ' + info.textProblem;
+        setCtxItemDisabled('copyContents', true, 'Only text files up to 1 MB are copied');
+    }
     placeCtxMenu();
 }
 

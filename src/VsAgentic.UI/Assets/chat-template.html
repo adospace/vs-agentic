@@ -3036,8 +3036,11 @@ function fileLinkInfo(request, info) {
     // An answer for a menu that has closed or been replaced changes nothing.
     if (request !== _fileLinkRequest || !_ctxMenu || _ctxMenu.style.display === 'none') return;
     if (!info.found) {
-        setCtxItemDisabled('defaultApp', true, 'File not found');
-        setCtxItemDisabled('copyContents', true, 'File not found');
+        // Every file item would only report "File not found". Copy of the
+        // link text stays: it needs no file.
+        ['open', 'defaultApp', 'copyPath', 'copyContents', 'showInExplorer'].forEach(function(id) {
+            setCtxItemDisabled(id, true, 'File not found');
+        });
         return;
     }
     var app = _ctxMenuItems.defaultApp;
@@ -3072,12 +3075,12 @@ document.addEventListener('contextmenu', function(e) {
     var path = link && link.dataset.path;
     if (path) {
         // Opening first, then the rest, as in Explorer's own menu.
-        items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
+        items.push({ id: 'open', label: 'Open', run: function() { requestFileLink('open', path); } });
         items.push({ id: 'defaultApp', label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
         items.push({ separator: true });
-        items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
+        items.push({ id: 'copyPath', label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
         items.push({ id: 'copyContents', label: 'Copy file contents', run: function() { requestFileLink('copyContents', path); } });
-        items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        items.push({ id: 'showInExplorer', label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
         items.push({ separator: true });
     }
 

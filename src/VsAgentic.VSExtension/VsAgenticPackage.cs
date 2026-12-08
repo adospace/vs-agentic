@@ -156,6 +156,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // Listen for clicks and menu picks on file links in rendered markdown
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
         ChatWebView.FileNameResolver = ResolveFileNamesAsync;
+        ChatWebView.FileLinkInfoProvider = DescribeFileLinkAsync;
 
         InitializeZoom();
         InitializeAttentionNotifier();
@@ -1190,25 +1191,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-            // Parse optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+            var filePath = ParseLinkPath(rawPath, out var lineMatch);
             int line = 0;
-            var lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
-            var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
-
-            // A markdown link can carry a file URI or percent-encoded characters
-            if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-                && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
-                filePath = fileUri.LocalPath;
-            else
-                filePath = Uri.UnescapeDataString(filePath);
-
-            // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
-            var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
-            if (msysMatch.Success)
-                filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
-
-            // Normalize forward slashes
-            filePath = filePath.Replace('/', '\\');
 
             var resolved = ResolveLinkedPath(filePath);
             if (resolved is null)
@@ -1243,7 +1227,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         StartExplorer($"\"{resolved}\"");
                         break;
 
-                    case FileLinkAction.OpenWithDefaultApp when IsProgram(resolved):
+                    case FileLinkAction.OpenWithDefaultApp when FileOpening.IsProgram(resolved):
                         // The path comes from model output. Opening a program
                         // or a script would run it, so only documents open.
                         SetStatusBarText($"VsAgentic: Not opening {Path.GetFileName(resolved)}: it would run as a program");
@@ -1262,6 +1246,22 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
                     case FileLinkAction.ShowInExplorer:
                         StartExplorer($"/select,\"{resolved}\"");
+                        break;
+
+                    case FileLinkAction.CopyContents:
+                        var text = File.Exists(resolved) ? FileOpening.ReadText(resolved) : null;
+                        if (text is null)
+                        {
+                            SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: not a text file up to 1 MB");
+                            break;
+                        }
+                        if (text.Length == 0)
+                        {
+                            SetStatusBarText($"VsAgentic: {Path.GetFileName(resolved)} is empty");
+                            break;
+                        }
+                        Clipboard.SetText(text);
+                        SetStatusBarText($"VsAgentic: Copied the contents of {Path.GetFileName(resolved)}");
                         break;
                 }
             }
@@ -1325,24 +1325,73 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
     /// <summary>
-    /// File types that Windows runs rather than opens: programs, scripts,
-    /// shortcuts and installers. PATHEXT adds whatever else this machine runs.
+    /// Turns the path of a chat link into a Windows path: drops a ":line"
+    /// suffix (returned in <paramref name="lineMatch"/>), reads a file URI or
+    /// percent-encoding, and converts an MSYS path ("/c/foo") and forward
+    /// slashes.
     /// </summary>
-    private static readonly string[] ProgramExtensions =
+    private static string ParseLinkPath(string rawPath, out Match lineMatch)
     {
-        ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
-        ".wsf", ".wsh", ".hta", ".msc", ".cpl", ".scr", ".pif", ".lnk", ".url", ".scf",
-        ".msi", ".msp", ".reg", ".jar", ".application", ".appref-ms", ".settingcontent-ms",
-        ".library-ms", ".search-ms", ".appx", ".msix", ".appinstaller", ".vsix", ".py", ".pyw",
-    };
+        // Optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+        lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
+        var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
 
-    private static bool IsProgram(string path)
+        // A markdown link can carry a file URI or percent-encoded characters
+        if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
+            filePath = fileUri.LocalPath;
+        else
+            filePath = Uri.UnescapeDataString(filePath);
+
+        // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
+        var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
+        if (msysMatch.Success)
+            filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
+
+        return filePath.Replace('/', '\\');
+    }
+
+    /// <summary>Program icons by executable, as PNG data URIs; "" when there is none.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AppIcons =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What the file link menu offers for a link: the program the file opens
+    /// in, with its icon, and whether the file is text to copy. Runs off the
+    /// UI thread; the menu is already open and fills this in when it comes.
+    /// </summary>
+    private Task<FileLinkInfo?> DescribeFileLinkAsync(string rawPath) => Task.Run<FileLinkInfo?>(() =>
     {
-        var extension = Path.GetExtension(path);
-        if (string.IsNullOrEmpty(extension)) return true; // Windows asks what to do; nothing to open
-        if (ProgramExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return true;
-        var pathExt = Environment.GetEnvironmentVariable("PATHEXT") ?? "";
-        return pathExt.Split(';').Any(e => string.Equals(e.Trim(), extension, StringComparison.OrdinalIgnoreCase));
+        var resolved = ResolveLinkedPath(ParseLinkPath(rawPath, out _));
+        if (resolved is null) return new FileLinkInfo(false, null, null, false, false);
+        if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, false);
+
+        var isProgram = FileOpening.IsProgram(resolved);
+        string? name = null, icon = null;
+        if (!isProgram && FileOpening.DefaultApp(Path.GetExtension(resolved)) is { } app)
+        {
+            name = app.Name;
+            if (app.Executable is { } exe)
+                icon = AppIcons.GetOrAdd(exe, IconDataUri);
+        }
+        return new FileLinkInfo(true, name, string.IsNullOrEmpty(icon) ? null : icon, isProgram, FileOpening.IsText(resolved));
+    });
+
+    private static string IconDataUri(string executable)
+    {
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(executable);
+            if (icon is null) return "";
+            using var bitmap = icon.ToBitmap();
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            return "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            return "";
+        }
     }
 
     /// <summary>
@@ -1414,6 +1463,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
             ChatWebView.FileNameResolver = null;
+            ChatWebView.FileLinkInfoProvider = null;
 
             _editorContext?.Dispose();
             _editorContext = null;

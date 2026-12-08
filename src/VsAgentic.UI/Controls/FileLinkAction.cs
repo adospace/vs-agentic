@@ -11,5 +11,18 @@ public enum FileLinkAction
     /// <summary>Open in the program Windows uses for the file type.</summary>
     OpenWithDefaultApp,
     CopyPath,
+
+    /// <summary>Copy the text of the file to the clipboard.</summary>
+    CopyContents,
     ShowInExplorer,
 }
+
+/// <summary>
+/// What the file link menu shows for one file, asked for when the menu opens.
+/// </summary>
+/// <param name="Found">False when the link points at nothing on disk.</param>
+/// <param name="AppName">The program "Open in …" names; null for the plain label.</param>
+/// <param name="AppIcon">That program's icon as a PNG data URI, or null.</param>
+/// <param name="IsProgram">Opening the file would run it, so the item is disabled.</param>
+/// <param name="IsText">The file is text that "Copy file contents" can copy.</param>
+public sealed record FileLinkInfo(bool Found, string? AppName, string? AppIcon, bool IsProgram, bool IsText);

@@ -265,9 +265,37 @@ html, body {
     color: var(--text-primary);
     user-select: none;
 }
+.ctx-menu-item {
+    display: flex;
+    align-items: center;
+}
 .ctx-menu-item:hover {
     background: var(--accent);
     color: #fff;
+}
+/* A fixed column, so the labels line up whether or not an item has an icon. */
+.ctx-menu-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0 8px 0 -8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.ctx-menu-icon img { width: 16px; height: 16px; }
+.ctx-menu-item.disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.ctx-menu-item.disabled:hover {
+    background: transparent;
+    color: var(--text-primary);
+}
+.ctx-menu-sep {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--border);
 }
 
 /* Message containers */
@@ -2931,23 +2959,105 @@ function showCtxMenu(e, items) {
         document.body.appendChild(_ctxMenu);
     }
     _ctxMenu.innerHTML = '';
+    _ctxMenuItems = {};
     items.forEach(function(item) {
+        if (item.separator) {
+            // Only between two groups: not first, and not twice in a row.
+            var last = _ctxMenu.lastElementChild;
+            if (last && !last.classList.contains('ctx-menu-sep')) {
+                var sep = document.createElement('div');
+                sep.className = 'ctx-menu-sep';
+                _ctxMenu.appendChild(sep);
+            }
+            return;
+        }
         var el = document.createElement('div');
         el.className = 'ctx-menu-item';
-        el.textContent = item.label;
-        el.addEventListener('click', function() {
+        var icon = document.createElement('span');
+        icon.className = 'ctx-menu-icon';
+        el.appendChild(icon);
+        var label = document.createElement('span');
+        label.textContent = item.label;
+        el.appendChild(label);
+        el.addEventListener('click', function(ev) {
+            if (el.classList.contains('disabled')) {
+                // A disabled item keeps the menu open, as in Windows menus.
+                ev.stopPropagation();
+                return;
+            }
             _ctxMenu.style.display = 'none';
             item.run();
         });
         _ctxMenu.appendChild(el);
+        if (item.id) _ctxMenuItems[item.id] = { el: el, icon: icon, label: label };
     });
+    var lastEl = _ctxMenu.lastElementChild;
+    if (lastEl && lastEl.classList.contains('ctx-menu-sep')) lastEl.remove();
     _ctxMenu.style.display = 'block';
-    // Position near cursor, clamped to viewport. Measured once shown, since
-    // the size depends on the items.
-    var x = Math.min(e.clientX, window.innerWidth - _ctxMenu.offsetWidth - 4);
-    var y = Math.min(e.clientY, window.innerHeight - _ctxMenu.offsetHeight - 4);
+    _ctxMenuAt = { x: e.clientX, y: e.clientY };
+    placeCtxMenu();
+}
+
+var _ctxMenuItems = {};
+var _ctxMenuAt = null;
+
+// Position near the cursor, clamped to the viewport. Measured once shown,
+// since the size depends on the items, and again when a label changes.
+function placeCtxMenu() {
+    var x = Math.min(_ctxMenuAt.x, window.innerWidth - _ctxMenu.offsetWidth - 4);
+    var y = Math.min(_ctxMenuAt.y, window.innerHeight - _ctxMenu.offsetHeight - 4);
     _ctxMenu.style.left = Math.max(0, x) + 'px';
     _ctxMenu.style.top = Math.max(0, y) + 'px';
+}
+
+function setCtxItemDisabled(id, disabled, reason) {
+    var item = _ctxMenuItems[id];
+    if (!item) return;
+    item.el.classList.toggle('disabled', disabled);
+    item.el.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    item.el.title = disabled && reason ? reason : '';
+}
+
+// The file link menu asks the host about the file when it opens: which
+// program opens it, whether that would run it, whether it is text. The
+// menu is shown at once; the answer only renames and disables items.
+var _fileLinkRequest = 0;
+
+function requestFileLinkInfo(path) {
+    _fileLinkRequest++;
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'fileLinkInfo', path:path, request:_fileLinkRequest}));
+    } catch (e) {
+        // No host: the menu keeps its plain labels.
+    }
+}
+
+function fileLinkInfo(request, info) {
+    // An answer for a menu that has closed or been replaced changes nothing.
+    if (request !== _fileLinkRequest || !_ctxMenu || _ctxMenu.style.display === 'none') return;
+    if (!info.found) {
+        setCtxItemDisabled('defaultApp', true, 'File not found');
+        setCtxItemDisabled('copyContents', true, 'File not found');
+        return;
+    }
+    var app = _ctxMenuItems.defaultApp;
+    if (app) {
+        if (info.isProgram) {
+            setCtxItemDisabled('defaultApp', true, 'Opening this file would run it');
+        } else if (info.appName) {
+            app.label.textContent = 'Open in ' + info.appName;
+            if (info.appIcon) {
+                var img = document.createElement('img');
+                img.src = info.appIcon;
+                img.alt = '';
+                app.icon.textContent = '';
+                app.icon.appendChild(img);
+            }
+        }
+    }
+    if (!info.isText)
+        setCtxItemDisabled('copyContents', true, 'Not a text file up to 1 MB');
+    placeCtxMenu();
 }
 
 document.addEventListener('contextmenu', function(e) {
@@ -2961,10 +3071,14 @@ document.addEventListener('contextmenu', function(e) {
     var link = e.target.closest('a.file-link');
     var path = link && link.dataset.path;
     if (path) {
+        // Opening first, then the rest, as in Explorer's own menu.
         items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
-        items.push({ label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
+        items.push({ id: 'defaultApp', label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
+        items.push({ separator: true });
         items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
+        items.push({ id: 'copyContents', label: 'Copy file contents', run: function() { requestFileLink('copyContents', path); } });
         items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        items.push({ separator: true });
     }
 
     var sel = window.getSelection().toString();
@@ -2975,6 +3089,7 @@ document.addEventListener('contextmenu', function(e) {
     if (items.length) {
         e.preventDefault();
         showCtxMenu(e, items);
+        if (path) requestFileLinkInfo(path);
     }
 });
 

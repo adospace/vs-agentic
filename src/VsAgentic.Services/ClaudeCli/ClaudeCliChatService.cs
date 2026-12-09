@@ -3236,6 +3236,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         var item = turn.ToolItem;
         if (item == null) return;
 
+        // A check that never said "done" (the turn was stopped during it)
+        // must not leave the finished step saying that auto mode checks it.
+        if (item.Title.EndsWith(AutoModeUnchecked.CheckingSuffix, StringComparison.Ordinal))
+        {
+            item.Title = item.Title.Substring(0, item.Title.Length - AutoModeUnchecked.CheckingSuffix.Length);
+            _outputListener.OnStepUpdated(item);
+        }
+
         item.Status = status;
         item.Title = CompletedTitle(item);
         item.Delta = null;

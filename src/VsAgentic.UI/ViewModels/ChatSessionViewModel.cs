@@ -2026,8 +2026,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // A tool step streams no text. Its title can still move on while it
+        // waits: "auto mode is checking", then back.
         if (string.IsNullOrEmpty(item.Delta))
+        {
+            if (item.ToolName is not ("AI" or "Thinking"))
+                Dispatch(() => RetitleNotice(item));
             return;
+        }
 
         Dispatch(() =>
         {
@@ -2055,7 +2061,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// <summary>
     /// A notice line says what it is in its title, and the title moves on
     /// while the line is open: the retry count, a compaction that finished.
-    /// The bar under the chat follows it.
+    /// A tool step's title does too while auto mode checks the call. The bar
+    /// under the chat follows it.
     /// </summary>
     private void RetitleNotice(OutputItem item)
     {

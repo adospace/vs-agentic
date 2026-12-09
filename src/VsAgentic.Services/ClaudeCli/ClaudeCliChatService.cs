@@ -1253,6 +1253,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 HandleNotification(evt);
                 return;
 
+            case "permission_check_status":
+                HandlePermissionCheckStatus(evt);
+                return;
+
+            case "permission_denied":
+                HandlePermissionDenied(evt);
+                return;
+
             case "local_command_output":
                 HandleLocalCommandOutput(evt);
                 return;
@@ -1793,6 +1801,16 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _logger.LogInformation("[ClaudeCli] CLI {Level}: {Content}", level ?? "informational", content);
         if (string.IsNullOrWhiteSpace(content) || level == "info") return;
 
+        // The CLI repeats this warning at every start of the process. It is
+        // advice about the setup, not a failure of the turn: once per chat.
+        if (AutoModeUnchecked.IsCheckEndsNotice(evt))
+        {
+            if (_checkEndsNoticeShown) return;
+            _checkEndsNoticeShown = true;
+            EmitNotice(content!, null, OutputItemStatus.Info);
+            return;
+        }
+
         var stopped = evt.TryGetProperty("prevent_continuation", out var pc) && pc.ValueKind == JsonValueKind.True;
 
         // A blocked prompt names its reason on its own; the content wraps it in
@@ -1809,6 +1827,61 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         EmitNotice(content!, title,
             level == "warning" || stopped ? OutputItemStatus.Error : OutputItemStatus.Info);
+    }
+
+    // Set once the warning that auto mode's local check ends has been shown.
+    private bool _checkEndsNoticeShown;
+
+    // Calls that auto mode refused because its check could not run, by
+    // tool_use_id, from permission_denied until the call's tool result marks
+    // the step. Touched on the dispatch loop only.
+    private readonly HashSet<string> _uncheckedCalls = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Auto mode checks a call before it runs. While the check is open the
+    /// step's title says so: a refused call is checked again, about 10 s in
+    /// all, with no other sign in the chat.
+    /// </summary>
+    private void HandlePermissionCheckStatus(JsonElement evt)
+    {
+        var id = CliProcessInfo.ReadString(evt, "tool_use_id");
+        if (id is null || OpenToolStep(id) is not { } step) return;
+
+        var checking = CliProcessInfo.ReadString(evt, "status") == "checking";
+        var marked = step.Title.EndsWith(AutoModeUnchecked.CheckingSuffix, StringComparison.Ordinal);
+        if (checking == marked) return;
+
+        step.Title = checking
+            ? step.Title + AutoModeUnchecked.CheckingSuffix
+            : step.Title.Substring(0, step.Title.Length - AutoModeUnchecked.CheckingSuffix.Length);
+        _outputListener.OnStepUpdated(step);
+    }
+
+    /// <summary>
+    /// Notes a call that auto mode refused without a check. The tool result
+    /// that follows closes its step, and <see cref="NoteNotRun"/> reads the
+    /// note there. The CLI sends this event only when it asks the host over
+    /// stdio; with the MCP permission tool the result text is the only sign.
+    /// </summary>
+    private void HandlePermissionDenied(JsonElement evt)
+    {
+        if (!AutoModeUnchecked.TryReadDenial(evt, out var id)) return;
+        _logger.LogInformation("[ClaudeCli] Auto mode could not check {Tool}: {Message}",
+            CliProcessInfo.ReadString(evt, "tool_name"), CliProcessInfo.ReadString(evt, "message"));
+        _uncheckedCalls.Add(id);
+    }
+
+    /// <summary>The open tool step of the main turn or of a subagent.</summary>
+    private OutputItem? OpenToolStep(string toolUseId)
+    {
+        if (RunningTurn()?.ToolItem is { } item && item.Id == toolUseId && item.Status == OutputItemStatus.Pending)
+            return item;
+        foreach (var subagent in _subagents.Values)
+        {
+            if (subagent.ToolItem is { } sub && sub.Id == toolUseId && sub.Status == OutputItemStatus.Pending)
+                return sub;
+        }
+        return null;
     }
 
     private void HandleNotification(JsonElement evt)
@@ -2794,7 +2867,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     /// <summary>
     /// Says in a failed step that it did not run because auto mode blocked it
-    /// (and why), or because it would have waited for approval. Without this
+    /// (and why), because auto mode could not check it, or because it would
+    /// have waited for approval. Without this
     /// the step shows its input and the error mark only, which reads as if
     /// the command had run and failed.
     /// </summary>
@@ -2802,7 +2876,11 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         var text = resultBlock.TryGetProperty("content", out var cp) ? ExtractToolResultText(cp) : "";
         string line;
-        if (AutoModeBlock.TryReadReason(text, out var reason))
+        if (_uncheckedCalls.Remove(step.Id) || AutoModeUnchecked.IsUncheckedResult(text))
+        {
+            line = AutoModeUnchecked.BodyLine;
+        }
+        else if (AutoModeBlock.TryReadReason(text, out var reason))
         {
             _logger.LogInformation("[ClaudeCli] Auto mode blocked {Tool}: {Reason}", step.ToolName, reason);
             line = AutoModeBlock.BodyLine(reason);
@@ -3011,6 +3089,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         }
         EndSubagents(includeBackground: false);
         ReadContextWindow(evt);
+        // A refused call's tool result follows its permission_denied at once;
+        // one still listed here had no step to mark.
+        _uncheckedCalls.Clear();
 
         // A synthetic error message counts even if the result is not flagged:
         // its text was held back from the transcript and has to land somewhere.
@@ -3025,6 +3106,15 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _logger.LogInformation("[ClaudeCli] Interrupted turn ended ({Reason})",
                 CliProcessInfo.ReadString(evt, "terminal_reason") ?? "no reason given");
+        }
+        // Auto mode could not check some calls, and that is the only error
+        // (CLI 2.1.337+). The turn itself finished and Claude's reply, which
+        // the result repeats, is already in the chat; what is left to say is
+        // what to do about the calls.
+        else if (isError && turn.ApiError == null && AutoModeUnchecked.TryReadResultNotice(evt, out var notice))
+        {
+            _logger.LogInformation("[ClaudeCli] Turn ended with unchecked actions: {Notice}", notice);
+            EmitNotice(notice, AutoModeUnchecked.NoticeTitle, OutputItemStatus.Info);
         }
         else if (isError)
         {
@@ -3145,6 +3235,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         var item = turn.ToolItem;
         if (item == null) return;
+
+        // A check that never said "done" (the turn was stopped during it)
+        // must not leave the finished step saying that auto mode checks it.
+        if (item.Title.EndsWith(AutoModeUnchecked.CheckingSuffix, StringComparison.Ordinal))
+        {
+            item.Title = item.Title.Substring(0, item.Title.Length - AutoModeUnchecked.CheckingSuffix.Length);
+            _outputListener.OnStepUpdated(item);
+        }
 
         item.Status = status;
         item.Title = CompletedTitle(item);

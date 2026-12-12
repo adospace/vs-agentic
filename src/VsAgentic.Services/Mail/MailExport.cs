@@ -75,14 +75,16 @@ public static class MailExport
 
     /// <summary>
     /// A new empty folder under <paramref name="root"/>, removed with the
-    /// rest after a week. Also used for files dropped out of Outlook.
+    /// rest after a week. Also used for files dropped out of Outlook; those
+    /// pass <paramref name="create"/> false and create it once they have a
+    /// file to save, so a drop that saves nothing leaves no folder.
     /// </summary>
-    public static string NewFolder(string? root = null)
+    public static string NewFolder(string? root = null, bool create = true)
     {
         root ??= DefaultRoot;
         RemoveOld(root);
         var folder = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
-        Directory.CreateDirectory(folder);
+        if (create) Directory.CreateDirectory(folder);
         return folder;
     }
 

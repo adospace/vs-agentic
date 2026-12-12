@@ -48,7 +48,7 @@ public sealed class OutlookTransfer
     {
         try
         {
-            if (data.GetDataPresent(FileGroupDescriptor) && data.GetDataPresent(FileContents)) return true;
+            if (HasVirtualFiles(data)) return true;
             return (data.GetDataPresent(ChromiumCustomData) || data.GetDataPresent(WebCustomFormatMap))
                 && ReadOutlookJson(data).Count > 0;
         }
@@ -68,7 +68,7 @@ public sealed class OutlookTransfer
         var transfer = new OutlookTransfer();
         try
         {
-            if (data.GetDataPresent(FileGroupDescriptor) && data.GetDataPresent(FileContents))
+            if (HasVirtualFiles(data))
             {
                 transfer.Files.AddRange(SaveVirtualFiles(data, folder));
                 if (transfer.Files.Count > 0) return transfer;
@@ -187,6 +187,29 @@ public sealed class OutlookTransfer
 
     // ---- classic Outlook: virtual files -------------------------------------
 
+    /// <summary>
+    /// Files that exist only in the source. File Explorer offers its files
+    /// this way too, next to their paths; then the paths are used, and nothing
+    /// is copied. Classic Outlook lists paths on the clipboard as well, but
+    /// fails when asked for them, so a path only counts once it is read.
+    /// </summary>
+    private static bool HasVirtualFiles(IDataObject data) =>
+        data.GetDataPresent(FileGroupDescriptor) && data.GetDataPresent(FileContents) && !HasRealPaths(data);
+
+    private static bool HasRealPaths(IDataObject data)
+    {
+        try
+        {
+            return data.GetDataPresent(System.Windows.DataFormats.FileDrop)
+                && data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } paths
+                && paths.All(File.Exists);
+        }
+        catch (Exception ex) when (ex is COMException or ExternalException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private static List<string> SaveVirtualFiles(IDataObject data, string folder)
     {
         var saved = new List<string>();
@@ -301,8 +324,7 @@ public sealed class OutlookTransfer
         var native = Native(data);
         if (native is not NativeMethods.IDataObjectAsyncCapability async || native is not IComDataObject com) return saved;
 
-        async.GetAsyncMode(out var isAsync);
-        if (isAsync == 0) return saved;
+        if (async.GetAsyncMode(out var isAsync) != 0 || isAsync == 0) return saved;
         if (async.StartOperation(IntPtr.Zero) != 0) return saved;
 
         var result = unchecked((int)0x80004005); // E_FAIL until the files are saved
@@ -345,23 +367,62 @@ public sealed class OutlookTransfer
     // ---- helpers ------------------------------------------------------------
 
     /// <summary>
-    /// The OLE object behind WPF's DataObject (DataObject wraps an
-    /// OleConverter, which wraps the source's object). Only the source's own
-    /// object answers for IDataObjectAsyncCapability. Null when the data did
-    /// not come from another process.
+    /// The OLE object behind WPF's DataObject. Only the source's own object
+    /// answers for IDataObjectAsyncCapability, and WPF keeps it private, so
+    /// it is found by its fields. Null when the data did not come from
+    /// another process.
+    ///
+    /// The WPF of .NET Framework wraps it in an OleConverter, both in a field
+    /// called _innerData. The WPF that Visual Studio 2026 carries (the one of
+    /// .NET 10, in Common7\IDE\AppLocalWPF) has more layers:
+    /// _innerData (Composition), its ManagedDataObject (NativeToManagedAdapter),
+    /// whose _nativeDataObject is an AgileComPointer, a cookie in the
+    /// process's Global Interface Table. The table gives back WPF's own
+    /// RuntimeToNativeAdapter, whose _runtimeDataObject is the source's object.
     /// </summary>
-    private static object? Native(object data)
+    private static object? Native(object data) => Native(data, 0, new HashSet<object>(ReferenceComparer.Instance));
+
+    private sealed class ReferenceComparer : IEqualityComparer<object>
     {
-        var current = data;
-        for (var depth = 0; depth < 4 && current is not null; depth++)
+        public static readonly ReferenceComparer Instance = new();
+        public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
+        public int GetHashCode(object obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+    }
+
+    private static readonly string[] WrapperFields = { "innerData", "dataObject" };
+
+    private static object? Native(object? current, int depth, HashSet<object> seen)
+    {
+        if (current is null || depth > 10 || !seen.Add(current)) return null;
+        if (Marshal.IsComObject(current)) return current;
+        var type = current.GetType();
+        if (type.Name.StartsWith("AgileComPointer", StringComparison.Ordinal))
         {
-            if (Marshal.IsComObject(current)) return current;
-            var field = current.GetType()
-                .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
-                .FirstOrDefault(f => f.Name.IndexOf("innerData", StringComparison.OrdinalIgnoreCase) >= 0);
-            current = field?.GetValue(current);
+            // The table can hold a wrapper of WPF's own, which is unwrapped
+            // to the managed object; then the search goes on inside it.
+            return Native(FromGlobalInterfaceTable(current), depth + 1, seen);
+        }
+
+        // The wrappers of either WPF keep what they wrap in one of these.
+        foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+        {
+            if (!WrapperFields.Any(w => field.Name.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+            var found = Native(field.GetValue(current), depth + 1, seen);
+            if (found is not null) return found;
         }
         return null;
+    }
+
+    private static object? FromGlobalInterfaceTable(object agilePointer)
+    {
+        var cookieField = agilePointer.GetType().GetField("_cookie", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (cookieField?.GetValue(agilePointer) is not uint cookie || cookie == 0) return null;
+
+        var table = (NativeMethods.IGlobalInterfaceTable)new NativeMethods.StdGlobalInterfaceTable();
+        var unknown = NativeMethods.IUnknownId;
+        if (table.GetInterfaceFromGlobal(cookie, ref unknown, out var pointer) != 0 || pointer == IntPtr.Zero) return null;
+        try { return Marshal.GetObjectForIUnknown(pointer); }
+        finally { Marshal.Release(pointer); }
     }
 
     private static string UniquePath(string folder, string name)
@@ -403,6 +464,19 @@ public sealed class OutlookTransfer
             [PreserveSig] int MoveElementTo();
             [PreserveSig] int Commit(uint flags);
         }
+
+        public static readonly Guid IUnknownId = new("00000000-0000-0000-C000-000000000046");
+
+        [ComImport, Guid("00000146-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IGlobalInterfaceTable
+        {
+            [PreserveSig] int RegisterInterfaceInGlobal(IntPtr unknown, ref Guid id, out uint cookie);
+            [PreserveSig] int RevokeInterfaceFromGlobal(uint cookie);
+            [PreserveSig] int GetInterfaceFromGlobal(uint cookie, ref Guid id, out IntPtr pointer);
+        }
+
+        [ComImport, Guid("00000323-0000-0000-C000-000000000046")]
+        public class StdGlobalInterfaceTable { }
 
         [ComImport, Guid("3D8B0590-F691-11d2-8EA9-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         public interface IDataObjectAsyncCapability

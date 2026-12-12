@@ -1015,7 +1015,7 @@ public partial class ChatSessionControl : UserControl
         if (OutlookTransfer.CanRead(e.Data))
         {
             // Read now: the data object is only valid during the drop.
-            var transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder());
+            var transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder(create: false));
             AttachMail(vm, transfer.Files, transfer);
         }
         else if (TryGetDroppedPaths(e.Data, out var paths))

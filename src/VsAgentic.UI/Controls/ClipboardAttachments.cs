@@ -37,7 +37,7 @@ public static class ClipboardAttachments
 
             if (OutlookTransfer.CanRead(data))
             {
-                var read = OutlookTransfer.Read(data, MailExport.NewFolder());
+                var read = OutlookTransfer.Read(data, MailExport.NewFolder(create: false));
                 if (read.IsEmpty) return false;
                 transfer = read;
                 paths = read.Files;

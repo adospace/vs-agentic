@@ -1,5 +1,6 @@
 using System.Windows;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Mail;
 
 namespace VsAgentic.UI.Controls;
 
@@ -19,6 +20,47 @@ public static class ClipboardAttachments
     /// Handles a bitmap (a screenshot, or a copy out of an image editor) as well
     /// as anything copied in File Explorer, one file or a whole selection.
     /// </summary>
+    /// <summary>
+    /// True when the clipboard holds emails: copied out of either Outlook, or
+    /// .msg/.eml files copied in File Explorer. They need converting, which
+    /// <see cref="MailAttachments"/> does off the UI thread. Classic Outlook's
+    /// files are saved here, while the clipboard still holds them.
+    /// </summary>
+    public static bool TryReadMail(out IReadOnlyList<string> paths, out OutlookTransfer? transfer)
+    {
+        paths = Array.Empty<string>();
+        transfer = null;
+        try
+        {
+            var data = Clipboard.GetDataObject();
+            if (data is null) return false;
+
+            if (OutlookTransfer.CanRead(data))
+            {
+                var read = OutlookTransfer.Read(data, MailExport.NewFolder());
+                if (read.IsEmpty) return false;
+                transfer = read;
+                paths = read.Files;
+                return true;
+            }
+
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList().Cast<string>().ToList();
+                if (MailAttachments.HasMailFile(files))
+                {
+                    paths = files;
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // As in TryRead: a clipboard failure means nothing to paste.
+        }
+        return false;
+    }
+
     public static IReadOnlyList<IChatAttachment> TryRead()
     {
         try

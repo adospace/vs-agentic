@@ -92,6 +92,7 @@ public static class OutlookWebCache
 
         if (Get(message, "Attachments") is List<object?> attachments)
         {
+            var signature = MailDocument.SignaturePictures(html, doc.From);
             foreach (var item in attachments.OfType<Dictionary<string, object?>>())
             {
                 var name = Text(item, "Name");
@@ -113,7 +114,7 @@ public static class OutlookWebCache
                     // A picture in the body is kept when it is large enough to
                     // be content. One that is not cached is left out quietly:
                     // most are logos.
-                    if (path is null || !MailDocument.KeepsBodyPicture(ReadHead(path))) continue;
+                    if (path is null || signature.Contains(contentId) || !MailDocument.KeepsBodyPicture(ReadHead(path))) continue;
                 }
                 if (path is null) doc.MissingAttachments.Add(name);
                 else doc.Attachments.Add(new MailAttachmentFile(name.Length > 0 ? name : Path.GetFileName(path), null, path));

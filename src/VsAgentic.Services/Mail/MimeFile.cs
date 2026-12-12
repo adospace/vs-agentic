@@ -50,6 +50,7 @@ public static class MimeFile
         Collect(root, ref text, ref html, files);
 
         doc.Body = !string.IsNullOrWhiteSpace(text) ? text! : html is null ? "" : HtmlText.ToPlainText(html);
+        var signature = MailDocument.SignaturePictures(html, doc.From);
 
         foreach (var part in files)
         {
@@ -66,7 +67,7 @@ public static class MimeFile
                 continue;
             }
             var content = part.DecodedBody();
-            if (!inBody || MailDocument.KeepsBodyPicture(content))
+            if (!inBody || (!signature.Contains(contentId) && MailDocument.KeepsBodyPicture(content)))
                 doc.Attachments.Add(new MailAttachmentFile(name ?? DefaultName(part.MediaType), content));
         }
 

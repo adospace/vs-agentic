@@ -27,6 +27,7 @@ public static class MsgFile
     private const int DisplayCc = 0x0E03;
     private const int Body = 0x1000;
     private const int Html = 0x1013;
+    private const int RtfCompressed = 0x1009;
     private const int ClientSubmitTime = 0x0039;
     private const int DeliveryTime = 0x0E06;
     private const int RecipientType = 0x0C15;
@@ -98,18 +99,22 @@ public static class MsgFile
         var text = String(storage, elements, Body);
         doc.Body = !string.IsNullOrWhiteSpace(text) ? text! : html is null ? "" : HtmlText.ToPlainText(html);
 
+        // Where the pictures sit: in the HTML, or in the RTF that wraps it
+        // when Outlook kept only that.
+        var signature = MailDocument.SignaturePictures(html ?? RtfBody(storage, elements), fromEmail);
+
         foreach (var name in elements.Where(e => e.StartsWith("__attach_version1.0_", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
         {
             var attachment = OpenStorage(storage, name);
             if (attachment is null) continue;
-            try { ReadAttachment(attachment, doc, depth); }
+            try { ReadAttachment(attachment, doc, depth, signature); }
             finally { Marshal.ReleaseComObject(attachment); }
         }
 
         return doc;
     }
 
-    private static void ReadAttachment(IMsgStorage attachment, MailDocument doc, int depth)
+    private static void ReadAttachment(IMsgStorage attachment, MailDocument doc, int depth, HashSet<string> signature)
     {
         var elements = Elements(attachment);
         var props = ReadFixedProperties(attachment, elements, 8);
@@ -118,16 +123,17 @@ public static class MsgFile
             ?? String(attachment, elements, DisplayName)
             ?? "attachment";
 
-        // A picture in the body has a content id, and is often hidden. When
-        // the body is kept only as RTF there is no HTML to look the id up in,
-        // so the id alone counts.
+        // A picture in the body has a content id, and is often hidden. The
+        // id alone counts, as the HTML that would show it is not always kept.
         var hidden = props.TryGetValue(AttachmentHidden, out var flag) && flag[0] != 0;
-        var inBody = hidden || !string.IsNullOrEmpty(String(attachment, elements, AttachContentId));
+        var contentId = String(attachment, elements, AttachContentId) ?? "";
+        var inBody = hidden || contentId.Length > 0;
 
         var data = Binary(attachment, elements, AttachData);
         if (data is not null)
         {
-            if (!inBody || MailDocument.KeepsBodyPicture(data)) doc.Attachments.Add(new MailAttachmentFile(fileName, data));
+            var keep = !inBody || (!signature.Contains(contentId) && MailDocument.KeepsBodyPicture(data));
+            if (keep) doc.Attachments.Add(new MailAttachmentFile(fileName, data));
             return;
         }
 
@@ -157,6 +163,25 @@ public static class MsgFile
         var bytes = Binary(storage, elements, Html);
         if (bytes is not null) return DecodeHtml(bytes);
         return String(storage, elements, Html);
+    }
+
+    /// <summary>
+    /// The compressed RTF body as text. Only searched for addresses and
+    /// content ids, which are ASCII, so the code page does not matter.
+    /// </summary>
+    private static string? RtfBody(IMsgStorage storage, HashSet<string> elements)
+    {
+        var bytes = Binary(storage, elements, RtfCompressed);
+        if (bytes is null) return null;
+        try
+        {
+            var rtf = CompressedRtf.Decompress(bytes);
+            return Encoding.GetEncoding(28591).GetString(rtf);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
     }
 
     /// <summary>HTML bodies are bytes in the charset the HTML declares; UTF-8 when it says nothing.</summary>

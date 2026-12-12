@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VsAgentic.Services.Mail;
 
@@ -32,13 +33,59 @@ public sealed class MailDocument
     /// it stays; logos, signature icons, banners and tracking pixels go, since
     /// each picture costs the model as much as a screenshot. The test is the
     /// size in pixels: at least 300 by 200. A picture whose size cannot be
-    /// read stays when it is at least 10 KB.
+    /// read stays when it is at least 10 KB. Pictures in the sender's
+    /// signature go whatever their size (<see cref="SignaturePictures"/>).
     /// </summary>
     public static bool KeepsBodyPicture(byte[] content, long? totalBytes = null)
     {
         if (ImageSize.TryRead(content, out var width, out var height))
             return width >= 300 && height >= 200;
         return (totalBytes ?? content.Length) >= 10 * 1024;
+    }
+
+    private static readonly Regex ContentIdReference = new(@"cid:([^""'\s>)\\}]+)", RegexOptions.IgnoreCase);
+    private static readonly Regex EmailAddress = new(@"[^\s<>""']+@[^\s<>""']+");
+
+    /// <summary>
+    /// Text that starts the quoted part of a reply or a forward, in the HTML
+    /// of Outlook, Gmail and others, and in the header lines Outlook writes
+    /// above the quote in English and Slovenian.
+    /// </summary>
+    private static readonly Regex QuoteStart = new(
+        @"divRplyFwdMsg|gmail_quote|<blockquote|-----Original|(?<!\p{L})(?:From|Od|Sent|Poslano):",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The content ids of pictures that appear only in the sender's signature:
+    /// a logo, a banner, a holiday greeting. A picture's size does not tell a
+    /// banner from a screenshot, but its place does. The signature is taken
+    /// to start where the body first gives the sender's own address and to
+    /// end where the quoted part of a reply starts. Empty when the body does
+    /// not give the address.
+    /// </summary>
+    /// <param name="markup">The body as HTML, or as RTF with the HTML inside.</param>
+    /// <param name="sender">The sender, as "Name &lt;address&gt;" or an address.</param>
+    public static HashSet<string> SignaturePictures(string? markup, string? sender)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var address = sender is null ? null : EmailAddress.Match(sender);
+        if (string.IsNullOrEmpty(markup) || address is not { Success: true }) return result;
+
+        var start = markup!.IndexOf(address.Value.Trim('<', '>'), StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return result;
+        var quote = QuoteStart.Match(markup, start);
+        var end = quote.Success ? quote.Index : markup.Length;
+
+        var outside = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in ContentIdReference.Matches(markup))
+        {
+            var id = match.Groups[1].Value;
+            if (match.Index >= start && match.Index < end) result.Add(id);
+            else outside.Add(id);
+        }
+        // A picture also shown outside the signature is content.
+        result.ExceptWith(outside);
+        return result;
     }
 
     /// <summary>

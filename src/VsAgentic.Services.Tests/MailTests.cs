@@ -302,6 +302,43 @@ public class MailTests : IDisposable
     }
 
     [Fact]
+    public void Pictures_after_the_senders_address_are_the_signature()
+    {
+        const string html =
+            "<p>See the screens:</p><img src=\"cid:shot1\"><img src=\"cid:shared\">" +
+            "<p>Regards,<br>Ana<br>e: ana@example.com</p><img src=\"cid:logo\"><img src=\"cid:banner\"><img src=\"cid:shared\">" +
+            "<div id=\"divRplyFwdMsg\"><b>From:</b> Bob</div><img src=\"cid:quoted\">";
+
+        var signature = MailDocument.SignaturePictures(html, "Ana Novak <ana@example.com>");
+
+        Assert.Equal(new[] { "banner", "logo" }, signature.OrderBy(s => s));
+    }
+
+    [Fact]
+    public void Without_the_senders_address_no_picture_is_the_signature()
+    {
+        Assert.Empty(MailDocument.SignaturePictures("<img src=\"cid:logo\">", "ana@example.com"));
+        Assert.Empty(MailDocument.SignaturePictures("<p>ana@example.com</p><img src=\"cid:logo\">", "Ana"));
+    }
+
+    [Fact]
+    public void Compressed_rtf_expands_references_into_the_preamble()
+    {
+        // One reference (five bytes from the start of the preamble: "{\rtf"),
+        // then seven literals.
+        var body = new List<byte> { 0x01, 0x00, 0x03 };
+        body.AddRange(Encoding.ASCII.GetBytes("abcdefg"));
+        var data = new List<byte>();
+        data.AddRange(BitConverter.GetBytes((uint)(body.Count + 12)));
+        data.AddRange(BitConverter.GetBytes(12u));
+        data.AddRange(BitConverter.GetBytes(0x75465A4Cu));
+        data.AddRange(BitConverter.GetBytes(0u));
+        data.AddRange(body);
+
+        Assert.Equal("{\\rtfabcdefg", Encoding.ASCII.GetString(CompressedRtf.Decompress(data.ToArray())));
+    }
+
+    [Fact]
     public void Export_gives_attachments_with_the_same_name_distinct_files()
     {
         var doc = new MailDocument { Subject = "Re: plan/v2?" };

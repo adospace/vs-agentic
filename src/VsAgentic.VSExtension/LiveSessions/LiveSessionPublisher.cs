@@ -250,13 +250,13 @@ internal sealed class LiveSessionPublisher : IDisposable
         if (string.Equals(e.FullPath, _registry.GetPath(_processId), StringComparison.OrdinalIgnoreCase))
             return;
 
-        _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+        ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (_disposed) return;
             _readTimer.Stop();
             _readTimer.Start();
-        });
+        }).FileAndForget("VsAgentic/LiveSessionsChanged");
     }
 
     private void ReadNow()
@@ -272,7 +272,7 @@ internal sealed class LiveSessionPublisher : IDisposable
         }
         _reading = true;
 
-        _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+        ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
         {
             try
             {
@@ -294,7 +294,7 @@ internal sealed class LiveSessionPublisher : IDisposable
                     ReadNow();
                 }
             }
-        });
+        }).FileAndForget("VsAgentic/LiveSessionsRead");
     }
 
     public void Dispose()

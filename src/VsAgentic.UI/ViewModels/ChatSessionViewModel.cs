@@ -553,6 +553,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// run of steps as still in flight.
     /// </summary>
     public event Action? TurnEnded;
+
+    /// <summary>
+    /// Raised when the user sends a message and the session was not busy yet.
+    /// A message queued behind a running turn does not raise it again. Turns
+    /// the CLI starts on its own (a scheduled check, a background task) do not
+    /// raise it either.
+    /// </summary>
+    public event Action? TurnStarted;
     public event Action<IEnumerable<ChatMessageData>>? MessagesRestored;
 
     /// <summary>
@@ -1752,6 +1760,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _sendCts = new CancellationTokenSource();
             _stopNoticeShown = false;
             IsBusy = true;
+            TurnStarted?.Invoke();
         }
         var token = _sendCts!.Token;
 

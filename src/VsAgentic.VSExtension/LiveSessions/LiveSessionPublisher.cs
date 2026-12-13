@@ -14,8 +14,8 @@ namespace VsAgentic.VSExtension.LiveSessions;
 /// changes, and reads the other files when one of them changes.
 /// </summary>
 /// <remarks>
-/// All members run on the UI thread. File reads run on a background thread;
-/// the result comes back to the UI thread.
+/// All members run on the UI thread. File reads and writes run on thread-pool
+/// threads; the result of a read comes back to the UI thread.
 /// </remarks>
 internal sealed class LiveSessionPublisher : IDisposable
 {
@@ -49,6 +49,13 @@ internal sealed class LiveSessionPublisher : IDisposable
     private bool _readAgain;
     private bool _disposed;
 
+    // The writer: the newest state not yet written, whether a writer runs,
+    // and whether writing has stopped for good. Guarded by _writerGate.
+    private readonly object _writerGate = new();
+    private LiveInstanceState? _pendingWrite;
+    private bool _writerRunning;
+    private bool _writerStopped;
+
     public LiveSessionPublisher(
         LiveSessionRegistry registry,
         OtherSolutionsViewModel view,
@@ -81,7 +88,10 @@ internal sealed class LiveSessionPublisher : IDisposable
         _readTimer.Tick += (_, _) => { _readTimer.Stop(); ReadNow(); };
 
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = RefreshInterval };
-        _refreshTimer.Tick += (_, _) => ReadNow();
+        // The own file is written again too, with a new time. A reader that
+        // took it for the file of a crashed process with the same ID could
+        // otherwise delete it, and it would stay gone until the next change.
+        _refreshTimer.Tick += (_, _) => { WriteNow(); ReadNow(); };
     }
 
     /// <summary>
@@ -165,21 +175,13 @@ internal sealed class LiveSessionPublisher : IDisposable
     }
 
     /// <summary>Call when the solution opens, closes or changes.</summary>
-    public void OnSolutionChanged() => ScheduleWrite();
-
-    private void OnChanged(Tracked tracked)
+    public void OnSolutionChanged()
     {
-        // Only a new state restarts the clock; a new step in the same turn
-        // does not.
-        var activity = ToLiveActivity(tracked.Session);
-        if (activity != tracked.Activity)
-        {
-            tracked.Activity = activity;
-            tracked.SinceUtc = DateTime.UtcNow;
-        }
-
+        ThreadHelper.ThrowIfNotOnUIThread();
         ScheduleWrite();
     }
+
+    private void OnChanged(Tracked tracked) => ScheduleWrite();
 
     private void ScheduleWrite()
     {
@@ -187,6 +189,11 @@ internal sealed class LiveSessionPublisher : IDisposable
         _writeTimer.Start();
     }
 
+    /// <summary>
+    /// Takes the state on the UI thread and hands it to the writer, which
+    /// writes it on a thread-pool thread. Only the newest state is written;
+    /// one that is replaced before its turn is dropped.
+    /// </summary>
     private void WriteNow()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
@@ -204,19 +211,60 @@ internal sealed class LiveSessionPublisher : IDisposable
             Sessions = _tracked.Values.Select(ToState).ToList()
         };
 
-        try
+        lock (_writerGate)
         {
-            _registry.Write(state);
+            _pendingWrite = state;
+            if (_writerRunning) return;
+            _writerRunning = true;
         }
-        catch (Exception ex)
+
+        _ = Task.Run(WriteLoop);
+    }
+
+    // Runs on a thread-pool thread, one at a time.
+    private void WriteLoop()
+    {
+        while (true)
         {
-            // The next change writes again.
-            _log("Could not write the live sessions file", ex);
+            LiveInstanceState state;
+            lock (_writerGate)
+            {
+                if (_writerStopped || _pendingWrite is null)
+                {
+                    _writerRunning = false;
+                    return;
+                }
+                state = _pendingWrite;
+                _pendingWrite = null;
+            }
+
+            try
+            {
+                _registry.Write(state);
+            }
+            catch (Exception ex)
+            {
+                // The next change or the next refresh writes again.
+                _log("Could not write the live sessions file", ex);
+            }
         }
     }
 
+    /// <summary>
+    /// The state for the file. The time in the state is taken here, from the
+    /// state as it is written: properties of a session change one by one, and
+    /// a combination seen in between would restart the clock for nothing. A
+    /// new step in the same turn does not restart it either.
+    /// </summary>
     private static LiveSessionState ToState(Tracked tracked)
     {
+        var activity = ToLiveActivity(tracked.Session);
+        if (activity != tracked.Activity)
+        {
+            tracked.Activity = activity;
+            tracked.SinceUtc = DateTime.UtcNow;
+        }
+
         var fraction = tracked.ViewModel.ContextFraction;
         return new LiveSessionState
         {
@@ -320,6 +368,14 @@ internal sealed class LiveSessionPublisher : IDisposable
             tracked.ViewModel.PropertyChanged -= tracked.ViewModelHandler;
         }
         _tracked.Clear();
+
+        // No write may follow the delete. The registry runs one write or
+        // delete at a time, so a write in progress ends before the delete.
+        lock (_writerGate)
+        {
+            _writerStopped = true;
+            _pendingWrite = null;
+        }
 
         // The other instances drop this one at their next read.
         _registry.Delete(_processId);

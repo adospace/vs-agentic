@@ -123,6 +123,54 @@ public class LiveSessionRegistryTests : IDisposable
     }
 
     [Fact]
+    public void Keeps_the_file_a_new_process_with_the_same_id_wrote_during_the_read()
+    {
+        // The check for the dead process is where a new process with the same
+        // ID writes its file, as if it had started at that moment.
+        var registry = default(LiveSessionRegistry);
+        registry = new LiveSessionRegistry(_folder, (pid, start) =>
+        {
+            if (start == Start)
+            {
+                var fresh = Instance(2, "ProjectNew");
+                fresh.ProcessStartUtc = Start.AddHours(1);
+                fresh.UpdatedUtc = Start.AddHours(1);
+                registry!.Write(fresh);
+                return false;
+            }
+            return true;
+        });
+        registry.Write(Instance(2, "ProjectOld"));
+
+        Assert.Empty(registry.ReadOthers(1, ""));
+        Assert.True(File.Exists(registry.GetPath(2)));
+        Assert.Equal("ProjectNew", registry.ReadOthers(1, "").Single().SolutionName);
+    }
+
+    [Fact]
+    public void A_file_with_the_right_id_but_another_start_time_is_stale()
+    {
+        var registry = new LiveSessionRegistry(_folder, (pid, start) => pid == 2 && start == Start.AddHours(1));
+        registry.Write(Instance(2, "ProjectB"));
+
+        Assert.Empty(registry.ReadOthers(1, ""));
+        Assert.False(File.Exists(registry.GetPath(2)));
+    }
+
+    [Fact]
+    public void A_file_without_sessions_reads_as_an_instance_with_none()
+    {
+        _running.UnionWith(new[] { 1, 2 });
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, "2.json"),
+            "{\"processId\":2,\"processStartUtc\":\"2026-12-13T08:00:00Z\",\"solutionName\":\"ProjectB\",\"sessions\":null}");
+
+        var other = Assert.Single(Registry().ReadOthers(1, ""));
+        Assert.Empty(other.Sessions);
+        Assert.Empty(LiveSessionOverview.BuildRows(new[] { other }, Start));
+    }
+
+    [Fact]
     public void Delete_removes_the_file()
     {
         _running.UnionWith(new[] { 1, 2 });

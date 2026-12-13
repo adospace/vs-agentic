@@ -412,7 +412,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 new VsAgentic.Services.LiveSessions.LiveSessionRegistry(),
                 _sessionListViewModel.OtherSolutions,
                 GetSolutionName,
-                () => _solutionDirectory,
+                // Without a solution the folder is the user profile, which is
+                // no solution's path.
+                () => GetSolutionName() is null ? null : _solutionDirectory,
                 GetMainWindowHandle,
                 GetRootSuffix(),
                 (message, ex) => Log.Warning(ex, "[LiveSessions] {Message}", message));
@@ -1238,7 +1240,6 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // Switch to the new workspace
         _solutionDirectory = newSolutionDirectory;
-        _liveSessions?.OnSolutionChanged();
 
         try
         {
@@ -1268,6 +1269,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             var newDir = GetSolutionDirectory()
                 ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             await SwitchWorkspaceAsync(newDir);
+
+            // Also when the folder stays: another solution in the same folder
+            // has another name.
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            _liveSessions?.OnSolutionChanged();
         });
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }
@@ -1279,6 +1285,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             await SwitchWorkspaceAsync(fallback);
+
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            _liveSessions?.OnSolutionChanged();
         });
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }

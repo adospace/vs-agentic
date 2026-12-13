@@ -122,7 +122,7 @@ public sealed class LiveSessionRegistry
 
             if (!_isRunning(state.ProcessId, state.ProcessStartUtc))
             {
-                TryDelete(file);
+                DeleteIfUnchanged(file, state);
                 continue;
             }
 
@@ -141,11 +141,29 @@ public sealed class LiveSessionRegistry
         {
             using var stream = new FileStream(
                 file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return JsonSerializer.Deserialize<LiveInstanceState>(stream, JsonOptions);
+            var state = JsonSerializer.Deserialize<LiveInstanceState>(stream, JsonOptions);
+
+            // A file from another version can leave out or null the list.
+            if (state is not null)
+                state.Sessions = state.Sessions?.Where(s => s is not null).ToList() ?? new List<LiveSessionState>();
+            return state;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Deletes the file of a process that no longer runs, unless it was
+    /// written again since it was read. A new process can get the same ID and
+    /// write its file in between; deleting that file would hide a live instance.
+    /// </summary>
+    private static void DeleteIfUnchanged(string file, LiveInstanceState read)
+    {
+        var now = TryRead(file);
+        if (now is null) return;
+        if (now.ProcessStartUtc != read.ProcessStartUtc || now.UpdatedUtc != read.UpdatedUtc) return;
+        TryDelete(file);
     }
 
     private static void TryDelete(string file)

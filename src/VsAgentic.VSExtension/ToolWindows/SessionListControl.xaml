@@ -112,6 +112,39 @@
             </Setter>
         </Style>
 
+        <!-- Full-width header of a section that folds: no chrome, the row
+             highlight on hover, a focus edge for the keyboard. -->
+        <Style x:Key="SectionHeaderButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                Padding="3,4"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.HighlightKey}}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Text link in the shell's link colour, without the button chrome. -->
         <Style x:Key="LinkButtonStyle" TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource {x:Static vs:VsBrushes.ControlLinkTextKey}}" />
@@ -351,6 +384,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Toolbar -->
@@ -676,5 +710,129 @@
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
+
+        <!-- Sessions of the other Visual Studio instances that work, wait or
+             have finished. Below the list, so it shows without scrolling.
+             Hidden while no other instance runs. -->
+        <Border Grid.Row="4"
+                DataContext="{Binding OtherSolutions}"
+                BorderThickness="0,1,0,0"
+                Padding="4,2,4,4">
+            <Border.BorderBrush>
+                <SolidColorBrush Color="{DynamicResource {x:Static vs:VsColors.WindowTextKey}}" Opacity="0.3" />
+            </Border.BorderBrush>
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasOtherInstances}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <!-- The header folds the rows away; the counts stay. -->
+                <Button x:Name="OtherSolutionsHeader"
+                        Style="{StaticResource SectionHeaderButtonStyle}"
+                        Command="{Binding ToggleExpandedCommand}"
+                        ToolTip="Sessions in the other Visual Studio windows"
+                        AutomationProperties.Name="{Binding Header}">
+                    <DockPanel HorizontalAlignment="Stretch" Margin="2,0">
+                        <imaging:CrispImage x:Name="OtherSolutionsChevron"
+                                            DockPanel.Dock="Left"
+                                            Width="12" Height="12"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center"
+                                            IsHitTestVisible="False">
+                            <imaging:CrispImage.Style>
+                                <Style TargetType="imaging:CrispImage">
+                                    <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.GlyphRight}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                            <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.GlyphDown}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </imaging:CrispImage.Style>
+                        </imaging:CrispImage>
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="{Binding Header}"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Summary}"
+                                   FontSize="11" Opacity="0.7"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Button>
+
+                <ScrollViewer MaxHeight="220"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsExpanded}" Value="True" />
+                                        <Condition Binding="{Binding HasRows}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="6,4">
+                                    <imaging:CrispImage x:Name="RowIcon"
+                                                        DockPanel.Dock="Left"
+                                                        Width="12" Height="12"
+                                                        Margin="0,2,6,0"
+                                                        VerticalAlignment="Top"
+                                                        Moniker="{x:Static catalog:KnownMonikers.StatusRunning}"
+                                                        IsHitTestVisible="False" />
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding Context, Mode=OneWay}"
+                                               FontSize="11" Opacity="0.7"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Top"
+                                               Typography.NumeralAlignment="Tabular"
+                                               ToolTip="Context in use" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title, Mode=OneWay}"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="RowDetail"
+                                                   Text="{Binding Detail, Mode=OneWay}"
+                                                   FontSize="11" Opacity="0.7"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <!-- The same icons as the rows of this window. -->
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Activity}" Value="Background">
+                                        <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusRunningNoColor}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Activity}" Value="Done">
+                                        <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusOK}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Activity}" Value="Waiting">
+                                        <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusHelp}" />
+                                        <Setter TargetName="RowDetail" Property="Opacity" Value="1" />
+                                        <Setter TargetName="RowDetail" Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

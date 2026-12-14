@@ -251,6 +251,8 @@ public partial class ChatSessionControl : UserControl
 
         // The "Diff" button on a step that changed a file.
         ChatWebView.DiffRequested += OnDiffRequested;
+        // The setup check's fix buttons.
+        InitializeSetupFixes(viewModel);
 
         // Zoom is one setting across every chat window, so follow it rather
         // than own it. Applied without the toast here: this is the window
@@ -406,6 +408,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
+        ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;
         ChatWebView.Clicked -= OnChatClicked;
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
         IsKeyboardFocusWithinChanged -= OnKeyboardFocusWithinChanged;

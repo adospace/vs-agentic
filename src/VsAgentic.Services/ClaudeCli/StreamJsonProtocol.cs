@@ -183,6 +183,11 @@ internal static class StreamJsonProtocol
     /// strip). Without it, an interrupt also kills the background subagents,
     /// because the CLI assumes nothing else could stop them.
     ///
+    /// <c>promptSuggestions</c> asks for a predicted next prompt after each
+    /// turn, sent as a <c>prompt_suggestion</c> message. The CLI still decides
+    /// whether to make one: not after the first answer, not in plan mode, and
+    /// not at all when the user turned suggestions off in its settings.
+    ///
     /// <c>agentProgressSummaries</c> asks for a one-line summary of what each
     /// running subagent is doing, about every 30 seconds, in the
     /// <c>summary</c> field of <c>system/task_progress</c>. Without it the CLI
@@ -193,6 +198,7 @@ internal static class StreamJsonProtocol
         {
             w.WriteBoolean("forwardSubagentText", true);
             w.WriteBoolean("perTaskStopAffordance", true);
+            w.WriteBoolean("promptSuggestions", true);
             w.WriteBoolean("agentProgressSummaries", true);
         });
 

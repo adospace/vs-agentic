@@ -54,6 +54,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     private CancellationTokenSource? _sendCts;
 
+    /// <summary>
+    /// The CLI's guess at the next prompt, shown in grey in the empty input
+    /// box until a turn starts. Tab copies it into the box. Null when the CLI
+    /// made none.
+    /// </summary>
+    [ObservableProperty]
+    private string? _promptSuggestion;
+
     [ObservableProperty]
     private string _sessionTitle = "New Session";
 
@@ -374,6 +382,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _currentStep = null;
         _currentStepId = null;
         UpdateActivityIndicator();
+
+        // A suggestion answers the turn before; the next turn makes it stale.
+        if (value) PromptSuggestion = null;
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -640,6 +651,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepBackgroundStateChanged += OnChatServiceStepBackgroundStateChanged;
         chatService.StepCanMoveToBackground += OnChatServiceStepCanMoveToBackground;
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
+        chatService.PromptSuggested += OnChatServicePromptSuggested;
         chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
@@ -647,6 +659,26 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
+    }
+
+    // The CLI sends the suggestion a few seconds after the turn ends. A user
+    // who sent the next message in the meantime has started a new turn, and
+    // the suggestion no longer fits it.
+    private void OnChatServicePromptSuggested(string suggestion) =>
+        Dispatch(() =>
+        {
+            if (!IsBusy) PromptSuggestion = suggestion;
+        });
+
+    /// <summary>
+    /// Hides the suggested prompt. The CLI sends a new one after the next
+    /// turn. Returns false when there was none to hide.
+    /// </summary>
+    public bool DismissPromptSuggestion()
+    {
+        if (PromptSuggestion is null) return false;
+        PromptSuggestion = null;
+        return true;
     }
 
     // True while a turn the CLI started on its own is running. It holds the
@@ -1978,6 +2010,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        PromptSuggestion = null;
         IdeContext?.ConversationCleared();
         // The new conversation checks the instruction files again with its
         // first process, and brings the notice back if it is still due.
@@ -2356,6 +2389,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepBackgroundStateChanged -= OnChatServiceStepBackgroundStateChanged;
                 _chatService.StepCanMoveToBackground -= OnChatServiceStepCanMoveToBackground;
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
+                _chatService.PromptSuggested -= OnChatServicePromptSuggested;
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;

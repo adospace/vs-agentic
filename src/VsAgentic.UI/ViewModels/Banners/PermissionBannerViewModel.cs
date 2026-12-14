@@ -283,7 +283,7 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
     private bool CanSubmit() =>
         CanDecide() && IsOtherMode && !string.IsNullOrWhiteSpace(AlternativeText);
 
-    /// <summary>Wire-level we send a Deny — that's how the CLI's MCP permission
+    /// <summary>Wire-level we send a Deny — that's how the CLI's permission
     /// protocol surfaces "don't run this" — but the message wraps the user's
     /// alternative so Claude reads it as the tool_result and follows the new
     /// instructions instead of re-asking.</summary>

@@ -67,6 +67,12 @@ public partial class ChatWebView : UserControl
     public event Action<string, int>? TurnDiffRequested;
 
     /// <summary>
+    /// Raised when the user clicks a button on a row VsAgentic wrote (the
+    /// setup check's fixes). The arguments are the row id and the action id.
+    /// </summary>
+    public event Action<string, string>? NoticeActionRequested;
+
+    /// <summary>
     /// Raised when the user presses a pointer button anywhere in the rendered
     /// chat. The transcript is a browser child window, so a click in it is not
     /// a WPF mouse event and need not move WPF focus either — without this
@@ -152,12 +158,12 @@ public partial class ChatWebView : UserControl
         {
             var version = CoreWebView2Environment.GetAvailableBrowserVersionString();
             return string.IsNullOrEmpty(version)
-                ? new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled)
+                ? new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled, GetRuntime)
                 : new SetupCheckItem(SetupCheckStatus.Ok, title, $"Runtime {version}.");
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled);
+            return new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled, GetRuntime);
         }
         catch (Exception ex)
         {
@@ -165,9 +171,15 @@ public partial class ChatWebView : UserControl
         }
     }
 
+    /// <summary>Microsoft's download page for the Evergreen runtime.</summary>
+    public const string RuntimeDownloadUrl = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
     private const string NotInstalled =
-        "The runtime is not installed, so the chat stays empty. Install the Evergreen runtime from " +
-        "https://developer.microsoft.com/microsoft-edge/webview2/ and restart Visual Studio.";
+        "The runtime is not installed, so the chat stays empty. Click Get WebView2 to open the download page, " +
+        "install the Evergreen runtime and restart Visual Studio.";
+
+    private static readonly SetupFix GetRuntime =
+        new SetupFix(SetupFixKind.InstallWebView2, "Get WebView2", RuntimeDownloadUrl);
 
     /// <summary>
     /// Creates the WebView2 environment on a user data folder scoped to this
@@ -455,6 +467,7 @@ public partial class ChatWebView : UserControl
             IsStreaming = data.IsStreaming,
             ParentId = data.ParentId,
             Label = data.Label,
+            Actions = data.Actions,
             Images = urls
         };
     }
@@ -505,8 +518,9 @@ public partial class ChatWebView : UserControl
     {
         var assembly = Assembly.GetExecutingAssembly();
         var showdownJs = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.showdown.min.js");
+        var highlightJs = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.highlight.min.js");
         var templateHtml = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.chat-template.html");
-        return templateHtml.Replace("{{SHOWDOWN_JS}}", showdownJs);
+        return templateHtml.Replace("{{SHOWDOWN_JS}}", showdownJs).Replace("{{HIGHLIGHT_JS}}", highlightJs);
     }
 
     private static string ReadEmbeddedResource(Assembly assembly, string resourceName)
@@ -596,6 +610,13 @@ public partial class ChatWebView : UserControl
                 if (!string.IsNullOrEmpty(id) && root.TryGetProperty("index", out var index) && index.TryGetInt32(out var i))
                     TurnDiffRequested?.Invoke(id!, i);
             }
+            else if (type == "noticeAction")
+            {
+                var id = root.GetProperty("id").GetString();
+                var action = root.GetProperty("action").GetString();
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(action))
+                    NoticeActionRequested?.Invoke(id!, action!);
+            }
             else if (type == "click")
             {
                 Clicked?.Invoke();
@@ -621,6 +642,16 @@ public partial class ChatWebView : UserControl
         // null folder and carry its images inline. See ExecuteOrQueueAsync.
         return ExecuteOrQueueAsync(() =>
             $"addMessage({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(type.ToString())}, {JsonSerializer.Serialize(MaterializeImages(data))})");
+    }
+
+    /// <summary>
+    /// Replaces the buttons under a row VsAgentic wrote; an empty list
+    /// removes them.
+    /// </summary>
+    public Task SetNoticeActionsAsync(string id, IReadOnlyList<ChatNoticeAction> actions)
+    {
+        return ExecuteOrQueueAsync(
+            $"setNoticeActions({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(actions)})");
     }
 
     public Task UpdateContentAsync(string id, string content)
@@ -668,6 +699,16 @@ public partial class ChatWebView : UserControl
             $"dropTurnDiff({JsonSerializer.Serialize(cardId)}, {index})");
     }
 
+    /// <summary>
+    /// Shows what the subagent of an Agent step is doing now. The page drops
+    /// the line when the subagent ends.
+    /// </summary>
+    public Task SetStepProgressAsync(string id, string summary)
+    {
+        return ExecuteOrQueueAsync(
+            $"setStepProgress({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(summary)})");
+    }
+
     public Task SetBodyAsync(string id, string body, OutputBodyMode bodyMode)
     {
         return ExecuteOrQueueAsync(
@@ -678,6 +719,27 @@ public partial class ChatWebView : UserControl
     {
         return ExecuteOrQueueAsync(
             $"completeMessage({JsonSerializer.Serialize(id)})");
+    }
+
+    /// <summary>
+    /// Shows a side question in the panel over the bottom of the chat, with
+    /// a placeholder until <see cref="SetSideAnswerAsync"/> brings its answer.
+    /// Replaces the question shown before.
+    /// </summary>
+    public Task ShowSideQuestionAsync(string id, string question)
+    {
+        return ExecuteOrQueueAsync(
+            $"showSideQuestion({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(question)})");
+    }
+
+    /// <summary>
+    /// Puts the answer (Markdown) or the error into the panel, if it still
+    /// shows the question with this id.
+    /// </summary>
+    public Task SetSideAnswerAsync(string id, string? markdown, string? error)
+    {
+        return ExecuteOrQueueAsync(
+            $"setSideAnswer({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(markdown)}, {JsonSerializer.Serialize(error)})");
     }
 
     public Task ClearAllAsync()
@@ -724,6 +786,16 @@ public partial class ChatWebView : UserControl
     {
         WebView.Focus();
         return ExecuteOrQueueAsync($"findNext({(direction < 0 ? -1 : 1)})");
+    }
+
+    /// <summary>
+    /// Scrolls to a message, opens what folds it away and marks its last
+    /// paragraph for a moment. For "Show in chat" on the pinned question.
+    /// </summary>
+    public Task RevealMessageAsync(string id)
+    {
+        return ExecuteOrQueueAsync(
+            $"revealMessage({JsonSerializer.Serialize(id)})");
     }
 
     public Task SetThemeColorsAsync(Dictionary<string, string> colors)

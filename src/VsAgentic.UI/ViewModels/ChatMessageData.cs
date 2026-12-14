@@ -27,10 +27,23 @@ public class ChatMessageData
     public string? Label { get; init; }
 
     /// <summary>
+    /// Buttons under a row VsAgentic wrote (the setup check's fixes). Null
+    /// for every other row.
+    /// </summary>
+    public IReadOnlyList<ChatNoticeAction>? Actions { get; init; }
+
+    /// <summary>
     /// The id of the Agent step a subagent's step goes under. Null for the
     /// main conversation.
     /// </summary>
     public string? ParentId { get; init; }
+
+    /// <summary>
+    /// On the line for a background task that ended, and on the mark of the
+    /// turn the CLI starts for it: the id of the step that started the task.
+    /// The web view shows the two as one line when they match.
+    /// </summary>
+    public string? TaskStepId { get; init; }
 
     /// <summary>
     /// Data URIs for images attached to a user message, rendered inside the
@@ -49,4 +62,15 @@ public class ChatMessageData
     /// keep, e.g. "file created, 12000 lines". Null when there is a diff.
     /// </summary>
     public string? FileChangeSummary { get; init; }
+}
+
+/// <summary>
+/// A button under a row VsAgentic wrote. A click sends <see cref="Id"/> back;
+/// <see cref="Enabled"/> is false while the action runs.
+/// </summary>
+public sealed class ChatNoticeAction
+{
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public bool Enabled { get; init; } = true;
 }

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.IdeContext;
+using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.VSExtension.Options;
 
@@ -26,7 +27,36 @@ public class VsAgenticOptionsPage : DialogPage
     {
         base.OnApply(e);
         if (e.ApplyBehavior == ApplyKind.Apply)
+        {
+            _open = false;
             Applied?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // The grid writes a typed value straight onto this object. The zoom typed
+    // before Cancel would otherwise stay here and be applied at the next OK of
+    // any other option. Only the zoom is put back: other values on this page
+    // are kept in memory on purpose and must survive a Cancel.
+    private bool _open;
+    private int _zoomWhenOpened;
+
+    protected override void OnActivate(CancelEventArgs e)
+    {
+        base.OnActivate(e);
+        if (_open) return;
+        _open = true;
+        _zoomWhenOpened = ZoomPercent;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        // Still open here means the dialog closed without OK.
+        if (_open)
+        {
+            ZoomPercent = _zoomWhenOpened;
+            _open = false;
+        }
+        base.OnClosed(e);
     }
 
     [Category("Claude CLI")]
@@ -37,7 +67,18 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Claude CLI")]
     [DisplayName("CLI Permission Mode")]
-    [Description("The permission mode a new chat starts in. The dropdown under the chat input changes it for one chat. Default (the default): every gated tool call surfaces an Allow/Deny banner in the chat. CliSetting: no mode is passed, so permissions.defaultMode from your Claude Code settings applies, as in a terminal. This includes the .claude/settings.json committed to the repository you open, so an unfamiliar repository can start the chat in a mode that applies edits without asking. AcceptEdits: file edits (Edit, Write, NotebookEdit) auto-accept; everything else still prompts. Plan: Claude plans and does not change anything until the plan is approved. Auto: a classifier approves the calls it considers safe; the rest still prompt. BypassPermissions: auto-accept every tool call without prompting, except those an ask rule in your Claude Code settings matches (use only in trusted environments).")]
+    // The short texts of the menu under the chat input, which calls Default
+    // "Manual". One short paragraph: the description pane shows about two
+    // lines and cuts off the rest with an ellipsis. That the dropdown changes
+    // one chat only is in its tooltip, the repository settings warning in the
+    // tooltip of the CLI setting row.
+    [Description("For new chats. "
+        + "Default (Manual): " + PermissionModeOption.ManualSummary + ". "
+        + "AcceptEdits: " + PermissionModeOption.AcceptEditsSummary + ". "
+        + "Plan: " + PermissionModeOption.PlanSummary + ". "
+        + "Auto: " + PermissionModeOption.AutoSummary + ". "
+        + "BypassPermissions " + PermissionModeOption.NotRecommended + ": " + PermissionModeOption.BypassSummary + ". "
+        + "CliSetting: " + PermissionModeOption.CliSettingSummary + ".")]
     [DefaultValue(CliPermissionMode.Default)]
     public CliPermissionMode CliPermissionMode { get; set; } = CliPermissionMode.Default;
 
@@ -99,7 +140,7 @@ public class VsAgenticOptionsPage : DialogPage
     // DialogPage's storage, so nothing is written for it.
     [Category("Claude CLI")]
     [DisplayName("Check setup")]
-    [Description("Click the … button to check that VsAgentic can work: the Claude Code CLI and its version, sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Nothing is changed and nothing is sent to Claude. Typing /doctor in a chat runs the same check and also shows that chat's MCP servers.")]
+    [Description("Click the … button to check that VsAgentic can work: the Claude Code CLI and its version, sign-in, VsAgentic's server for the Visual Studio tools, the chat view and your Claude Code settings files. Nothing is changed and nothing is sent to Claude. Typing /doctor in a chat runs the same check and also shows that chat's MCP servers.")]
     [Editor(typeof(SetupCheckEditor), typeof(System.Drawing.Design.UITypeEditor))]
     [TypeConverter(typeof(SetupCheckConverter))]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -133,7 +174,7 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Appearance")]
     [DisplayName("Zoom (%)")]
-    [Description("Size of the chat text and the controls around it, as a percentage. Normally set with Ctrl+mouse wheel or Ctrl+Plus/Minus in the chat window (Ctrl+0 restores 100%); this is where that choice is remembered between restarts. Values are snapped to the nearest zoom step, between 50 and 300.")]
+    [Description("Size of the chat text and the controls around it, as a percentage. Normally set with Ctrl+mouse wheel or Ctrl+Plus/Minus in the chat window (Ctrl+0 restores 100%); this is where that choice is remembered between restarts. A value changed here applies to the open chats when you click OK. Values are snapped to the nearest zoom step, between 50 and 300.")]
     [DefaultValue(100)]
     public int ZoomPercent { get; set; } = 100;
 

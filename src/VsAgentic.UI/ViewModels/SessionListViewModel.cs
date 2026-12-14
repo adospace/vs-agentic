@@ -127,10 +127,17 @@ public partial class SessionInfo : ObservableObject
     /// <summary>
     /// The line the row shows instead of "Last activity" while the session
     /// works, waits or runs background tasks. While a turn runs it is the same
-    /// text as the bar under the chat.
+    /// step as the bar under the chat; the time is in <see cref="ActivityElapsed"/>.
     /// </summary>
     [ObservableProperty]
     private string _activityStatus = string.Empty;
+
+    /// <summary>
+    /// The time since the turn started, shown after <see cref="ActivityStatus"/>
+    /// as its own element, as in the bar under the chat. Empty outside a turn.
+    /// </summary>
+    [ObservableProperty]
+    private string _activityElapsed = string.Empty;
 
     /// <summary>
     /// Commands started with run_in_background still run after the turn.
@@ -409,6 +416,31 @@ public partial class SessionListViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Called when the user starts a turn in an open session. The row moves to
+    /// the top of its group. The store saves the activity when the turn ends,
+    /// so the next load keeps the row there.
+    /// </summary>
+    public void OnTurnStarted(SessionInfo session)
+    {
+        if (session.IsArchived || !Sessions.Contains(session)) return;
+        MoveToTopOfGroup(session);
+    }
+
+    /// <summary>
+    /// Marks the session as active now and moves it to the top: of the list
+    /// when it is pinned, otherwise just below the pinned rows.
+    /// </summary>
+    private void MoveToTopOfGroup(SessionInfo session)
+    {
+        session.LastActivity = DateTime.Now;
+
+        var target = session.IsPinned ? 0 : Sessions.TakeWhile(s => s.IsPinned).Count();
+        var current = Sessions.IndexOf(session);
+        if (current != target)
+            Sessions.Move(current, target);
+    }
+
+    /// <summary>
     /// Pins or unpins a session and moves it to its place in the list.
     /// </summary>
     [RelayCommand]
@@ -593,11 +625,7 @@ public partial class SessionListViewModel : ObservableObject
         // The store counts a restore as activity, so the row shows it and
         // takes the place the next load gives it: newest in its group.
         if (!archived)
-        {
-            session.LastActivity = DateTime.Now;
-            var target = session.IsPinned ? 0 : Sessions.TakeWhile(s => s.IsPinned).Count();
-            Sessions.Move(Sessions.IndexOf(session), target);
-        }
+            MoveToTopOfGroup(session);
 
         // The row belongs to the other view now, so it leaves the one on
         // screen. Its window goes with it when it is archived; restoring does

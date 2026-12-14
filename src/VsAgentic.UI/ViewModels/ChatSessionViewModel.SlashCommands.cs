@@ -24,7 +24,7 @@ public sealed class SlashCommandOption
     // the CLI would switch behind the panel's back; the menu opens the panel
     // instead.
     private static readonly HashSet<string> PanelCommands =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "model", "effort", "fast" };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "model", "effort", "fast", ClaudeAdvisor.CommandName };
 
     /// <summary>The setup check; typed without arguments it runs in VsAgentic.</summary>
     public const string SetupCheckName = "doctor";
@@ -40,7 +40,7 @@ public sealed class SlashCommandOption
         OpensModelPanel = info.IsBuiltin && PanelCommands.Contains(info.Name);
         var isSetupCheck = info.IsBuiltin && string.Equals(info.Name, SetupCheckName, StringComparison.OrdinalIgnoreCase);
         Description = OpensModelPanel
-            ? "Opens the model panel (model, reasoning effort, Fast mode)"
+            ? "Opens the model panel (model, reasoning effort, Fast mode, advisor)"
             : isSetupCheck ? SetupCheckDescription : info.Description;
         if (isSetupCheck) ArgumentHint = null;
     }
@@ -81,6 +81,7 @@ public partial class ChatSessionViewModel
     {
         ClaudeCommandCatalog.ReportedChanged += OnReportedCommandsChanged;
         RebuildSlashCommands();
+        SubscribeSetupFixes();
     }
 
     // Another folder's list holds that project's skills, not ours.
@@ -104,19 +105,33 @@ public partial class ChatSessionViewModel
             all.Insert(0, new ClaudeCommandInfo(SlashCommandOption.SetupCheckName, null, null, IsBuiltin: true));
 
         // Stable sort: within each group the CLI's own order stays.
-        _slashCommands = all
+        var options = all
             .Select(c => new SlashCommandOption(c))
             .OrderBy(c => c.Group == SlashCommandOption.CommandsGroup ? 0 : 1)
             .ToList();
+
+        // The CLI does not list /btw (2.1.332); it is a request of its own,
+        // which the input sends in place of the command. Only beside the
+        // CLI's own list: before the CLI has answered, the menu holds only
+        // the setup check.
+        if (HasReportedSlashCommands
+            && !options.Any(o => string.Equals(o.Name, SideQuestionCommand, StringComparison.OrdinalIgnoreCase))
+            && SideQuestionMenuRow() is { } btw)
+            options.Insert(options.FindLastIndex(o => o.Group == SlashCommandOption.CommandsGroup) + 1, btw);
+
+        _slashCommands = options;
         OnPropertyChanged(nameof(SlashCommands));
+
+        // The advisor's models come from the same list, as its command's hint.
+        RebuildAdvisorOptions();
     }
 
-    // ── /model, /effort and /fast typed in full ───────────────────────────
+    // ── /model, /effort, /fast and /advisor typed in full ─────────────────
     // Sent to the CLI, they would switch it behind the panel's back. They go
     // through the panel's own state instead, as a pick in the panel does.
 
     private static readonly Regex PanelCommandRe = new Regex(
-        @"^/(model|effort|fast)(?:\s+(\S+))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"^/(model|effort|fast|advisor)(?:\s+(\S+))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // The CLI's "/clear" and its aliases, with an optional session name.
     private static readonly Regex ClearCommandRe = new Regex(
@@ -180,6 +195,9 @@ public partial class ChatSessionViewModel
                 if (!CanToggleFastMode || (on && SelectedModel?.SupportsFastMode != true)) return false;
                 IsFastModeOn = on;
                 return true;
+
+            case ClaudeAdvisor.CommandName:
+                return TrySetAdvisorFromCommand(arg);
         }
         return false;
     }
@@ -215,11 +233,18 @@ public partial class ChatSessionViewModel
     private async Task RunSetupCheckInChatAsync(Func<ISessionSetupInfo?, Task<SetupCheckReport>> run)
     {
         var (id, item) = AddNotice("_Checking the setup…_", "setup-check", SetupCheckLabel);
+        await FillSetupCheckAsync(id, item, run, note: null);
+    }
 
+    /// <summary>Runs the check and puts its report and fixes in the row.</summary>
+    private async Task FillSetupCheckAsync(
+        string id, ChatItemViewModel item, Func<ISessionSetupInfo?, Task<SetupCheckReport>> run, string? note)
+    {
         string content;
+        SetupCheckReport? report = null;
         try
         {
-            var report = await run(_chatService as ISessionSetupInfo);
+            report = await run(_chatService as ISessionSetupInfo);
             content = report.ToMarkdown();
         }
         catch (Exception ex)
@@ -228,10 +253,122 @@ public partial class ChatSessionViewModel
             content = $"**{SetupCheckReport.Title}** could not finish: {ex.Message}";
         }
 
+        if (!string.IsNullOrEmpty(note)) content = note + "\n\n" + content;
+
+        _setupChecks[id] = new SetupCheckRow(item, report);
         item.Content = content;
         MessageContentUpdated?.Invoke(id, content);
+        NoticeActionsChanged?.Invoke(id, SetupCheckActions(report, enabled: true));
         RequestScroll();
     }
+
+    // ── Setup fixes ───────────────────────────────────────────────────────
+    // A line of the report that VsAgentic can fix gets a button under the
+    // report. A fix that runs a command does so in a terminal window the user
+    // sees; the check runs again in the same row when the fix is done.
+
+    private sealed record SetupCheckRow(ChatItemViewModel Item, SetupCheckReport? Report);
+
+    // The rows with a setup check report, by row id. Lives as long as the chat.
+    private readonly Dictionary<string, SetupCheckRow> _setupChecks = new();
+
+    private const string RecheckActionId = "recheck";
+
+    // Offered once per chat when a message finds no CLI; /doctor still works.
+    private bool _setupCheckOffered;
+
+    /// <summary>
+    /// Runs a fix and returns a sentence for the top of the next report, or
+    /// null. Set by the host, which can change the options and open windows.
+    /// </summary>
+    public Func<SetupFix, Task<string?>>? ApplySetupFix { get; set; }
+
+    /// <summary>
+    /// Raised with the buttons a row VsAgentic wrote should now have. The
+    /// view passes them to the chat page.
+    /// </summary>
+    public event Action<string, IReadOnlyList<ChatNoticeAction>>? NoticeActionsChanged;
+
+    private static IReadOnlyList<ChatNoticeAction> SetupCheckActions(SetupCheckReport? report, bool enabled)
+    {
+        var actions = new List<ChatNoticeAction>();
+        if (report is not null)
+        {
+            // Without WebView2 there is no chat to show this button in; the
+            // dialog in Tools → Options offers it.
+            foreach (var fix in report.Fixes.Where(f => f.Kind != SetupFixKind.InstallWebView2))
+                actions.Add(new ChatNoticeAction { Id = fix.Id, Label = fix.Label, Enabled = enabled });
+        }
+        actions.Add(new ChatNoticeAction { Id = RecheckActionId, Label = "Check again", Enabled = enabled });
+        return actions;
+    }
+
+    private void SubscribeSetupFixes()
+    {
+        if (_chatService is ISessionSetupInfo session)
+            session.CliNotFound += OnCliNotFound;
+    }
+
+    // A message found no CLI: show the check, which offers to install it.
+    private void OnCliNotFound()
+    {
+        Dispatch(() =>
+        {
+            if (_setupCheckOffered || RunSetupCheck is null) return;
+            _setupCheckOffered = true;
+            _ = RunSetupCheckInChatAsync(RunSetupCheck);
+        });
+    }
+
+    /// <summary>A button under a row VsAgentic wrote was clicked. UI thread.</summary>
+    public void OnNoticeAction(string noticeId, string actionId)
+    {
+        if (!_setupChecks.TryGetValue(noticeId, out var row) || RunSetupCheck is not { } run) return;
+        _ = RunSetupFixAsync(noticeId, row, actionId, run);
+    }
+
+    private async Task RunSetupFixAsync(
+        string id, SetupCheckRow row, string actionId, Func<ISessionSetupInfo?, Task<SetupCheckReport>> run)
+    {
+        NoticeActionsChanged?.Invoke(id, SetupCheckActions(row.Report, enabled: false));
+
+        string? note = null;
+        var fix = row.Report?.Fixes.FirstOrDefault(f => f.Id == actionId);
+        if (fix is not null && ApplySetupFix is { } apply)
+        {
+            var waiting = $"_{fix.Label}: {WaitingText(fix.Kind)}_";
+            row.Item.Content = waiting;
+            MessageContentUpdated?.Invoke(id, waiting);
+
+            try
+            {
+                note = await apply(fix);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Setup fix {Fix} failed", fix.Kind);
+                note = $"{fix.Label} did not run: {ex.Message}";
+            }
+
+            // The next message starts a CLI with the new path or sign-in.
+            if (fix.Kind != SetupFixKind.InstallWebView2 && !IsBusy)
+            {
+                try { (_chatService as ISessionSetupInfo)?.RestartAfterSetupFix(); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Could not restart the CLI after a setup fix"); }
+            }
+        }
+
+        row.Item.Content = "_Checking the setup…_";
+        MessageContentUpdated?.Invoke(id, row.Item.Content);
+        await FillSetupCheckAsync(id, row.Item, run, note is null ? null : "**" + note + "**");
+    }
+
+    private static string WaitingText(SetupFixKind kind) => kind switch
+    {
+        SetupFixKind.UseFoundCli => "setting Claude CLI Path…",
+        SetupFixKind.InstallWebView2 => "opening the download page…",
+        _ => "follow the terminal window that opened. VsAgentic checks the setup again when you close it.",
+    };
 
     /// <summary>
     /// The rows whose name holds what was typed after the slash, those that

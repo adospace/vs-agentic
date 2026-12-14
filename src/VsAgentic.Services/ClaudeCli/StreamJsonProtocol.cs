@@ -182,12 +182,18 @@ internal static class StreamJsonProtocol
     /// background task on its own (the Stop button on the background tasks
     /// strip). Without it, an interrupt also kills the background subagents,
     /// because the CLI assumes nothing else could stop them.
+    ///
+    /// <c>agentProgressSummaries</c> asks for a one-line summary of what each
+    /// running subagent is doing, about every 30 seconds, in the
+    /// <c>summary</c> field of <c>system/task_progress</c>. Without it the CLI
+    /// sends none (measured on 2.1.316).
     /// </summary>
     public static string BuildInitialize(string requestId) =>
         BuildControlRequest(requestId, "initialize", w =>
         {
             w.WriteBoolean("forwardSubagentText", true);
             w.WriteBoolean("perTaskStopAffordance", true);
+            w.WriteBoolean("agentProgressSummaries", true);
         });
 
     /// <summary>
@@ -212,6 +218,16 @@ internal static class StreamJsonProtocol
     /// </summary>
     public static string BuildGetTaskOutput(string requestId, string taskId) =>
         BuildControlRequest(requestId, "get_task_output", w => w.WriteString("task_id", taskId));
+
+    /// <summary>
+    /// Build the <c>side_question</c> request: <c>/btw</c> in the terminal.
+    /// The model answers from the session's context, including a turn that is
+    /// running, and neither the question nor the answer joins the
+    /// conversation. The answer comes in the <c>control_response</c> as
+    /// <c>{response, synthetic}</c>; <c>synthetic</c> marks an error text.
+    /// </summary>
+    public static string BuildSideQuestion(string requestId, string question) =>
+        BuildControlRequest(requestId, "side_question", w => w.WriteString("question", question));
 
     /// <summary>
     /// Build the <c>interrupt</c> request, which aborts the running turn.
@@ -298,6 +314,21 @@ internal static class StreamJsonProtocol
         {
             w.WriteStartObject("settings");
             w.WriteBoolean("fastMode", on);
+            w.WriteEndObject();
+        });
+
+    /// <summary>
+    /// Build the request that sets the advisor for the running process:
+    /// <c>apply_flag_settings {advisorModel}</c>. A model alias turns it on,
+    /// <see cref="Configuration.ClaudeAdvisor.Off"/> turns it off, and null
+    /// removes the override so the user's settings files decide again. Nothing
+    /// is written to those files.
+    /// </summary>
+    public static string BuildAdvisor(string requestId, string? model) =>
+        BuildControlRequest(requestId, "apply_flag_settings", w =>
+        {
+            w.WriteStartObject("settings");
+            WriteStringOrNull(w, "advisorModel", model);
             w.WriteEndObject();
         });
 

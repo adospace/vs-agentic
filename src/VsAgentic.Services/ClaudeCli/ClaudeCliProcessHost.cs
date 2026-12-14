@@ -28,8 +28,12 @@ namespace VsAgentic.Services.ClaudeCli;
 ///    by one writer task — there is no risk of two writers interleaving lines.
 ///  - Stdout is broadcast to a single subscriber via another channel; the
 ///    chat service is the consumer.
-///  - The MCP permission helper exe is wired up via <c>--permission-prompt-tool</c>
-///    plus an in-process named pipe (see <see cref="PermissionPipeServer"/>).
+///  - Permission requests come on stdout as <c>can_use_tool</c> control
+///    requests (<c>--permission-prompt-tool stdio</c>) and are answered on
+///    stdin; see <see cref="CliPermissionRequests"/>. They never reach the
+///    event channel.
+///  - The MCP helper exe serves the IDE tools, over an in-process named pipe
+///    (see <see cref="PermissionPipeServer"/>).
 ///  - On process death the host can be restarted with <see cref="EnsureStartedAsync"/>;
 ///    callers should pass the prior session id (if any) to <see cref="StartAsync"/>
 ///    to resume context.
@@ -37,8 +41,7 @@ namespace VsAgentic.Services.ClaudeCli;
 public sealed class ClaudeCliProcessHost : IDisposable
 {
     private readonly VsAgenticOptions _options;
-    private readonly IPermissionBroker _permissionBroker;
-    private readonly IUserQuestionBroker _questionBroker;
+    private readonly PermissionDecider _permissions;
     private readonly IdeContextRegistry? _ideContext;
     private readonly ILogger _logger;
 
@@ -80,10 +83,10 @@ public sealed class ClaudeCliProcessHost : IDisposable
         IdeContextRegistry? ideContext = null)
     {
         _options = options.Value;
-        _permissionBroker = permissionBroker;
-        _questionBroker = questionBroker;
         _ideContext = ideContext;
         _logger = logger;
+        // Through SessionRules, which remembers what the user allows for the session.
+        _permissions = new PermissionDecider(SessionRules.Wrap(permissionBroker), questionBroker, ideContext, logger);
     }
 
     public bool IsRunning => _process is { HasExited: false };
@@ -130,14 +133,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         // Start the in-process pipe server before launching the CLI so the
         // MCP helper can connect immediately.
-        // Through SessionRules, which remembers what the user allows for the session.
-        _pipeServer = new PermissionPipeServer(SessionRules.Wrap(_permissionBroker), _questionBroker, _ideContext, _logger);
+        _pipeServer = new PermissionPipeServer(_ideContext, _logger);
         _pipeServer.Start();
 
         var helperExePath = ResolveHelperExePath(_logger);
         if (!File.Exists(helperExePath))
         {
-            _logger.LogError("[ClaudeCli] Permission helper exe not found at '{Path}'. Permission prompts will hang.", helperExePath);
+            _logger.LogError("[ClaudeCli] Permission helper exe not found at '{Path}'. Claude will have no IDE tools.", helperExePath);
         }
         else
         {
@@ -212,8 +214,14 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // newer one created by a subsequent StartLocked() call.
         var process = _process;
         var channelForThisRun = _stdoutChannel;
+        var stdinForThisRun = _stdinChannel;
         var stderrTail = new StderrTail();
         var runToken = _runCts.Token;
+        var permissionRequests = new CliPermissionRequests(
+            _permissions,
+            line => stdinForThisRun.Writer.WriteAsync(line, runToken),
+            _logger,
+            runToken);
         Task stderrTask = Task.CompletedTask;
         process.Exited += (_, __) =>
         {
@@ -248,7 +256,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         _writerTask = Task.Run(() => StdinWriterLoopAsync(runToken));
         _stderrTask = stderrTask = Task.Run(() => StderrLoopAsync(process, stderrTail, runToken));
-        _readerTask = Task.Run(() => StdoutReaderLoopAsync(process, channelForThisRun, stderrTask, stderrTail, runToken));
+        _readerTask = Task.Run(() => StdoutReaderLoopAsync(process, channelForThisRun, permissionRequests, stderrTask, stderrTail, runToken));
     }
 
     // How long the end of a run waits for the process to exit and for stderr
@@ -343,13 +351,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
             sb.Append(EscapeArgument(settingsPath));
         }
 
-        // Wire the MCP permission tool so the CLI asks us before running gated tools.
-        // --strict-mcp-config limits the session to the servers in our config
-        // file: ours, and the user's own when they asked for them. Without it
-        // the CLI would also start the stdio servers in the project's .mcp.json,
-        // with no approval step in a -p session, so opening a repository would
-        // run its commands.
-        sb.Append(" --permission-prompt-tool mcp__").Append(PermissionServerName).Append("__approval_prompt");
+        // The CLI asks us before running gated tools with a can_use_tool
+        // control request on stdout, the Agent SDK's path. The CLI's other
+        // clients see the same request: with Remote Control the Claude app
+        // shows it too, and when it is answered there the CLI cancels ours
+        // (measured on 2.1.332). An MCP permission tool is asked by the CLI
+        // alone.
+        sb.Append(" --permission-prompt-tool stdio");
 
         // A call that would wait for the banner is denied at once instead,
         // and the turn carries on. The permission tool above is then not
@@ -358,6 +366,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
         if (_options.DenyPermissionPrompts)
             sb.Append(" --permission-prompts none");
 
+        // --strict-mcp-config limits the session to the servers in our config
+        // file: ours, and the user's own when they asked for them. Without it
+        // the CLI would also start the stdio servers in the project's .mcp.json,
+        // with no approval step in a -p session, so opening a repository would
+        // run its commands.
         sb.Append(" --strict-mcp-config");
         sb.Append(" --mcp-config ");
         sb.Append(EscapeArgument(mcpConfigPath));
@@ -414,7 +427,9 @@ public sealed class ClaudeCliProcessHost : IDisposable
         "options, prefer AskUserQuestion over inline plain-text questions. For " +
         "open-ended or multi-axis questions, plain prose is still the right choice.";
 
-    /// <summary>The name our MCP helper is registered under in <c>--mcp-config</c>.</summary>
+    /// <summary>The name our MCP helper is registered under in <c>--mcp-config</c>.
+    /// Kept from the time it also answered permission requests: the IDE tools
+    /// are named after it (<see cref="IdeContextRegistry.McpToolPrefix"/>).</summary>
     internal const string PermissionServerName = "vsagentic";
 
     /// <summary>Where the MCP helper writes its log.</summary>
@@ -446,7 +461,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
             foreach (var server in list.EnumerateObject())
             {
-                // Ours is the one the permission tool points at.
+                // The name is taken by our own server, which serves the IDE tools.
                 if (server.Name == PermissionServerName || server.Value.ValueKind != JsonValueKind.Object) continue;
                 servers.Add(new KeyValuePair<string, string>(server.Name, server.Value.GetRawText()));
             }
@@ -602,7 +617,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
     }
 
-    private async Task StdoutReaderLoopAsync(Process process, Channel<JsonElement> channel, Task stderrTask, StderrTail stderrTail, CancellationToken ct)
+    private async Task StdoutReaderLoopAsync(Process process, Channel<JsonElement> channel, CliPermissionRequests permissionRequests, Task stderrTask, StderrTail stderrTail, CancellationToken ct)
     {
         try
         {
@@ -624,6 +639,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
                     _logger.LogTrace("[ClaudeCli] Skipping non-JSON line: {Line} ({Error})", line, ex.Message);
                     continue;
                 }
+
+                // Permission requests go to the brokers, which raise the
+                // banner, and stay out of the event channel, as they did
+                // when they came through the MCP helper.
+                if (permissionRequests.TryHandle(evt)) continue;
 
                 await channel.Writer.WriteAsync(evt, ct).ConfigureAwait(false);
             }

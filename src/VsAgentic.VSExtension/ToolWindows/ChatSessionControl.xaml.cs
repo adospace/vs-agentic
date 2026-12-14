@@ -215,6 +215,9 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageFileChangeSet += (id, summary) =>
             _ = ChatWebView.SetFileChangeAsync(id, summary);
 
+        viewModel.TurnFileDiffGone += (cardId, index) =>
+            _ = ChatWebView.DropTurnDiffAsync(cardId, index);
+
         viewModel.FileDiffRequested += OnFileDiffRequested;
 
         viewModel.MessageProgressSummarySet += (id, summary) =>
@@ -280,6 +283,8 @@ public partial class ChatSessionControl : UserControl
 
         // The "Diff" button on a step that changed a file.
         ChatWebView.DiffRequested += OnDiffRequested;
+        // The same on a file of the card that ends a turn.
+        ChatWebView.TurnDiffRequested += OnTurnDiffRequested;
         // The setup check's fix buttons.
         InitializeSetupFixes(viewModel);
 
@@ -447,6 +452,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
+        ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
         ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;
         ChatWebView.Clicked -= OnChatClicked;
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
@@ -900,6 +906,9 @@ public partial class ChatSessionControl : UserControl
 
     private void OnDiffRequested(string stepId) =>
         (DataContext as ChatSessionViewModel)?.OpenStepDiff(stepId);
+
+    private void OnTurnDiffRequested(string cardId, int index) =>
+        (DataContext as ChatSessionViewModel)?.OpenTurnFileDiff(cardId, index);
 
     private void OnFileDiffRequested(FileDiffContent diff)
     {

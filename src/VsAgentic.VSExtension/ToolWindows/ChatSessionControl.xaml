@@ -2236,6 +2236,7 @@
                      The live region is this text rather than the Border: a
                      Border has no automation peer to raise the event. -->
                 <TextBlock x:Name="PinnedQuestionText"
+                           DockPanel.Dock="Top"
                            Text="{Binding PinnedQuestion.Text}"
                            AutomationProperties.LiveSetting="Assertive"
                            AutomationProperties.Name="{Binding PinnedQuestion.AutomationName}"
@@ -2249,6 +2250,13 @@
                         </ToolTip>
                     </TextBlock.ToolTip>
                 </TextBlock>
+                <!-- The answers Claude offered in its question block, listed and
+                     keyed like the AskUserQuestion card, with Send. Only when
+                     Claude offered answers: without them, the input box is the
+                     answer. -->
+                <bv:PinnedQuestionAnswersControl Margin="20,6,4,0"
+                                                DataContext="{Binding PinnedQuestion}"
+                                                Visibility="{Binding HasAnswers, Converter={StaticResource BoolToVis}}"/>
             </DockPanel>
         </Border>
 

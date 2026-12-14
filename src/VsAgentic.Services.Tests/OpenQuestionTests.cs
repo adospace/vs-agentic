@@ -1,3 +1,4 @@
+using System.Linq;
 using VsAgentic.Services.Services;
 using Xunit;
 
@@ -99,6 +100,93 @@ public class OpenQuestionTests
         Assert.EndsWith("Do you agree?", q.Text);
         Assert.True(q.Text.Length <= OpenQuestion.MaxShownLength);
         Assert.Equal(lead + "Do you agree?", q.Paragraph);
+    }
+
+    [Fact]
+    public void Question_without_a_block_has_no_options() =>
+        Assert.Empty(OpenQuestion.Find("Do you agree?")!.Options);
+
+    [Fact]
+    public void Question_block_gives_the_question_and_its_answers()
+    {
+        var q = OpenQuestion.Find(
+            "Two points are open.\n\n> [!QUESTION]\n> Keep the double order **as in Kiner**?\n>\n> - Keep it as in Kiner\n> - Prevent the `second` order\n");
+
+        Assert.Equal("Keep the double order as in Kiner?", q!.Text);
+        Assert.Equal(new[] { "Keep it as in Kiner", "Prevent the second order" }, q.Options);
+    }
+
+    [Fact]
+    public void Question_block_counts_wherever_it_is()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> Which one?\n> 1. First\n> 2. Second\n\nI stop here until you answer.");
+
+        Assert.Equal("Which one?", q!.Text);
+        Assert.Equal(new[] { "First", "Second" }, q.Options);
+    }
+
+    [Fact]
+    public void Question_block_wins_over_a_last_paragraph_with_a_question_mark()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> Open the PR?\n> - Yes\n> - No\n\nOr shall I wait?");
+        Assert.Equal("Open the PR?", q!.Text);
+    }
+
+    [Fact]
+    public void Last_question_block_counts()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> First?\n\nText.\n\n> [!question]\n> Second?\n> - A");
+        Assert.Equal("Second?", q!.Text);
+        Assert.Equal(new[] { "A" }, q.Options);
+    }
+
+    [Fact]
+    public void Question_on_the_marker_line_and_without_a_question_mark()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION] I still need your answer about point 2.\n> - Keep\n> - Change");
+        Assert.Equal("I still need your answer about point 2.", q!.Text);
+        Assert.Equal(2, q.Options.Count);
+    }
+
+    [Fact]
+    public void Answer_continued_on_an_indented_line_stays_whole()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> Which?\n> - Keep it\n>   as it is\n> - Change it");
+        Assert.Equal(new[] { "Keep it as it is", "Change it" }, q!.Options);
+    }
+
+    [Fact]
+    public void Block_with_answers_only_gets_a_question()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> - Yes\n> - No");
+        Assert.Equal("Choose an answer.", q!.Text);
+        Assert.Equal(2, q.Options.Count);
+    }
+
+    [Fact]
+    public void Empty_block_or_one_in_a_code_block_does_not_count()
+    {
+        Assert.Null(OpenQuestion.Find("> [!QUESTION]\n\nDone."));
+        Assert.Null(OpenQuestion.Find("```\n> [!QUESTION]\n> Really?\n```\n\nDone."));
+    }
+
+    [Fact]
+    public void Plain_quote_is_not_a_question_block() =>
+        Assert.Null(OpenQuestion.Find("> Run this prompt?\n\nDone."));
+
+    [Fact]
+    public void Slash_command_is_not_offered_as_an_answer()
+    {
+        var q = OpenQuestion.Find("> [!QUESTION]\n> Start over?\n> - /clear\n> - Keep going");
+        Assert.Equal(new[] { "Keep going" }, q!.Options);
+    }
+
+    [Fact]
+    public void Answers_are_capped()
+    {
+        var items = string.Concat(System.Linq.Enumerable.Range(1, 9).Select(i => $"> - Answer {i}\n"));
+        var q = OpenQuestion.Find("> [!QUESTION]\n> Which?\n" + items);
+        Assert.Equal(OpenQuestion.MaxOptions, q!.Options.Count);
     }
 
     [Fact]

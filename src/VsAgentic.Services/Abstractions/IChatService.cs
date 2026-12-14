@@ -214,6 +214,31 @@ public interface IChatService
     event Action<FastModeStatus>? FastModeChanged;
 
     /// <summary>
+    /// Sets the advisor for the rest of this session: a model alias the CLI
+    /// offers for it, <see cref="Configuration.ClaudeAdvisor.Off"/>, or null to
+    /// leave it to the user's Claude Code settings. A running process takes it
+    /// from its next request; a process started later gets it before the first
+    /// message. Not stored anywhere, and the settings files do not change.
+    /// </summary>
+    void SetAdvisor(string? model);
+
+    /// <summary>What the user chose in this session; null when it is left to the settings.</summary>
+    string? AdvisorRequested { get; }
+
+    /// <summary>
+    /// The advisor as the CLI last reported it. It can differ from
+    /// <see cref="AdvisorRequested"/>: the CLI keeps the advisor off for a
+    /// model that cannot advise the session's model, and says so only here.
+    /// </summary>
+    AdvisorStatus Advisor { get; }
+
+    /// <summary>
+    /// Raised when <see cref="Advisor"/> changes. Raised on a background
+    /// thread; hosts must marshal to the UI thread.
+    /// </summary>
+    event Action<AdvisorStatus>? AdvisorChanged;
+
+    /// <summary>
     /// Raised when the underlying CLI returned an authentication / login-required
     /// error. The string argument is the original error text from the CLI so the
     /// host can surface it to the user. Hosts should respond by showing a login
@@ -285,6 +310,17 @@ public interface IChatService
     /// must marshal to the UI thread.
     /// </summary>
     event Action<string, FileChange>? StepFileChanged;
+
+    /// <summary>
+    /// Raised with the CLI's one-line summary of what a running subagent is
+    /// doing, e.g. "Reading StreamJsonProtocol.cs". Arrives about every 30
+    /// seconds while the subagent runs, in the foreground or the background.
+    /// Arguments: the task id (as in <see cref="BackgroundTasks"/>), the id of
+    /// the Agent step that started it, and the summary. Can fire between
+    /// turns. Raised on a background thread; hosts must marshal to the UI
+    /// thread.
+    /// </summary>
+    event Action<string, string, string>? TaskProgressSummary;
 
     /// <summary>
     /// Moves the command or subagent of a running step to the background. The

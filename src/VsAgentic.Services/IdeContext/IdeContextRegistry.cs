@@ -92,6 +92,25 @@ public sealed class IdeContextRegistry
         SetGroupEnabled(IdeToolGroups.DebuggerValues, level == DebuggerAccessLevel.WhereItStoppedAndValues);
     }
 
+    /// <summary>
+    /// The chat's conversation was cleared. Providers that show something of
+    /// it in Visual Studio remove it (<see cref="IConversationIdeState"/>).
+    /// </summary>
+    public void ConversationCleared()
+    {
+        foreach (var state in _providers.OfType<IConversationIdeState>())
+        {
+            try
+            {
+                state.ConversationCleared();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[IdeContext] {Provider} could not clear its state", state.GetType().Name);
+            }
+        }
+    }
+
     /// <summary>The tool behind a name as the CLI reports it (with or without the MCP prefix).</summary>
     public IdeTool? Find(string name)
     {

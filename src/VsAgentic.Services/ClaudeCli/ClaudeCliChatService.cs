@@ -360,8 +360,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 _permissionRestartPending = false;
                 _promptsRestartPending = false;
                 // What the process was started with, so switching it back
-                // before the next message needs no restart.
-                lock (_permissionLock) _promptsAtStart = _options.DenyPermissionPrompts;
+                // before the next message needs no restart. The host's value,
+                // not the switch: a CLI too old for the flag runs with prompts
+                // although the switch is on.
+                lock (_permissionLock) _promptsAtStart = _host.PermissionPromptsDenied;
 
                 _control = NewControlChannel();
                 _capabilities = CliCapabilities.None;
@@ -381,6 +383,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 // The note belongs to this process: one an earlier process
                 // left unsent does not describe it, so none replaces it too.
                 Volatile.Write(ref _promptsBackNote, TakePromptsBackNote(freshProcess: true));
+                TellIfCliTooOldForUnattended();
             }
             return !wasRunning;
         }
@@ -388,6 +391,31 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _startLock.Release();
         }
+    }
+
+    // The CLI version the chat was last told about; once per version.
+    private Version? _toldCliTooOld;
+
+    /// <summary>
+    /// The switch is on, but the CLI does not know the flag, so the process
+    /// runs with approval prompts. Says so once, in the chat.
+    /// </summary>
+    private void TellIfCliTooOldForUnattended()
+    {
+        if (_host.CliTooOldForDenyingPrompts is not { } version || Equals(_toldCliTooOld, version)) return;
+        _toldCliTooOld = version;
+
+        var item = new OutputItem
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            ToolName = "ClaudeCli",
+            Title = "Run unattended needs a newer Claude Code",
+            Status = OutputItemStatus.Info,
+            Body = $"Claude Code {version} cannot skip approval prompts; that needs {CliVersion.PermissionPromptsFlag} or later. "
+                 + "Claude asks for approval as usual. Run `claude update` in a terminal, then turn Run unattended off and on again.",
+        };
+        _outputListener.OnStepStarted(item);
+        _outputListener.OnStepCompleted(item);
     }
 
     // ── Side questions (/btw) ─────────────────────────────────────────────
@@ -2483,6 +2511,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         _lastInit = init;
 
+        // The next start checks its flags against this, also after an update.
+        CliVersion.Report(_options.ClaudeCliPath, init.Version);
+
         if (init.SlashCommands is not null)
             SetCommandNames(init.SlashCommands, init.TerminalSlashCommands);
 
@@ -4538,7 +4569,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         if (!freshProcess) return null;
         lock (_permissionLock)
         {
-            if (_options.DenyPermissionPrompts)
+            // What the process got, not the switch: a CLI too old for the
+            // flag runs with prompts although the switch is on.
+            if (_host.PermissionPromptsDenied)
             {
                 _ranWithoutPrompts = true;
                 return null;

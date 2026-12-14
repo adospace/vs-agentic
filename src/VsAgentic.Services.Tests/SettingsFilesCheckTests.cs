@@ -16,7 +16,7 @@ namespace VsAgentic.Services.Tests;
 /// fine. CLAUDE_CONFIG_DIR points at an empty folder, so the user's own
 /// settings do not take part.
 /// </summary>
-[Collection(nameof(SettingsFilesCheckTests))]
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed class SettingsFilesCheckTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "vsagentic-settings-check-" + Guid.NewGuid().ToString("N"));

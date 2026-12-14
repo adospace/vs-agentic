@@ -55,6 +55,12 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 - Open multiple chat sessions simultaneously as floating or docked tool windows
 - Each session maintains its own independent conversation history and AI context
 
+### 🎙️ Dictation
+- Click the microphone at the right edge of the prompt box, speak, and click it again. The text goes in at the caret.
+- **Ctrl+Shift+M** starts and stops dictation anywhere in the chat window. You can change the shortcut in the options.
+- A recording can be up to 55 seconds long. A recording shorter than a second is dropped.
+- Dictation is off until you choose a speech provider. See [Set up dictation](#5-set-up-dictation-optional).
+
 ---
 
 ## 📋 Requirements
@@ -114,6 +120,27 @@ If you see a response from Claude, you're all set.
 
 - If `claude` is not on your PATH, go to **Tools → Options → VsAgentic → General** and set **Claude CLI Path** to the full path (e.g. `C:\Users\<you>\AppData\Roaming\npm\claude.cmd`)
 
+### 5. Set up dictation (optional)
+
+Dictation needs a speech provider. Claude does not turn speech into text, so the recording goes to the provider you choose. Go to **Tools → Options → VsAgentic → Dictation** and set **Provider**. Until you set one, the microphone button opens this page.
+
+| Provider | What you need | Cost and privacy |
+|----------|---------------|------------------|
+| **OpenAI** | An API key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | Paid to OpenAI by usage, separately from your Claude subscription. The recording goes to OpenAI |
+| **AzureSpeech** | A **Foundry** (AI Services) or **Speech** resource in the [Azure portal](https://portal.azure.com). Copy a key from **Resource Management → Keys and Endpoint**, and the region from **Location** under **Resource Management → Properties** | Paid to Microsoft by usage. Azure also has a free tier with a monthly limit. The recording goes to Azure |
+| **OpenAICompatible** | A server with the OpenAI transcription API, for example [Speaches](https://github.com/speaches-ai/speaches) (faster-whisper) or [LocalAI](https://localai.io) | A server on your computer is free, and the recording stays on the computer |
+| **WindowsSpeech** | Nothing. It uses the speech recognizer installed in Windows | Free, and the recording stays on the computer. It knows only the languages added under **Settings → Time & language → Speech**. A fresh Windows has English only. It writes without capitals or punctuation |
+
+Then fill in the fields your provider uses:
+
+- **API key**: OpenAI, AzureSpeech, and a compatible server that requires a key. VsAgentic stores the key in Windows Credential Manager, not in the Visual Studio settings.
+- **Azure region**: AzureSpeech only, for example `westeurope`.
+- **Endpoint**: OpenAICompatible only. Give the base URL up to and including the version, for example `http://localhost:8000/v1`. VsAgentic adds `/audio/transcriptions`.
+- **Model**: OpenAI and OpenAICompatible. Leave it empty for `gpt-4o-transcribe` on OpenAI and `whisper-1` on a compatible server. Many local servers do not know `whisper-1`. Enter the model name your server uses, for example `Systran/faster-whisper-small` on Speaches.
+- **Language**: the language you speak, for example `en`, `de` or `sl`. Leave it empty to detect the language automatically. AzureSpeech does not detect the language and uses `en-US` when the field is empty.
+
+To test the setup, click the microphone and say a sentence.
+
 ### Open VsAgentic
 
 Go to **View → Other Windows → VsAgentic** to open a new chat session.
@@ -128,6 +155,13 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 | **"Invalid API key"** | A Claude Code settings file sets an API key: `ANTHROPIC_API_KEY` in its `env` block, or `apiKeyHelper`. VsAgentic clears the `ANTHROPIC_API_KEY` environment variable, but the CLI applies these settings after that | Remove `ANTHROPIC_API_KEY` from `env` and remove `apiKeyHelper` in `%USERPROFILE%\.claude\settings.json` and in `.claude\settings.json` / `.claude\settings.local.json` of the solution folder, then start a new chat — VsAgentic uses subscription auth, not API keys |
 | **"Failed to start Claude CLI"** | The `claude` command was not found | Install the CLI with `npm install -g @anthropic-ai/claude-code`, or set the full path in **Tools → Options → VsAgentic** |
 | **Update banner keeps appearing after upgrading** | Visual Studio may keep stale extension directories from a previous version and continue loading old files | Close VS, go to `%LOCALAPPDATA%\Microsoft\VisualStudio\<instance>\Extensions\`, delete any old VsAgentic folders (check `extension.vsixmanifest` inside each to identify the version), and restart VS |
+| **The microphone button opens the options** | No speech provider is chosen | Set **Provider** in **Tools → Options → VsAgentic → Dictation** (see [Set up dictation](#5-set-up-dictation-optional)) |
+| **"The microphone recorded only silence"** or **"The microphone could not be opened"** | Windows blocks the microphone for desktop apps, the microphone is muted, or another program is using it | In **Settings → Privacy & security → Microphone**, turn on **Microphone access** and **Let desktop apps access your microphone**. VsAgentic offers to open this page |
+| **"No microphone was found."** | Windows has no recording device | Connect a microphone and check that it appears under **Settings → System → Sound → Input** |
+| **"The speech service answered 401"** or **"Azure Speech answered 401"** | The API key is wrong or missing | Enter the key again in **Tools → Options → VsAgentic → Dictation**. For Azure, check that **Azure region** matches the resource |
+| **"Could not reach the speech service"** | The endpoint is wrong, or the local server is not running | Check **Endpoint**. It ends with the version, for example `/v1` |
+| **"Windows has no speech recognizer for …"** | The language is not installed in Windows | Add it under **Settings → Time & language → Speech**, or choose another provider |
+| **OpenAI writes Slovenian in Cyrillic** | The model guessed the script | Set **Language** to `sl`. VsAgentic then sends a Slovenian sample sentence with the recording. You can also write your own sample text in **Prompt** |
 
 ---
 
@@ -172,7 +206,8 @@ VsAgentic.sln
 ## 🔒 Privacy & Security
 
 - Your code is sent to **Anthropic** via the Claude Code CLI to fulfill requests. Review [Anthropic's privacy policy](https://www.anthropic.com/privacy) before use on sensitive or proprietary codebases.
-- **No API keys are stored or required.** Authentication is handled entirely by the Claude Code CLI via your Claude subscription.
+- **No Claude API keys are stored or required.** Authentication is handled entirely by the Claude Code CLI via your Claude subscription.
+- **Dictation** sends each recording to the speech provider you choose, and to no one else. With OpenAI or Azure Speech the recording leaves your machine. With WindowsSpeech or a local server it stays on the computer. The provider key is stored in Windows Credential Manager under your account.
 - Session history (messages) is stored **locally** in `%AppData%\VsAgentic\` and never leaves your machine.
 
 ---

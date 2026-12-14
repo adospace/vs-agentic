@@ -253,6 +253,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _logger.LogError(ex, "[ClaudeCli] Failed to start CLI process");
             EmitFatalError(DescribeStartFailure(ex));
+            if (IsCliNotFound(ex)) RaiseCliNotFound();
             yield break;
         }
 
@@ -319,8 +320,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     // of that process would time out.
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
-    // The note for the next message after a fresh process. A side question
-    // can start the process; the message after it still needs the note.
+    // The note for the next message after a fresh process, set by every
+    // start. A side question can start the process; the message after it
+    // still needs the note.
     private string? _promptsBackNote;
 
     /// <summary>
@@ -372,8 +374,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             if (!wasRunning)
             {
                 InitializeProcess();
-                if (TakePromptsBackNote(freshProcess: true) is { } note)
-                    Volatile.Write(ref _promptsBackNote, note);
+                // The note belongs to this process: one an earlier process
+                // left unsent does not describe it, so none replaces it too.
+                Volatile.Write(ref _promptsBackNote, TakePromptsBackNote(freshProcess: true));
             }
             return !wasRunning;
         }
@@ -805,6 +808,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _ = InitializeProcessAsync();
         if (_fastModeRequested)
             _ = SendFastModeAsync(true);
+        // The advisor too, the same way.
+        if (_advisorRequested is { } advisor)
+            _ = SendAdvisorAsync(advisor);
     }
 
     // Longer than other requests: nothing waits for this answer, and the
@@ -902,20 +908,12 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             var missing = SharedInstructionsFile.FindNotLoaded(folder, loaded);
             if (missing is null) return;
 
-            // With no CLAUDE.md the CLI reads AGENTS.md by itself. Not loaded
-            // then means the user's settings leave project files out, and a
-            // new CLAUDE.md with an import would be left out the same way.
-            if (!SharedInstructionsFile.HasClaudeMd(folder))
+            // No CLAUDE.md, CLAUDE.md a link to AGENTS.md, or the import is
+            // already there: project files are off, and an import line would
+            // not help.
+            if (SharedInstructionsFile.WhyNoNotice(folder, missing) is { } why)
             {
-                _logger.LogInformation("[ClaudeCli] {File} is not loaded and there is no CLAUDE.md: project instruction files are off", missing);
-                return;
-            }
-
-            // Imported but still not loaded: the user's settings leave project
-            // files out, and another import line would not change that.
-            if (SharedInstructionsFile.HasImport(SharedInstructionsFile.ChooseClaudeMd(folder), missing))
-            {
-                _logger.LogInformation("[ClaudeCli] {File} is imported but the CLI did not load it", missing);
+                _logger.LogInformation("[ClaudeCli] {File} is not loaded and {Why}", missing, why);
                 return;
             }
 
@@ -1012,6 +1010,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _logger.LogDebug("[ClaudeCli] get_settings failed: {Error}", reply.Error ?? "empty answer");
             SetAppliedEffort(null);
+            SetAdvisorStatus(AdvisorStatus.Unknown);
             return;
         }
 
@@ -1023,6 +1022,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         SetAppliedEffort(effort);
 
         ReportSettingsErrors(CliSettingsError.ReadAll(body));
+        // The same answer says which advisor the CLI uses: a model that
+        // cannot advise the session's model stays off without an error.
+        SetAdvisorStatus(AdvisorStatus.Read(body));
     }
 
     // ── Settings files ────────────────────────────────────────────────────
@@ -1112,6 +1114,62 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         try { AppliedEffortChanged?.Invoke(effort); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] AppliedEffortChanged handler threw"); }
+    }
+
+    // ── Advisor ───────────────────────────────────────────────────────────
+    // As with fast mode, the request is kept apart from what the CLI reports.
+    // The request lasts for the session and goes to every new process as a
+    // flag setting, so the user's settings files never change. The status is
+    // read back with get_settings (RefreshAppliedEffortAsync), because
+    // apply_flag_settings answers success also for a model the CLI then does
+    // not use.
+
+    private volatile string? _advisorRequested;
+    private AdvisorStatus _advisor = AdvisorStatus.Unknown;
+
+    public string? AdvisorRequested => _advisorRequested;
+
+    public AdvisorStatus Advisor => _advisor;
+
+    public event Action<AdvisorStatus>? AdvisorChanged;
+
+    public void SetAdvisor(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) model = null;
+        if (string.Equals(_advisorRequested, model, StringComparison.OrdinalIgnoreCase)) return;
+
+        // Null is sent too, while a process runs: it removes the override this
+        // session sent before. A new process has no override to remove.
+        _advisorRequested = model;
+
+        if (_host.IsRunning)
+            _ = SendAdvisorAsync(model);
+        else
+            _logger.LogInformation("[ClaudeCli] Advisor set to {Model}; applies when the CLI starts", model ?? "(settings)");
+    }
+
+    private async Task SendAdvisorAsync(string? model)
+    {
+        EnsureDispatcherStarted();
+        var reply = await _control.SendAsync(requestId => StreamJsonProtocol.BuildAdvisor(requestId, model))
+            .ConfigureAwait(false);
+
+        if (reply.Succeeded)
+            _logger.LogInformation("[ClaudeCli] Advisor {Model} sent to the CLI", model ?? "(settings)");
+        else
+            _logger.LogWarning("[ClaudeCli] CLI did not take advisor {Model}: {Error}", model ?? "(settings)", reply.Error);
+
+        await RefreshAppliedEffortAsync().ConfigureAwait(false);
+    }
+
+    private void SetAdvisorStatus(AdvisorStatus status)
+    {
+        if (_advisor.SameAs(status)) return;
+        _advisor = status;
+        _logger.LogInformation("[ClaudeCli] Advisor: {Status}", status);
+
+        try { AdvisorChanged?.Invoke(status); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] AdvisorChanged handler threw"); }
     }
 
     private async Task DispatchEventAsync(JsonElement evt)
@@ -1336,6 +1394,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 HandleNotification(evt);
                 return;
 
+            case "permission_check_status":
+                HandlePermissionCheckStatus(evt);
+                return;
+
+            case "permission_denied":
+                HandlePermissionDenied(evt);
+                return;
+
             case "local_command_output":
                 HandleLocalCommandOutput(evt);
                 return;
@@ -1352,6 +1418,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
             case "task_updated":
                 HandleTaskUpdated(evt);
+                return;
+
+            case "task_progress":
+                HandleTaskProgress(evt);
                 return;
 
             case "task_notification":
@@ -1476,6 +1546,24 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             subagent.InBackground = true;
 
         MarkStepInBackground(stepId!);
+    }
+
+    public event Action<string, string, string>? TaskProgressSummary;
+
+    // A running subagent reports progress after each tool call it makes, and
+    // about every 30 seconds with a summary as well (asked for in
+    // initialize). Only the summary is passed on: the tool calls are in the
+    // transcript already, under the Agent step.
+    private void HandleTaskProgress(JsonElement evt)
+    {
+        var summary = CliProcessInfo.ReadString(evt, "summary");
+        var taskId = CliProcessInfo.ReadString(evt, "task_id");
+        var toolUseId = CliProcessInfo.ReadString(evt, "tool_use_id");
+        if (string.IsNullOrWhiteSpace(summary) || taskId is null || toolUseId is null) return;
+
+        _logger.LogInformation("[ClaudeCli] Task {Id} progress: {Summary}", taskId, summary);
+        try { TaskProgressSummary?.Invoke(taskId, toolUseId, summary!.Trim()); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] TaskProgressSummary handler threw"); }
     }
 
     private void MarkStepInBackground(string stepId)
@@ -1876,6 +1964,16 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _logger.LogInformation("[ClaudeCli] CLI {Level}: {Content}", level ?? "informational", content);
         if (string.IsNullOrWhiteSpace(content) || level == "info") return;
 
+        // The CLI repeats this warning at every start of the process. It is
+        // advice about the setup, not a failure of the turn: once per chat.
+        if (AutoModeUnchecked.IsCheckEndsNotice(evt))
+        {
+            if (_checkEndsNoticeShown) return;
+            _checkEndsNoticeShown = true;
+            EmitNotice(content!, null, OutputItemStatus.Info);
+            return;
+        }
+
         var stopped = evt.TryGetProperty("prevent_continuation", out var pc) && pc.ValueKind == JsonValueKind.True;
 
         // A blocked prompt names its reason on its own; the content wraps it in
@@ -1892,6 +1990,61 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         EmitNotice(content!, title,
             level == "warning" || stopped ? OutputItemStatus.Error : OutputItemStatus.Info);
+    }
+
+    // Set once the warning that auto mode's local check ends has been shown.
+    private bool _checkEndsNoticeShown;
+
+    // Calls that auto mode refused because its check could not run, by
+    // tool_use_id, from permission_denied until the call's tool result marks
+    // the step. Touched on the dispatch loop only.
+    private readonly HashSet<string> _uncheckedCalls = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Auto mode checks a call before it runs. While the check is open the
+    /// step's title says so: a refused call is checked again, about 10 s in
+    /// all, with no other sign in the chat.
+    /// </summary>
+    private void HandlePermissionCheckStatus(JsonElement evt)
+    {
+        var id = CliProcessInfo.ReadString(evt, "tool_use_id");
+        if (id is null || OpenToolStep(id) is not { } step) return;
+
+        var checking = CliProcessInfo.ReadString(evt, "status") == "checking";
+        var marked = step.Title.EndsWith(AutoModeUnchecked.CheckingSuffix, StringComparison.Ordinal);
+        if (checking == marked) return;
+
+        step.Title = checking
+            ? step.Title + AutoModeUnchecked.CheckingSuffix
+            : step.Title.Substring(0, step.Title.Length - AutoModeUnchecked.CheckingSuffix.Length);
+        _outputListener.OnStepUpdated(step);
+    }
+
+    /// <summary>
+    /// Notes a call that auto mode refused without a check. The tool result
+    /// that follows closes its step, and <see cref="NoteNotRun"/> reads the
+    /// note there. The CLI sends this event only when it asks the host over
+    /// stdio; with the MCP permission tool the result text is the only sign.
+    /// </summary>
+    private void HandlePermissionDenied(JsonElement evt)
+    {
+        if (!AutoModeUnchecked.TryReadDenial(evt, out var id)) return;
+        _logger.LogInformation("[ClaudeCli] Auto mode could not check {Tool}: {Message}",
+            CliProcessInfo.ReadString(evt, "tool_name"), CliProcessInfo.ReadString(evt, "message"));
+        _uncheckedCalls.Add(id);
+    }
+
+    /// <summary>The open tool step of the main turn or of a subagent.</summary>
+    private OutputItem? OpenToolStep(string toolUseId)
+    {
+        if (RunningTurn()?.ToolItem is { } item && item.Id == toolUseId && item.Status == OutputItemStatus.Pending)
+            return item;
+        foreach (var subagent in _subagents.Values)
+        {
+            if (subagent.ToolItem is { } sub && sub.Id == toolUseId && sub.Status == OutputItemStatus.Pending)
+                return sub;
+        }
+        return null;
     }
 
     private void HandleNotification(JsonElement evt)
@@ -2349,10 +2502,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     /// <summary>
     /// Shows the MCP servers the CLI could not connect. Our own server comes
-    /// first: without it a tool that needs approval cannot ask, and the CLI
-    /// ends with "MCP tool mcp__vsagentic__approval_prompt … not found" at the
-    /// first such tool, with no result event. The others matter only when the
-    /// user's own servers are loaded (see <see cref="VsAgenticOptions.UseClaudeMcpServers"/>).
+    /// first: without it Claude has no IDE tools. The others matter only when
+    /// the user's own servers are loaded (see <see cref="VsAgenticOptions.UseClaudeMcpServers"/>).
     /// </summary>
     private void ReportMcpServers(CliInitEvent init)
     {
@@ -2391,7 +2542,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             var reasons = await ReadMcpErrorsAsync(control).ConfigureAwait(false);
             if (reportOurs)
-                EmitError("Permission server not connected", DescribePermissionServerProblem(ours, reasons));
+                EmitError("Visual Studio tools not connected", DescribePermissionServerProblem(ours, reasons));
             if (newOthers.Count > 0 || newErrors.Count > 0)
             {
                 var signInOnly = newErrors.Count == 0 && newOthers.All(s => s.NeedsSignIn);
@@ -2431,13 +2582,13 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     private static string DescribePermissionServerProblem(CliMcpServer ours, IReadOnlyDictionary<string, string> reasons)
     {
         var sb = new StringBuilder();
-        sb.Append("VsAgentic's permission server (MCP server `").Append(ours.Name)
-          .Append("`) did not connect to the Claude CLI. Status: ").Append(ours.Status);
+        sb.Append("VsAgentic's MCP server `").Append(ours.Name)
+          .Append("` did not connect to the Claude CLI. Status: ").Append(ours.Status);
         if (reasons.TryGetValue(ours.Name, out var reason))
             sb.Append(" (").Append(MarkdownText.Escape(reason)).Append(')');
         sb.AppendLine(".");
         sb.AppendLine();
-        sb.AppendLine("Tools that need your approval cannot ask for it, and the CLI stops at the first one.");
+        sb.AppendLine("Claude cannot use the Visual Studio tools (Error List, editor, symbols, debugger) in this chat. Permission requests still work.");
         sb.AppendLine();
         sb.Append("The server writes its log to `")
           .Append(Path.Combine(ClaudeCliProcessHost.HelperLogDirectory, "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log"))
@@ -2631,10 +2782,69 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 case "tool_result":
                     HandleToolResultBlock(stream, block);
                     break;
+
+                case "server_tool_use":
+                    HandleServerToolUseBlock(stream, block);
+                    break;
+
+                case "advisor_tool_result":
+                    HandleAdvisorResultBlock(stream, block);
+                    break;
             }
         }
         stream.LastEventAt = DateTime.UtcNow;
     }
+
+    // ── Advisor steps ─────────────────────────────────────────────────────
+    // The API runs the advisor itself, so a call is not a tool_use: it comes
+    // as a server_tool_use block named "advisor", and its answer as an
+    // advisor_tool_result block in the next event of the same message
+    // (measured on CLI 2.1.332). The CLI runs nothing and asks no approval.
+
+    /// <summary>The server tool's name.</summary>
+    internal const string AdvisorToolName = "advisor";
+
+    private const string AdvisorStepName = "Advisor";
+
+    private void HandleServerToolUseBlock(StepStream turn, JsonElement block)
+    {
+        // Other server tools have no step of their own, as before.
+        if (CliProcessInfo.ReadString(block, "name") != AdvisorToolName) return;
+
+        FinalizeThinkingItem(turn);
+        FinalizeResponseItem(turn);
+        FinalizeToolItem(turn);
+
+        var item = new OutputItem
+        {
+            Id = CliProcessInfo.ReadString(block, "id") ?? Guid.NewGuid().ToString("N"),
+            ToolName = AdvisorStepName,
+            Title = "Asking the advisor" + AdvisorNameSuffix(),
+            Status = OutputItemStatus.Pending,
+            ParentId = turn.ParentId
+        };
+        _outputListener.OnStepStarted(item);
+        turn.ToolItem = item;
+    }
+
+    private void HandleAdvisorResultBlock(StepStream turn, JsonElement block)
+    {
+        var item = turn.ToolItem;
+        if (item is null || item.ToolName != AdvisorStepName
+            || item.Id != CliProcessInfo.ReadString(block, "tool_use_id"))
+            return;
+
+        var (ok, body) = AdvisorStep.ReadResult(block);
+        item.Status = ok ? OutputItemStatus.Success : OutputItemStatus.Error;
+        item.Title = (ok ? "Asked the advisor" : "The advisor did not answer") + AdvisorNameSuffix();
+        item.Body = body;
+        item.Delta = null;
+        _outputListener.OnStepCompleted(item);
+        turn.ToolItem = null;
+    }
+
+    private string AdvisorNameSuffix() =>
+        _advisor.Model is { } model ? $" ({ClaudeAdvisor.DisplayName(model, ClaudeModelCatalog.Reported)})" : "";
 
     private void HandleThinkingBlock(StepStream turn, JsonElement block)
     {
@@ -2724,11 +2934,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         var toolName = block.TryGetProperty("name", out var np) ? np.GetString() ?? "tool" : "tool";
         var toolId = block.TryGetProperty("id", out var ip) ? ip.GetString() ?? "" : "";
 
-        // The MCP permission tool call is internal plumbing — hide from the UI.
-        if (toolName == "mcp__vsagentic__approval_prompt")
-            return Task.CompletedTask;
-
-        // AskUserQuestion is gathered up-front via the permission pipe (the
+        // AskUserQuestion is gathered up-front via the permission request (the
         // host returns answers in updatedInput). Both the tool_use and the
         // CLI-emitted tool_result are noise in the UI step list — skip them.
         if (toolName == "AskUserQuestion")
@@ -2877,7 +3083,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
     /// <summary>
     /// Says in a failed step that it did not run because auto mode blocked it
-    /// (and why), or because it would have waited for approval. Without this
+    /// (and why), because auto mode could not check it, or because it would
+    /// have waited for approval. Without this
     /// the step shows its input and the error mark only, which reads as if
     /// the command had run and failed.
     /// </summary>
@@ -2885,7 +3092,11 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         var text = resultBlock.TryGetProperty("content", out var cp) ? ExtractToolResultText(cp) : "";
         string line;
-        if (AutoModeBlock.TryReadReason(text, out var reason))
+        if (_uncheckedCalls.Remove(step.Id) || AutoModeUnchecked.IsUncheckedResult(text))
+        {
+            line = AutoModeUnchecked.BodyLine;
+        }
+        else if (AutoModeBlock.TryReadReason(text, out var reason))
         {
             _logger.LogInformation("[ClaudeCli] Auto mode blocked {Tool}: {Reason}", step.ToolName, reason);
             line = AutoModeBlock.BodyLine(reason);
@@ -3094,6 +3305,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         }
         EndSubagents(includeBackground: false);
         ReadContextWindow(evt);
+        // A refused call's tool result follows its permission_denied at once;
+        // one still listed here had no step to mark.
+        _uncheckedCalls.Clear();
 
         // A synthetic error message counts even if the result is not flagged:
         // its text was held back from the transcript and has to land somewhere.
@@ -3108,6 +3322,15 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _logger.LogInformation("[ClaudeCli] Interrupted turn ended ({Reason})",
                 CliProcessInfo.ReadString(evt, "terminal_reason") ?? "no reason given");
+        }
+        // Auto mode could not check some calls, and that is the only error
+        // (CLI 2.1.337+). The turn itself finished and Claude's reply, which
+        // the result repeats, is already in the chat; what is left to say is
+        // what to do about the calls.
+        else if (isError && turn.ApiError == null && AutoModeUnchecked.TryReadResultNotice(evt, out var notice))
+        {
+            _logger.LogInformation("[ClaudeCli] Turn ended with unchecked actions: {Notice}", notice);
+            EmitNotice(notice, AutoModeUnchecked.NoticeTitle, OutputItemStatus.Info);
         }
         else if (isError)
         {
@@ -3212,8 +3435,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         if (turn.ToolItem.Status == OutputItemStatus.Pending)
         {
             // A plan still open here got no answer: the turn was stopped
-            // while it waited. It was neither approved nor sent back.
-            CompleteToolItem(turn, turn.ToolItem.ToolName == PlanToolName
+            // while it waited. It was neither approved nor sent back. Nor
+            // did an advisor call still open here bring its answer.
+            CompleteToolItem(turn, turn.ToolItem.ToolName is PlanToolName or AdvisorStepName
                 ? OutputItemStatus.Info
                 : OutputItemStatus.Success);
         }
@@ -3228,6 +3452,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         var item = turn.ToolItem;
         if (item == null) return;
+
+        // A check that never said "done" (the turn was stopped during it)
+        // must not leave the finished step saying that auto mode checks it.
+        if (item.Title.EndsWith(AutoModeUnchecked.CheckingSuffix, StringComparison.Ordinal))
+        {
+            item.Title = item.Title.Substring(0, item.Title.Length - AutoModeUnchecked.CheckingSuffix.Length);
+            _outputListener.OnStepUpdated(item);
+        }
 
         item.Status = status;
         item.Title = CompletedTitle(item);
@@ -3245,6 +3477,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         if (item.ToolName == "Agent")
             return item.Title;
+        // Closed without its answer: the turn was stopped while it waited.
+        if (item.ToolName == AdvisorStepName)
+            return "Asked the advisor";
         if (item.ToolName.StartsWith(IdeContextRegistry.McpToolPrefix, StringComparison.Ordinal) &&
             IdeContext?.Find(item.ToolName) is { } ideTool)
         {
@@ -3306,10 +3541,19 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         if (!string.IsNullOrEmpty(workingDirectory) && !Directory.Exists(workingDirectory))
             return $"Failed to start Claude CLI: the working directory '{workingDirectory}' does not exist.";
 
-        if (ex is Win32Exception { NativeErrorCode: ErrorFileNotFound or ErrorPathNotFound })
-            return $"Failed to start Claude CLI: {ex.Message}\n\nMake sure 'claude' is installed and on your PATH.\nInstall with: npm install -g @anthropic-ai/claude-code";
+        if (IsCliNotFound(ex))
+            return $"Failed to start Claude CLI: {ex.Message}\n\nClaude Code is not installed, or Visual Studio does not see it on PATH. " +
+                   "The setup check below can install it or point VsAgentic to it.";
 
         return $"Failed to start Claude CLI: {ex.Message}";
+    }
+
+    /// <summary>The executable is missing, not the working directory.</summary>
+    private bool IsCliNotFound(Exception ex)
+    {
+        var workingDirectory = _options.WorkingDirectory;
+        if (!string.IsNullOrEmpty(workingDirectory) && !Directory.Exists(workingDirectory)) return false;
+        return ex is Win32Exception { NativeErrorCode: ErrorFileNotFound or ErrorPathNotFound };
     }
 
     private static string DescribeExit(CliProcessExitedException exit)
@@ -4060,6 +4304,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
             // Read again when the process starts.
             SetAppliedEffort(null);
+            SetAdvisorStatus(AdvisorStatus.Unknown);
         }
 
         // The model reported so far no longer describes what the next turn runs
@@ -4126,7 +4371,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 includeEffort ? effort ?? "(cli default)" : "(unchanged)");
 
             // A new model can change the effort in force: a level it does not
-            // support is lowered, and one without effort sends none.
+            // support is lowered, and one without effort sends none. It can
+            // also turn the advisor off, for a model it cannot advise.
             await RefreshAppliedEffortAsync().ConfigureAwait(false);
             return;
         }
@@ -4435,6 +4681,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // The request stays: it is the user's choice for the session, and the
         // next process gets it. The status comes from that process.
         SetFastModeStatus(FastModeStatus.Unknown);
+        // The advisor request stays as well.
+        SetAdvisorStatus(AdvisorStatus.Unknown);
         RaiseUsageChanged();
     }
 

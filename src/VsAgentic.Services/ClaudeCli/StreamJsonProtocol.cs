@@ -312,6 +312,21 @@ internal static class StreamJsonProtocol
         });
 
     /// <summary>
+    /// Build the request that sets the advisor for the running process:
+    /// <c>apply_flag_settings {advisorModel}</c>. A model alias turns it on,
+    /// <see cref="Configuration.ClaudeAdvisor.Off"/> turns it off, and null
+    /// removes the override so the user's settings files decide again. Nothing
+    /// is written to those files.
+    /// </summary>
+    public static string BuildAdvisor(string requestId, string? model) =>
+        BuildControlRequest(requestId, "apply_flag_settings", w =>
+        {
+            w.WriteStartObject("settings");
+            WriteStringOrNull(w, "advisorModel", model);
+            w.WriteEndObject();
+        });
+
+    /// <summary>
     /// Build the answer to a control request the CLI sent us:
     /// <c>{"type":"control_response","response":{"subtype":"success","request_id":…,"response":{…}}}</c>.
     /// <paramref name="writeFields"/> writes the fields of the inner response.

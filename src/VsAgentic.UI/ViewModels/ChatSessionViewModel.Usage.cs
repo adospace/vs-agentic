@@ -244,7 +244,9 @@ public partial class ChatSessionViewModel
     }
 
     public string ModelPickerTooltip =>
-        $"Model: {ModelDisplay}\nModel, reasoning effort and Fast mode for this chat.\n"
+        $"Model: {ModelDisplay}\n"
+        + (AdvisorName is { } advisor ? $"Advisor: {advisor}\n" : "")
+        + "Model, reasoning effort, Fast mode and advisor for this chat.\n"
         + "Changes take effect on the next request, also during a reply.";
 
     /// <summary>Under the effort buttons: what Default stands for, or why a level is faded.</summary>
@@ -359,6 +361,8 @@ public partial class ChatSessionViewModel
         FastModeStatus = chatService.FastMode;
         IsFastModeOn = chatService.FastModeRequested;
 
+        InitializeAdvisor(chatService);
+
         ClaudeModelCatalog.ReportedChanged += OnReportedModelsChanged;
         // The list may have arrived between building ours and subscribing.
         if (!ReferenceEquals(_modelOptionsSource, ClaudeModelCatalog.Reported))
@@ -426,7 +430,12 @@ public partial class ChatSessionViewModel
         }
     }
 
-    private void OnReportedModelsChanged(IReadOnlyList<ClaudeModelInfo> models) => Dispatch(RebuildModelOptions);
+    private void OnReportedModelsChanged(IReadOnlyList<ClaudeModelInfo> models) => Dispatch(() =>
+    {
+        RebuildModelOptions();
+        // The advisor buttons take their names from the same list.
+        RebuildAdvisorOptions();
+    });
 
     /// <summary>
     /// Replaces the rows with the list the CLI reported, keeping the selection

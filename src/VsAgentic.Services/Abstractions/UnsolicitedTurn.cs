@@ -35,11 +35,17 @@ public enum UnsolicitedTurnSource
 /// The task still runs: the turn reports one line of a <c>Monitor</c>, and
 /// more such turns follow.
 /// </param>
+/// <param name="EndedStepId">
+/// For a turn the end of a task started: the id of the step that started the
+/// task, the same id the end of the task was reported with
+/// (<see cref="IChatService.StepBackgroundStateChanged"/>). Null otherwise.
+/// </param>
 public sealed record UnsolicitedTurn(
     UnsolicitedTurnSource Source,
     string? TaskDescription = null,
     bool IsMonitor = false,
-    bool TaskRuns = false)
+    bool TaskRuns = false,
+    string? EndedStepId = null)
 {
     public static readonly UnsolicitedTurn Unknown = new UnsolicitedTurn(UnsolicitedTurnSource.Unknown);
     public static readonly UnsolicitedTurn ScheduledCheck = new UnsolicitedTurn(UnsolicitedTurnSource.ScheduledCheck);

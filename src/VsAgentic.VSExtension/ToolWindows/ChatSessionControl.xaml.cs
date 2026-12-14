@@ -198,6 +198,9 @@ public partial class ChatSessionControl : UserControl
 
         viewModel.FileDiffRequested += OnFileDiffRequested;
 
+        viewModel.MessageProgressSummarySet += (id, summary) =>
+            _ = ChatWebView.SetStepProgressAsync(id, summary);
+
         viewModel.MessageCompleted += (id) =>
             _ = ChatWebView.CompleteMessageAsync(id);
 

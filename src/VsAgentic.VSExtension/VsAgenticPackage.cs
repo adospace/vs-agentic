@@ -1020,6 +1020,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     };
                     session.PropertyChanged += onSessionChanged;
 
+                    // The session the user works in goes to the top of the list.
+                    viewModel.TurnStarted += () => _instance._sessionListViewModel?.OnTurnStarted(session);
+
                     // Sync generated title back to session list (plain title)
                     // and window caption (animated DisplayTitle with activity
                     // indicator prefix).

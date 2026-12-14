@@ -54,6 +54,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     private CancellationTokenSource? _sendCts;
 
+    /// <summary>
+    /// The CLI's guess at the next prompt, shown in grey in the empty input
+    /// box until a turn starts. Tab copies it into the box. Null when the CLI
+    /// made none.
+    /// </summary>
+    [ObservableProperty]
+    private string? _promptSuggestion;
+
     [ObservableProperty]
     private string _sessionTitle = "New Session";
 
@@ -374,6 +382,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _currentStep = null;
         _currentStepId = null;
         UpdateActivityIndicator();
+
+        // A suggestion answers the turn before; the next turn makes it stale.
+        if (value) PromptSuggestion = null;
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -553,6 +564,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// run of steps as still in flight.
     /// </summary>
     public event Action? TurnEnded;
+
+    /// <summary>
+    /// Raised when the user sends a message and the session was not busy yet.
+    /// A message queued behind a running turn does not raise it again. Turns
+    /// the CLI starts on its own (a scheduled check, a background task) do not
+    /// raise it either.
+    /// </summary>
+    public event Action? TurnStarted;
     public event Action<IEnumerable<ChatMessageData>>? MessagesRestored;
 
     /// <summary>
@@ -632,12 +651,34 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepBackgroundStateChanged += OnChatServiceStepBackgroundStateChanged;
         chatService.StepCanMoveToBackground += OnChatServiceStepCanMoveToBackground;
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
+        chatService.PromptSuggested += OnChatServicePromptSuggested;
+        chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
 
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
+    }
+
+    // The CLI sends the suggestion a few seconds after the turn ends. A user
+    // who sent the next message in the meantime has started a new turn, and
+    // the suggestion no longer fits it.
+    private void OnChatServicePromptSuggested(string suggestion) =>
+        Dispatch(() =>
+        {
+            if (!IsBusy) PromptSuggestion = suggestion;
+        });
+
+    /// <summary>
+    /// Hides the suggested prompt. The CLI sends a new one after the next
+    /// turn. Returns false when there was none to hide.
+    /// </summary>
+    public bool DismissPromptSuggestion()
+    {
+        if (PromptSuggestion is null) return false;
+        PromptSuggestion = null;
+        return true;
     }
 
     // True while a turn the CLI started on its own is running. It holds the
@@ -798,6 +839,25 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     private void OnChatServiceStepCanMoveToBackground(string stepId) =>
         Dispatch(() => MessageCanMoveToBackground?.Invoke(stepId));
+
+    /// <summary>
+    /// Raised with what a running subagent is doing now, for its Agent step.
+    /// Arguments: the step id and the summary. Not saved: the line is only
+    /// true while the subagent runs.
+    /// </summary>
+    public event Action<string, string>? MessageProgressSummarySet;
+
+    // The same line goes on the Agent step and, for a subagent in the
+    // background, on its row of the background tasks strip.
+    private void OnChatServiceTaskProgressSummary(string taskId, string stepId, string summary)
+    {
+        Dispatch(() =>
+        {
+            MessageProgressSummarySet?.Invoke(stepId, summary);
+            foreach (var row in BackgroundTaskItems)
+                if (row.Id == taskId) row.Summary = summary;
+        });
+    }
 
     /// <summary>
     /// Moves a running step's command or subagent to the background. Called
@@ -1589,6 +1649,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         InputText = "";
 
+        // "/clear" goes to the CLI, which starts a new conversation in this
+        // window. What Visual Studio shows of the old one goes with it.
+        if (IsClearCommand(typed))
+            IdeContext?.ConversationCleared();
+
         var attachments = PendingAttachments.ToList();
         var images = attachments.OfType<ChatImageAttachment>().ToList();
         // In the order they were pasted, so the names line up with the
@@ -1752,6 +1817,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _sendCts = new CancellationTokenSource();
             _stopNoticeShown = false;
             IsBusy = true;
+            TurnStarted?.Invoke();
         }
         var token = _sendCts!.Token;
 
@@ -1944,6 +2010,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _fileChanges.Clear();
         _fullTextSteps.Clear();
         _fullTextChars = 0;
+        PromptSuggestion = null;
+        IdeContext?.ConversationCleared();
+        // The new conversation checks the instruction files again with its
+        // first process, and brings the notice back if it is still due.
+        InstructionsBanner = null;
         AllCleared?.Invoke();
     }
 
@@ -2026,8 +2097,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // A tool step streams no text. Its title can still move on while it
+        // waits: "auto mode is checking", then back.
         if (string.IsNullOrEmpty(item.Delta))
+        {
+            if (item.ToolName is not ("AI" or "Thinking"))
+                Dispatch(() => RetitleNotice(item));
             return;
+        }
 
         Dispatch(() =>
         {
@@ -2055,7 +2132,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// <summary>
     /// A notice line says what it is in its title, and the title moves on
     /// while the line is open: the retry count, a compaction that finished.
-    /// The bar under the chat follows it.
+    /// A tool step's title does too while auto mode checks the call. The bar
+    /// under the chat follows it.
     /// </summary>
     private void RetitleNotice(OutputItem item)
     {
@@ -2303,6 +2381,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.UnsolicitedTurnCompleted -= OnUnsolicitedTurnCompleted;
                 _chatService.AppliedEffortChanged -= OnChatServiceAppliedEffortChanged;
                 _chatService.FastModeChanged -= OnChatServiceFastModeChanged;
+                _chatService.AdvisorChanged -= OnChatServiceAdvisorChanged;
                 _chatService.BackgroundTasksChanged -= OnChatServiceBackgroundTasksChanged;
                 _chatService.MessageStarted -= OnChatServiceMessageStarted;
                 _chatService.PermissionModeChanged -= OnChatServicePermissionModeChanged;
@@ -2310,6 +2389,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepBackgroundStateChanged -= OnChatServiceStepBackgroundStateChanged;
                 _chatService.StepCanMoveToBackground -= OnChatServiceStepCanMoveToBackground;
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
+                _chatService.PromptSuggested -= OnChatServicePromptSuggested;
+                _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
             }

@@ -87,15 +87,15 @@ internal sealed class AttentionNotifier : IDisposable
         UpdateFlash();
     }
 
-    // A turn that ends while tasks it started still run has not finished the
-    // work: when the last task ends, the CLI starts a turn of its own to report
-    // it, and that turn's end is the one announced. The end of the task list is
-    // not watched, because that turn begins only seconds after it.
+    // A turn that ends while tasks it started still run is announced too: a
+    // dev server or a watcher may never end, and then no later turn comes.
+    // When a task does end, the CLI starts a turn of its own to report it; if
+    // the user has not looked yet, SessionAttention does not announce that
+    // turn again.
     private static AttentionActivity ToAttention(ChatSessionViewModel viewModel) => viewModel.Activity switch
     {
         SessionActivity.Busy => AttentionActivity.Busy,
         SessionActivity.AwaitingUser => AttentionActivity.AwaitingUser,
-        SessionActivity.Completed when viewModel.HasBackgroundTasks => AttentionActivity.Busy,
         SessionActivity.Completed => AttentionActivity.Completed,
         _ => AttentionActivity.Idle,
     };
@@ -169,6 +169,7 @@ internal sealed class AttentionNotifier : IDisposable
             LoginBannerViewModel => $"{AgentName} needs you to sign in",
             _ => $"{AgentName} is waiting for you",
         },
+        _ when watch.ViewModel.HasBackgroundTasks => $"{AgentName} has finished; background tasks still run",
         _ => $"{AgentName} has finished",
     };
 

@@ -269,6 +269,16 @@ html, body {
     background: var(--accent);
     color: #fff;
 }
+/* A line that says something about the menu's subject; not a command. */
+.ctx-menu-note {
+    padding: 4px 16px 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    user-select: none;
+    max-width: 480px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 /* Message containers */
 .msg { margin: 2px 12px; }
@@ -924,6 +934,8 @@ function knownPathFor(name) {
     var links = document.querySelectorAll('a.file-link[data-path]');
     var relative = null;
     for (var i = links.length - 1; i >= 0; i--) {
+        // A link made from a bare name is a guess itself.
+        if (links[i].dataset.matchedByName) continue;
         var path = links[i].dataset.path.replace(/:\d+(?:-\d+)?$/, '');
         if (!/[\\\/]/.test(path)) continue;
         if (fileNameOf(path).toLowerCase() !== lower) continue;
@@ -938,6 +950,7 @@ function makeBareNameLink(code, path, line) {
     a.href = '#';
     a.className = 'file-link';
     a.dataset.path = path + (line || '');
+    a.dataset.matchedByName = '1';
     a.textContent = code.textContent;
     a.title = path;
     code.textContent = '';
@@ -2933,6 +2946,13 @@ function showCtxMenu(e, items) {
     _ctxMenu.innerHTML = '';
     items.forEach(function(item) {
         var el = document.createElement('div');
+        if (item.note) {
+            el.className = 'ctx-menu-note';
+            el.textContent = item.note;
+            el.title = item.note;
+            _ctxMenu.appendChild(el);
+            return;
+        }
         el.className = 'ctx-menu-item';
         el.textContent = item.label;
         el.addEventListener('click', function() {
@@ -2961,6 +2981,12 @@ document.addEventListener('contextmenu', function(e) {
     var link = e.target.closest('a.file-link');
     var path = link && link.dataset.path;
     if (path) {
+        // A bare file name was matched to a file by name alone: the newest
+        // file of that name in the repository, or a path elsewhere in the
+        // chat. Say which one before the user acts on it.
+        if (link.dataset.matchedByName) {
+            items.push({ note: 'Matched by name: ' + path.replace(/:\d+(?:-\d+)?$/, '') });
+        }
         items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
         items.push({ label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
         items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });

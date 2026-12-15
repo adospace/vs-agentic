@@ -1239,20 +1239,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         OpenDocumentAtLine(resolved, line);
                         break;
 
-                    case FileLinkAction.OpenWithDefaultApp when Directory.Exists(resolved):
-                        StartExplorer($"\"{resolved}\"");
-                        break;
-
-                    case FileLinkAction.OpenWithDefaultApp when IsProgram(resolved):
-                        // The path comes from model output. Opening a program
-                        // or a script would run it, so only documents open.
-                        SetStatusBarText($"VsAgentic: Not opening {Path.GetFileName(resolved)}: it would run as a program");
-                        break;
-
                     case FileLinkAction.OpenWithDefaultApp:
-                        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))
-                        {
-                        }
+                        OpenWithDefaultApp(resolved);
                         break;
 
                     case FileLinkAction.CopyPath:
@@ -1325,24 +1313,73 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
     /// <summary>
-    /// File types that Windows runs rather than opens: programs, scripts,
-    /// shortcuts and installers. PATHEXT adds whatever else this machine runs.
+    /// Opens a linked file in the program Windows uses for its type. The link
+    /// comes from Claude's reply, so only files in the repository (or the
+    /// solution folder) open, a plain document opens at once, anything else
+    /// is confirmed with its full path and program first, and a program or a
+    /// script never runs.
     /// </summary>
-    private static readonly string[] ProgramExtensions =
+    private void OpenWithDefaultApp(string resolved)
     {
-        ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
-        ".wsf", ".wsh", ".hta", ".msc", ".cpl", ".scr", ".pif", ".lnk", ".url", ".scf",
-        ".msi", ".msp", ".reg", ".jar", ".application", ".appref-ms", ".settingcontent-ms",
-        ".library-ms", ".search-ms", ".appx", ".msix", ".appinstaller", ".vsix", ".py", ".pyw",
-    };
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var name = Path.GetFileName(resolved.TrimEnd('\\'));
 
-    private static bool IsProgram(string path)
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: only files in the repository open in their app");
+            return;
+        }
+
+        if (Directory.Exists(resolved))
+        {
+            StartExplorer($"\"{resolved}\"");
+            return;
+        }
+
+        var decision = LinkedFileSafety.Classify(resolved);
+        if (decision == DefaultAppDecision.Refuse)
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: it would run as a program");
+            return;
+        }
+
+        if (decision == DefaultAppDecision.Confirm)
+        {
+            if (LinkedFileSafety.AssociatedProgram(resolved) is not { } program)
+            {
+                SetStatusBarText($"VsAgentic: Not opening {name}: no program is set for this file type");
+                return;
+            }
+
+            var answer = VsShellUtilities.ShowMessageBox(
+                this,
+                $"{resolved}\n\nProgram: {program.Name}" +
+                (program.Executable is { } exe ? $"\n{exe}" : "") +
+                "\n\nThe link comes from Claude's reply. This file type is not a plain document, " +
+                "and the program may do more than show it.",
+                $"Open {name} with {program.Name}?",
+                OLEMSGICON.OLEMSGICON_WARNING,
+                OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                // Not opening is the safe answer, so it is the one Enter picks.
+                OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+            if (answer != (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES) return;
+        }
+
+        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))
+        {
+        }
+    }
+
+    /// <summary>
+    /// The folder chat links may act on beyond opening in the editor: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// </summary>
+    private string? WorkspaceRoot()
     {
-        var extension = Path.GetExtension(path);
-        if (string.IsNullOrEmpty(extension)) return true; // Windows asks what to do; nothing to open
-        if (ProgramExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return true;
-        var pathExt = Environment.GetEnvironmentVariable("PATHEXT") ?? "";
-        return pathExt.Split(';').Any(e => string.Equals(e.Trim(), extension, StringComparison.OrdinalIgnoreCase));
+        var solutionDirectory = _solutionDirectory;
+        if (solutionDirectory is null || !Directory.Exists(solutionDirectory)) return null;
+        var start = new DirectoryInfo(solutionDirectory);
+        return (FindRepositoryRoot(start) ?? start).FullName;
     }
 
     /// <summary>
@@ -1353,16 +1390,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     /// </summary>
     private Task<IReadOnlyDictionary<string, string>> ResolveFileNamesAsync(IReadOnlyList<string> names)
     {
-        var solutionDirectory = _solutionDirectory;
-        if (solutionDirectory is null || !Directory.Exists(solutionDirectory))
+        if (WorkspaceRoot() is not { } root)
             return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 
-        return Task.Run(() =>
-        {
-            var start = new DirectoryInfo(solutionDirectory);
-            var root = FindRepositoryRoot(start) ?? start;
-            return FileNameSearch.Find(names, root.FullName);
-        });
+        return Task.Run(() => FileNameSearch.Find(names, root));
     }
 
     private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo start)

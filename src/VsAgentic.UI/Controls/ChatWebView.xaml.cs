@@ -47,6 +47,10 @@ public partial class ChatWebView : UserControl
     /// </summary>
     private const int MaxFileNamesPerLookup = 50;
 
+    // Names the page asked for that wait for the search; see ResolveFileNamesAsync.
+    private readonly HashSet<string> _fileNamesToFind = new(StringComparer.OrdinalIgnoreCase);
+    private bool _findingFileNames;
+
     /// <summary>
     /// How long a user data folder survives once its owner can no longer be
     /// confirmed. See <see cref="IsTooOld"/> and
@@ -586,15 +590,15 @@ public partial class ChatWebView : UserControl
             }
             else if (type == "resolveFileNames")
             {
-                var names = root.GetProperty("names").EnumerateArray()
+                foreach (var name in root.GetProperty("names").EnumerateArray()
                     .Select(n => n.GetString())
                     .Where(n => !string.IsNullOrEmpty(n) && n!.Length <= 255)
-                    .Select(n => n!)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Take(MaxFileNamesPerLookup)
-                    .ToList();
-                if (names.Count > 0)
-                    _ = ResolveFileNamesAsync(names);
+                    .Take(MaxFileNamesPerLookup))
+                {
+                    _fileNamesToFind.Add(name!);
+                }
+                if (!_findingFileNames && _fileNamesToFind.Count > 0)
+                    _ = ResolveFileNamesAsync();
             }
             else if (type == "zoom")
             {
@@ -628,27 +632,44 @@ public partial class ChatWebView : UserControl
     }
 
     /// <summary>
-    /// Looks the names up and hands the answer back to the page. Every name
-    /// gets an answer, found or not, so the page stops waiting for it.
+    /// Looks the waiting names up and hands the answer back to the page. Every
+    /// name gets an answer, found or not, so the page stops waiting for it.
+    /// Only one search runs at a time: names the page asks for meanwhile wait,
+    /// and the next search takes them together. The page asks for each name
+    /// once, so the names waiting are no more than the chat holds.
     /// </summary>
-    private async Task ResolveFileNamesAsync(IReadOnlyList<string> names)
+    private async Task ResolveFileNamesAsync()
     {
-        IReadOnlyDictionary<string, string> found = new Dictionary<string, string>();
+        _findingFileNames = true;
         try
         {
-            if (FileNameResolver is { } resolver)
-                found = await resolver(names);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "[ChatWebView] File name lookup failed.");
-        }
+            while (_fileNamesToFind.Count > 0)
+            {
+                var names = _fileNamesToFind.Take(MaxFileNamesPerLookup).ToList();
+                foreach (var name in names) _fileNamesToFind.Remove(name);
 
-        var answer = names.ToDictionary(
-            n => n,
-            n => found.TryGetValue(n, out var path) ? path : null,
-            StringComparer.OrdinalIgnoreCase);
-        await ExecuteOrQueueAsync($"fileNamesResolved({JsonSerializer.Serialize(answer)})");
+                IReadOnlyDictionary<string, string> found = new Dictionary<string, string>();
+                try
+                {
+                    if (FileNameResolver is { } resolver)
+                        found = await resolver(names);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[ChatWebView] File name lookup failed.");
+                }
+
+                var answer = names.ToDictionary(
+                    n => n,
+                    n => found.TryGetValue(n, out var path) ? path : null,
+                    StringComparer.OrdinalIgnoreCase);
+                await ExecuteOrQueueAsync($"fileNamesResolved({JsonSerializer.Serialize(answer)})");
+            }
+        }
+        finally
+        {
+            _findingFileNames = false;
+        }
     }
 
     // --- Public API ---

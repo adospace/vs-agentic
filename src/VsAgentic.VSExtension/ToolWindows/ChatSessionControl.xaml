@@ -2012,11 +2012,19 @@
 
         <!-- Status indicator. The wording per state and the empty-means-hidden
              rule both live on the view model's StatusText, so a new state does
-             not add a trigger here. -->
+             not add a trigger here. Background and bar are set from code on
+             every theme change (ApplyStatusStripBrushes), so the strip stands
+             apart from the conversation.
+
+             The sides match the input area's padding (12 px left, 20 px right),
+             so the strip lines up with the box below it. They are padding, not
+             a margin: a margin lies outside the layout transform and would not
+             grow with the zoom, while the input area's padding is inside its
+             transform and does. As padding inside the transform, both scale
+             together and the strip lines up with the box at every zoom. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}"
-                Padding="16,4">
+                Padding="12,4,20,0">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>
@@ -2027,6 +2035,11 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
+            <Border CornerRadius="4"
+                    Background="{DynamicResource StatusStripBackgroundBrush}"
+                    BorderBrush="{DynamicResource StatusStripAccentBrush}"
+                    BorderThickness="3,0,0,0"
+                    Padding="7,4,10,4">
             <DockPanel>
                 <!-- Three dots on a ring that turns in 3D while Claude works.
                      Placed and sized from code on every frame, and only while
@@ -2039,7 +2052,7 @@
                         Visibility="Collapsed">
                     <Canvas.Resources>
                         <Style TargetType="Ellipse">
-                            <Setter Property="Fill" Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                            <Setter Property="Fill" Value="{DynamicResource StatusStripTextBrush}"/>
                         </Style>
                     </Canvas.Resources>
                     <Ellipse/>
@@ -2062,10 +2075,11 @@
                     <TextBlock x:Name="StatusStepText"
                                Text="{Binding StatusText}"
                                TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
+                               Foreground="{DynamicResource StatusStripTextBrush}"
                                FontSize="12" FontStyle="Italic"/>
                 </DockPanel>
             </DockPanel>
+            </Border>
         </Border>
 
         <!-- Background tasks: commands and subagents the CLI runs in the

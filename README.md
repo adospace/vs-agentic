@@ -37,7 +37,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 - **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
 - **Background command limit** — most time Claude may give a shell command before the CLI stops it. The CLI allows 2 hours (`CliDefault`, the default); the other values raise this through `BASH_MAX_TIMEOUT_MS` for a background command (dev server, watcher) and for a foreground command alike
 - **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
-- **Check setup** — click **…** to check the CLI and its version, the sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check
+- **Check setup** — click **…** to check the CLI and its version, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check. For a problem it can fix, the check offers a button: **Install Claude Code**, **Update Claude Code**, **Sign in**, or **Use this Claude Code** when `claude.exe` is on disk but not on Visual Studio's PATH
 
 **Commits and pull requests**
 - **Attribution** — the line Claude adds at the end of a commit message and a pull request description: your Claude Code setting (`CliSetting`, the default), no line (`Off`), or your own text (`Custom`)
@@ -58,8 +58,9 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 ### 🧰 Built-in Agentic Tools
 Claude Code comes with a full suite of agentic tools — file search, code search, file reading/editing, bash commands, web fetching, and sub-agent delegation. The CLI manages all tools natively; VsAgentic displays tool steps inline so you can follow every action.
 
-- A subagent's steps appear under its **Agent** step
+- A subagent's steps appear under its **Agent** step. The step's header shows the agent type and model, a short summary of what the subagent is doing while it runs, and at the end the tokens and time it took
 - Edit and Write steps have a **Diff** button that opens the change in the Visual Studio diff viewer
+- When a turn ends, a folded card under the answer lists the files the turn changed, with the lines added and removed. Click it to open the list; each file has a **Diff** button
 - A running step can be moved to the background with **Run in background**. A strip under the chat lists running background tasks, and each one has a button that stops it. A finished background command has an **Open output** link
 - API retries, compaction and hook messages appear in the chat as notices
 
@@ -76,7 +77,7 @@ VsAgentic gives Claude tools that ask Visual Studio itself, so Claude sees what 
 | `get_debug_context` | Where the debugger stopped and why: the exception type and the call stack, but no values |
 | `get_debug_values` | Arguments, locals and the exception message of one frame. Every call asks you first. Values that look like secrets are withheld |
 
-The debugger tools are off until you turn them on in **Tools → Options → VsAgentic → Debugger**, or with the debugger button in a chat for that chat only.
+The debugger tools are off until you turn them on under **Debugger** in **Tools → Options → VsAgentic → General**, or with the debugger button in a chat for that chat only.
 
 ### 💬 Persistent Chat Sessions
 - Sessions are saved per-workspace under `%AppData%\VsAgentic\workspaces\`
@@ -86,6 +87,7 @@ The debugger tools are off until you turn them on in **Tools → Options → VsA
   - **Rename** (or F2), **Pin to top**, **Archive**, and in the archive **Restore** or **Delete permanently**. Delete asks first
   - Search by session name and message content
   - See which sessions are working, waiting for you or running background tasks, and the current step
+  - A session moves to the top of the list (below the pinned ones) when you send it a message
 - Old sessions are archived and then deleted after **Keep days of activity** (see above)
 
 ### 📊 Usage in the Status Bar
@@ -94,7 +96,7 @@ The status bar under the chat input shows where your tokens are going:
 - **Context** — how full the model's context window is, so a compaction is never a surprise
 - **5h / 7d** — how much of your plan's 5-hour and weekly limits is used, as Claude Code reports it for your account; the tooltip shows when each window resets and any model-specific weekly limit
 - **Session** — what this conversation has cost so far, broken down by input, output and cache in the tooltip
-- **Model** button — one panel for the model, the reasoning effort and **Fast mode** (for models that have it). Switch without leaving the chat; the conversation is resumed, not lost. Effort `Default` sends no level to the CLI. `/model`, `/effort` and `/fast` open the panel too, and `/model opus`, `/effort high` or `/fast on` set it directly
+- **Model** button — one panel for the model, the reasoning effort, **Fast mode** (for models that have it) and **Advisor**, a stronger model Claude can ask for advice during a turn. The Advisor choice applies to this chat only. Switch without leaving the chat; the conversation is resumed, not lost. Effort `Default` sends no level to the CLI. `/model`, `/effort` and `/fast` open the panel too, and `/model opus`, `/effort high` or `/fast on` set it directly
 
 Click the readings to open **Usage details** with all of them in one panel.
 
@@ -107,7 +109,7 @@ Until then — and with a Claude Code that cannot report plan limits, or when th
 ### 🖼️ Rich Markdown Rendering
 Responses are rendered with full Markdown support — syntax-highlighted code blocks, tables, lists, and inline formatting — via an embedded WebView2 control.
 
-- Code blocks and block quotes have their own copy button. Copying a message gives the Markdown it was built from, with tables and code fences intact
+- Code blocks and block quotes have their own copy button, and pointing at inline code shows one too. Copying a message gives the Markdown it was built from, with tables and code fences intact
 - File paths in the chat are links that open the file in the editor
 - **Ctrl+F** finds text in the open chat
 - The chat follows the colors of your Visual Studio theme
@@ -119,6 +121,9 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 - **Thinking summaries.** A **Thinking** step shows a short summary of what Claude thought before it answered
 - **Plan card.** In plan mode, Claude's plan appears as a card: **Yes, accept edits**, **Yes, ask before edits**, or **Keep planning** with your feedback
 - **Questions.** Claude's questions appear as a card that you can answer with the mouse or the keyboard (**Alt+1…9** picks an option, **Ctrl+Enter** submits)
+- **Pinned question.** When a turn ends with a question, it stays pinned above the message box until you reply, also while background tasks finish. **Show in chat** scrolls to it. When Claude offers answers, pick one or type your own and click **Send**
+- **Suggested next prompt.** A few seconds after a turn ends, the empty message box shows a suggested next message in grey. **Tab** takes it, ready to edit or send
+- **Message box.** The box grows with the text up to 10 lines. Drag the grip above it to make it taller; a double-click on the grip fits it to the text again
 - **Long messages** you sent are shortened in the chat, with **Show more** to expand them
 - **Login and updates.** When the CLI is not signed in, a banner offers **Sign in with Claude**. When a newer CLI exists, a banner offers to update it
 
@@ -242,7 +247,7 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 
 ### Troubleshooting
 
-To check the setup, type `/doctor` in a chat, or click **…** next to **Check setup** in **Tools → Options → VsAgentic**. The check looks at the CLI, the sign-in, VsAgentic's permission server, the chat view and your Claude Code settings files. Nothing is sent to Claude.
+To check the setup, type `/doctor` in a chat, or click **…** next to **Check setup** in **Tools → Options → VsAgentic**. The check looks at the CLI, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files, and offers a button for each problem it can fix. Nothing is sent to Claude.
 
 | Error | Cause | Fix |
 |-------|-------|-----|
@@ -273,6 +278,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **Ctrl+Enter** | Message box | Send |
 | **Ctrl+Shift+Enter** | Message box | Ask a side question (`/btw`) |
 | **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
+| **Tab** | Empty message box | Take the suggested next prompt |
 | **@** / **/** | Message box | Open the @ menu or the command menu |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
@@ -306,7 +312,7 @@ src/VsAgentic.slnx
 ├── VsAgentic.VSExtension/                  # VSIX entry point — commands, tool windows, options, package bootstrap
 ├── VsAgentic.UI/                           # Shared WPF controls, ViewModels, Markdown renderer (WebView2)
 ├── VsAgentic.Services/                     # Core service layer — CLI integration, session store, IDE tools
-├── VsAgentic.Services.McpPermissionServer/ # MCP server the CLI calls for permission prompts and the Visual Studio tools
+├── VsAgentic.Services.McpPermissionServer/ # MCP server that gives Claude the Visual Studio tools
 ├── VsAgentic.Services.Tests/               # Unit tests
 └── VsAgentic.Console/                      # Console host (for development & testing)
 ```

@@ -189,14 +189,18 @@ public static class GitConflicts
         {
             ct.ThrowIfCancellationRequested();
             var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
-            var exists = File.Exists(full);
+            // A submodule is a folder (a gitlink in the index): present, and
+            // resolved with git add, not taken for a deleted file.
+            var exists = File.Exists(full) || Directory.Exists(full);
             var size = markerSizes.TryGetValue(path, out var s) ? s : DefaultMarkerSize;
             var markers = exists && code switch
             {
                 "UU" or "AA" => FileHasMarkers(full, size, atLeast: false),
                 // Git did not have to write a block here, so a binary or
                 // unreadable file is not taken for one.
-                "AU" or "UA" => FileHasMarkers(full, size, atLeast: true, unknownIsMarked: false),
+                // A separator alone is not enough: a Markdown heading is
+                // underlined with a run of '='.
+                "AU" or "UA" => FileHasMarkers(full, size, atLeast: true, unknownIsMarked: false, needsOpenOrClose: true),
                 _ => false,
             };
             files.Add(new GitConflictFile(path, code, markers)
@@ -300,15 +304,20 @@ public static class GitConflicts
     /// <paramref name="markerSize"/> '&lt;', '|' or '&gt;', then the end of the
     /// line or a space; or a line of exactly that many '=' alone. With
     /// <paramref name="atLeast"/>, longer runs count too: Git writes markers
-    /// one longer than the size into a file both sides renamed.
+    /// one longer than the size into a file both sides renamed. With
+    /// <paramref name="needsOpenOrClose"/>, only a '&lt;' or '&gt;' line
+    /// counts: there a long run of '=' can be a Markdown heading's underline.
     /// </summary>
-    public static bool HasConflictMarkers(string text, int markerSize = DefaultMarkerSize, bool atLeast = false)
+    public static bool HasConflictMarkers(
+        string text, int markerSize = DefaultMarkerSize, bool atLeast = false, bool needsOpenOrClose = false)
     {
         using var reader = new StringReader(text);
         string? line;
         while ((line = reader.ReadLine()) is not null)
         {
-            if (IsMarker(line, '<') || IsMarker(line, '|') || IsMarker(line, '>') || IsSeparator(line))
+            if (IsMarker(line, '<') || IsMarker(line, '>'))
+                return true;
+            if (!needsOpenOrClose && (IsMarker(line, '|') || IsSeparator(line)))
                 return true;
         }
         return false;
@@ -363,7 +372,8 @@ public static class GitConflicts
     /// Whether the file holds a conflict block. A file that cannot be read,
     /// is too large or is binary gives <paramref name="unknownIsMarked"/>.
     /// </summary>
-    private static bool FileHasMarkers(string fullPath, int markerSize, bool atLeast, bool unknownIsMarked = true)
+    private static bool FileHasMarkers(
+        string fullPath, int markerSize, bool atLeast, bool unknownIsMarked = true, bool needsOpenOrClose = false)
     {
         try
         {
@@ -376,7 +386,7 @@ public static class GitConflicts
             // A binary file gets no blocks; it stays unresolved until a side is chosen.
             if (Array.IndexOf(bytes, (byte)0, 0, Math.Min(bytes.Length, 8000)) >= 0) return unknownIsMarked;
 
-            return HasConflictMarkers(Encoding.UTF8.GetString(bytes), markerSize, atLeast);
+            return HasConflictMarkers(Encoding.UTF8.GetString(bytes), markerSize, atLeast, needsOpenOrClose);
         }
         catch (IOException)
         {

@@ -460,6 +460,90 @@ public class GitConflictsTests
     }
 
     [Fact]
+    public async Task ReadAsync_ASubmoduleConflict_IsPresentAndResolvedWithAdd()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        // A gitlink on each side, pointing at different commits: "UU lib".
+        repo.Write("a.txt", "a\n");
+        repo.Git("add", ".");
+        repo.Git("commit", "-m", "base");
+        Directory.CreateDirectory(Path.Combine(repo.Root, "lib"));
+        repo.Git("update-index", "--add", "--cacheinfo", "160000," + repo.Output("rev-parse", "HEAD").Trim() + ",lib");
+        repo.Git("commit", "-m", "add lib");
+        repo.Git("checkout", "-b", "feature/x");
+        repo.Write("b.txt", "b\n");
+        repo.Git("add", "b.txt");
+        repo.Git("commit", "-m", "b");
+        repo.Git("update-index", "--cacheinfo", "160000," + repo.Output("rev-parse", "HEAD").Trim() + ",lib");
+        repo.Git("commit", "-m", "lib on feature");
+        repo.Git("checkout", "main");
+        repo.Write("c.txt", "c\n");
+        repo.Git("add", "c.txt");
+        repo.Git("commit", "-m", "c");
+        repo.Git("update-index", "--cacheinfo", "160000," + repo.Output("rev-parse", "HEAD").Trim() + ",lib");
+        repo.Git("commit", "-m", "lib on main");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+        // The submodule checked out, as a user who resolves it has it.
+        repo.Git("clone", "-q", ".", "lib");
+
+        var state = await GitConflicts.ReadAsync(repo.Root);
+
+        var lib = Assert.Single(state!.Files);
+        Assert.Equal("lib", lib.Path);
+        Assert.False(lib.IsMissing);
+        Assert.False(lib.IsKeepOrDeleteConflict);
+        Assert.DoesNotContain("missing from the working folder)", ConflictResolutionRequest.Build(state));
+
+        // Mark as resolved stages the gitlink, as before; the folder stays.
+        Assert.Equal(new[] { "lib" }, await GitConflicts.MarkResolvedAsync(repo.Root, new[] { "lib" }));
+        Assert.Equal("", repo.Output("ls-files", "-u", "--", "lib").Trim());
+        Assert.True(Directory.Exists(Path.Combine(repo.Root, "lib")));
+        Assert.StartsWith("160000", repo.Output("ls-files", "-s", "--", "lib"));
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public async Task ReadAsync_ARenamedMarkdownFileWithAHeadingUnderline_CanBeKept()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        repo.Write("a.md", "Title\n=========\n\nbody\n");
+        repo.Git("add", ".");
+        repo.Git("commit", "-m", "base");
+        repo.Git("checkout", "-b", "feature/x");
+        repo.Git("mv", "a.md", "c.md");
+        repo.Git("commit", "-m", "rename to c");
+        repo.Git("checkout", "main");
+        repo.Git("mv", "a.md", "b.md");
+        repo.Git("commit", "-m", "rename to b");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+
+        var state = await GitConflicts.ReadAsync(repo.Root);
+
+        var renamed = state!.Files.Where(f => f.Code is "AU" or "UA").ToList();
+        Assert.NotEmpty(renamed);
+        Assert.All(renamed, f => Assert.False(f.HasMarkers, f.Path));
+        Assert.All(renamed, f => Assert.True(f.CanKeepNow, f.Path));
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public void Markers_ForARenamedFile_NeedAnOpeningOrClosingLine()
+    {
+        Assert.False(GitConflicts.HasConflictMarkers("Title\n=========\n", atLeast: true, needsOpenOrClose: true));
+        Assert.False(GitConflicts.HasConflictMarkers("|||||||| base\n", atLeast: true, needsOpenOrClose: true));
+        Assert.True(GitConflicts.HasConflictMarkers("<<<<<<<< HEAD:b.md\n", atLeast: true, needsOpenOrClose: true));
+        Assert.True(GitConflicts.HasConflictMarkers(">>>>>>>> x:c.md\n", atLeast: true, needsOpenOrClose: true));
+        // Without the option a separator alone still counts, for UU and AA.
+        Assert.True(GitConflicts.HasConflictMarkers("=======\n"));
+    }
+
+    [Fact]
     public void Markers_AtLeastTheSize_CountForARenamedFile()
     {
         var text = "one\n<<<<<<<< HEAD:b.txt\nmain\n========\nfeature\n>>>>>>>> feature/x:c.txt\n";

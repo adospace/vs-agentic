@@ -616,6 +616,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _turns.Remove(turn);
         }
+        RestartForRemoteControlWhenIdle();
     }
 
     // ── Turns the CLI starts on its own ───────────────────────────────────
@@ -731,6 +732,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         turn.End();
         try { UnsolicitedTurnCompleted?.Invoke(); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] UnsolicitedTurnCompleted handler threw"); }
+        // A message from the phone runs as such a turn.
+        RestartForRemoteControlWhenIdle();
     }
 
     private bool HasOpenTurns()
@@ -1091,19 +1094,17 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     {
         try
         {
-            if (_host.IsRunning)
-            {
-                await SendRemoteControlOnAsync().ConfigureAwait(false);
-                return;
-            }
-
-            // A process started here sends the request from InitializeProcess.
-            // One that a message started in the meantime may have missed it.
-            _logger.LogInformation("[ClaudeCli] Starting the CLI for remote control");
-            // Through the same start as a message, without the restart a
-            // settings change left pending: that one waits for a message.
+            // Always through the start lock: a message whose start is under way
+            // replaces _control, and a request sent on the old channel would
+            // time out. A process started here sends the request from
+            // InitializeProcess; one that already ran, or that a message
+            // started in the meantime, gets it below. The pending restart is
+            // left out here: RestartForRemoteControlWhenIdle runs it.
+            if (!_host.IsRunning)
+                _logger.LogInformation("[ClaudeCli] Starting the CLI for remote control");
             if (!await StartProcessIfNeededAsync(applyPendingRestart: false, CancellationToken.None).ConfigureAwait(false))
                 await SendRemoteControlOnAsync().ConfigureAwait(false);
+            RestartForRemoteControlWhenIdle();
         }
         catch (Exception ex)
         {
@@ -1178,6 +1179,43 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         _logger.LogInformation("[ClaudeCli] Remote control: {State}", raw);
         SetRemoteControlStatus(_remoteControl with { State = known });
+    }
+
+    /// <summary>
+    /// Runs a restart that a settings change left pending (a permission mode
+    /// that needs one, the Run unattended switch, a model the process did not
+    /// take) as soon as no turn is open, while remote control is on.
+    /// Otherwise only a message typed in Visual Studio runs it, and every
+    /// message from the phone would keep running in the old process: in
+    /// Bypass, say, after the user chose a stricter mode. The new process
+    /// opens the same remote session again (<see cref="InitializeProcess"/>).
+    /// </summary>
+    private void RestartForRemoteControlWhenIdle()
+    {
+        if (!_remoteControlRequested || !_host.IsRunning) return;
+        if (!_restartBeforeNextMessage && !_promptsRestartPending) return;
+        if (HasOpenTurns() || HasCliTurn() || Volatile.Read(ref _sideQuestionsInFlight) != 0) return;
+
+        _logger.LogInformation("[ClaudeCli] Remote control is on; restarting now to apply a settings change");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Checks again under the start lock, and leaves the restart
+                // pending if a turn has begun in the meantime.
+                await StartProcessIfNeededAsync(applyPendingRestart: true, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[ClaudeCli] Restart for remote control failed");
+                FailRemoteControl(DescribeStartFailure(ex));
+            }
+        });
+    }
+
+    private bool HasCliTurn()
+    {
+        lock (_activeTurnLock) return _cliTurn is not null;
     }
 
     /// <summary>
@@ -4714,6 +4752,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _logger.LogWarning(
             "[ClaudeCli] CLI did not take the model/effort change ({Error}); restarting before the next message",
             error);
+        RestartForRemoteControlWhenIdle();
     }
 
     // ── Permission mode ───────────────────────────────────────────────────
@@ -4887,6 +4926,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 : restart ? "applies when the CLI restarts before the next message"
                 : "the running CLI already works this way");
         RaisePermissionModeChanged();
+        if (restart) RestartForRemoteControlWhenIdle();
     }
 
     // The switch as the running process was started with it, and whether the
@@ -4903,6 +4943,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             "[ClaudeCli] Permission mode {Mode} applies after a restart before the next message ({Reason})",
             PermissionMode, reason);
         RaisePermissionModeChanged();
+        RestartForRemoteControlWhenIdle();
     }
 
     /// <summary>

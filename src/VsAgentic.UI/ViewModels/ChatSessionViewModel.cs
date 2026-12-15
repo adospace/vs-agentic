@@ -1738,6 +1738,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     public ObservableCollection<IChatAttachment> PendingAttachments { get; } = new();
 
     /// <summary>
+    /// Tells the user in the chat why something they dropped or pasted was
+    /// not attached. Must run on the UI thread.
+    /// </summary>
+    public void ShowAttachmentNotice(string notice) => AddNotice(notice, "attachment");
+
+    /// <summary>
     /// Attaches an image or a file to the next message. Called by the host when
     /// the user pastes into the input box. Pasting the same path twice is a slip
     /// rather than an intent, so those are dropped; a screenshot has no path to

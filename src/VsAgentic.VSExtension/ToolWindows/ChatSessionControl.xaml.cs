@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Mail;
 using VsAgentic.Services.Services;
 using VsAgentic.UI.Controls;
 using VsAgentic.UI.ViewModels;
@@ -1363,9 +1364,9 @@ public partial class ChatSessionControl : UserControl
 
     private void PromptBox_PreviewDragOver(object sender, DragEventArgs e)
     {
-        // Anything that is not a file is left alone, so text dragged out of an
-        // editor still drops into the textbox as text.
-        if (!TryGetDroppedPaths(e.Data, out _)) return;
+        // Anything that is not a file or an email is left alone, so text
+        // dragged out of an editor still drops into the textbox as text.
+        if (!OutlookTransfer.CanRead(e.Data) && !TryGetDroppedPaths(e.Data, out _)) return;
 
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
@@ -1389,9 +1390,37 @@ public partial class ChatSessionControl : UserControl
         DropHighlight.Visibility = Visibility.Collapsed;
 
         if (DataContext is not ChatSessionViewModel vm) return;
-        if (!TryGetDroppedPaths(e.Data, out var paths)) return;
 
-        Attach(vm, paths!);
+        if (OutlookTransfer.CanRead(e.Data))
+        {
+            // Read now: the data object is only valid during the drop.
+            // Read catches what the source throws; this runs inside WPF's
+            // drop handling, so nothing else may escape either.
+            OutlookTransfer transfer;
+            try
+            {
+                transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder(create: false));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                vm.ShowAttachmentNotice($"_What you dropped could not be read: {ex.Message}_");
+                e.Handled = true;
+                return;
+            }
+            if (transfer.Failed && transfer.IsEmpty)
+                vm.ShowAttachmentNotice("_What you dropped could not be read from the program it came from. Save it to a file first, then drag the file in._");
+            else
+                AttachMail(vm, transfer.Files, transfer);
+        }
+        else if (TryGetDroppedPaths(e.Data, out var paths))
+        {
+            Attach(vm, paths!);
+        }
+        else
+        {
+            return;
+        }
+
         // Otherwise the textbox would go on to handle the same drop.
         e.Handled = true;
         InputTextBox.Focus();
@@ -1419,8 +1448,42 @@ public partial class ChatSessionControl : UserControl
 
     private static void Attach(ChatSessionViewModel vm, IEnumerable<string?> paths)
     {
-        foreach (var attachment in AttachmentReader.FromPaths(paths))
+        var list = paths.ToList();
+        if (MailAttachments.HasMailFile(list))
+        {
+            AttachMail(vm, list, null);
+            return;
+        }
+        foreach (var attachment in AttachmentReader.FromPaths(list))
             vm.Attach(attachment);
+    }
+
+    /// <summary>
+    /// Converts emails to Markdown off the UI thread and attaches the result,
+    /// with a notice for each email that could not be read.
+    /// </summary>
+    private static void AttachMail(ChatSessionViewModel vm, IEnumerable<string?> paths, OutlookTransfer? transfer)
+    {
+        _ = AttachMailAsync();
+
+        async Task AttachMailAsync()
+        {
+            MailAttachments.Result result;
+            try
+            {
+                result = await MailAttachments.ConvertAsync(paths, transfer);
+            }
+            catch (Exception ex)
+            {
+                vm.ShowAttachmentNotice($"_The email could not be attached: {ex.Message}_");
+                return;
+            }
+            // The await resumes on the UI thread.
+            foreach (var attachment in AttachmentReader.FromPaths(result.Paths))
+                vm.Attach(attachment);
+            foreach (var notice in result.Notices)
+                vm.ShowAttachmentNotice(notice);
+        }
     }
 
     private void InputTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1517,6 +1580,13 @@ public partial class ChatSessionControl : UserControl
         {
             if (DataContext is ChatSessionViewModel vm)
             {
+                if (ClipboardAttachments.TryReadMail(out var mailPaths, out var transfer))
+                {
+                    AttachMail(vm, mailPaths, transfer);
+                    e.Handled = true;
+                    return;
+                }
+
                 var attachments = ClipboardAttachments.TryRead();
                 if (attachments.Count > 0)
                 {

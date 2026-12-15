@@ -87,6 +87,31 @@ public class MailTests : IDisposable
         Assert.Contains("notes.txt", markdown);
     }
 
+    [Theory]
+    [InlineData("%PDF-1.4 abcd", true)]
+    [InlineData("%PDF-1.4 wxyz", false)]
+    public void Outlook_cache_takes_no_attachment_when_two_files_match_with_different_contents(string other, bool taken)
+    {
+        var pdf = Encoding.ASCII.GetBytes("%PDF-1.4 abcd");
+        WriteCache(pdf.Length);
+        foreach (var (hash, bytes) in new[] { ("first", pdf), ("second", Encoding.ASCII.GetBytes(other)) })
+        {
+            var folder = Path.Combine(_root, "Attachments", "ooa-" + Mailbox, hash);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "report.pdf"), bytes);
+        }
+
+        var doc = Assert.IsType<MailDocument>(Assert.Single(OutlookWebCache.Read(Mailbox, new[] { ItemId }, _root)));
+
+        if (taken)
+            Assert.Equal("report.pdf", Assert.Single(doc.Attachments).FileName);
+        else
+        {
+            Assert.Empty(doc.Attachments);
+            Assert.Contains("report.pdf", doc.MissingAttachments);
+        }
+    }
+
     [Fact]
     public void Outlook_cache_missing_folder_gives_nulls()
     {

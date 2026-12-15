@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace VsAgentic.Services.Mail;
 
@@ -10,7 +12,8 @@ namespace VsAgentic.Services.Mail;
 /// Turns an email into files the chat can attach: the email as Markdown, and
 /// each attachment as the file it is. They go into a fresh folder under
 /// <c>%TEMP%\VsAgentic\mail</c>, so the CLI can read them like any other file.
-/// Folders older than a week are removed the next time an email is exported.
+/// Folders older than a week are removed when Visual Studio starts and when
+/// an email is exported.
 /// </summary>
 public static class MailExport
 {
@@ -82,7 +85,7 @@ public static class MailExport
     public static string NewFolder(string? root = null, bool create = true)
     {
         root ??= DefaultRoot;
-        RemoveOld(root);
+        CleanUpInBackground(root);
         var folder = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
         if (create) Directory.CreateDirectory(folder);
         return folder;
@@ -110,6 +113,24 @@ public static class MailExport
         var candidate = name;
         for (var i = 2; !used.Add(candidate); i++) candidate = $"{stem} ({i}){extension}";
         return Path.Combine(folder, candidate);
+    }
+
+    private static long _lastCleanUpTicks;
+
+    /// <summary>
+    /// Removes folders older than a week, off the caller's thread: a drop
+    /// calls <see cref="NewFolder"/> on the UI thread, and a recursive delete
+    /// can take a while. Runs at most once an hour. The host also calls it
+    /// once at start, so old mail does not wait for the next export.
+    /// </summary>
+    public static void CleanUpInBackground(string? root = null)
+    {
+        root ??= DefaultRoot;
+        var now = DateTime.UtcNow.Ticks;
+        var last = Interlocked.Read(ref _lastCleanUpTicks);
+        if (now - last < TimeSpan.TicksPerHour) return;
+        if (Interlocked.CompareExchange(ref _lastCleanUpTicks, now, last) != last) return;
+        _ = Task.Run(() => RemoveOld(root));
     }
 
     private static void RemoveOld(string root)

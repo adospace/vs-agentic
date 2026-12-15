@@ -156,6 +156,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // Listen for clicks and menu picks on file links in rendered markdown
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
 
+        // Emails dropped into a chat are exported to %TEMP%; remove those
+        // older than a week now, not only at the next export.
+        VsAgentic.Services.Mail.MailExport.CleanUpInBackground();
+
         InitializeZoom();
         InitializeAttentionNotifier();
 

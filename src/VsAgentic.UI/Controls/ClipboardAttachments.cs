@@ -12,15 +12,6 @@ namespace VsAgentic.UI.Controls;
 public static class ClipboardAttachments
 {
     /// <summary>
-    /// Reads everything on the clipboard that can travel with a message, in the
-    /// order it was copied. Images come back decoded, so they can go inline;
-    /// everything else comes back as a path for the CLI to open itself. Empty
-    /// when there is nothing to attach.
-    ///
-    /// Handles a bitmap (a screenshot, or a copy out of an image editor) as well
-    /// as anything copied in File Explorer, one file or a whole selection.
-    /// </summary>
-    /// <summary>
     /// True when the clipboard holds emails: copied out of either Outlook, or
     /// .msg/.eml files copied in File Explorer. They need converting, which
     /// <see cref="MailAttachments"/> does off the UI thread. Classic Outlook's
@@ -61,6 +52,15 @@ public static class ClipboardAttachments
         return false;
     }
 
+    /// <summary>
+    /// Reads everything on the clipboard that can travel with a message, in the
+    /// order it was copied. Images come back decoded, so they can go inline;
+    /// everything else comes back as a path for the CLI to open itself. Empty
+    /// when there is nothing to attach.
+    ///
+    /// Handles a bitmap (a screenshot, or a copy out of an image editor) as well
+    /// as anything copied in File Explorer, one file or a whole selection.
+    /// </summary>
     public static IReadOnlyList<IChatAttachment> TryRead()
     {
         try

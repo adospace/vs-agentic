@@ -40,6 +40,9 @@ public sealed class OutlookTransfer
 
     public bool IsEmpty => Files.Count == 0 && Emails.Count == 0;
 
+    /// <summary>The source failed while it was read; what was saved before is in <see cref="Files"/>.</summary>
+    public bool Failed { get; private set; }
+
     /// <summary>
     /// Cheap check for a drag in progress: whether the data looks like
     /// something this class reads. Reads no file contents.
@@ -52,8 +55,9 @@ public sealed class OutlookTransfer
             return (data.GetDataPresent(ChromiumCustomData) || data.GetDataPresent(WebCustomFormatMap))
                 && ReadOutlookJson(data).Count > 0;
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ExternalException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            // The source process owns the data and can fail on any call.
             return false;
         }
     }
@@ -89,10 +93,14 @@ public sealed class OutlookTransfer
                 }
             }
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ExternalException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // The source process owns the data and can fail on any call.
+            // The source process owns the data and can fail on any call, or
+            // hand over a medium without the interface asked for (an
+            // InvalidCastException from the casts below). This runs inside
+            // WPF's drop handling on the UI thread, so nothing may escape.
             // Whatever was saved before the failure is still attached.
+            transfer.Failed = true;
         }
         return transfer;
     }
@@ -192,19 +200,41 @@ public sealed class OutlookTransfer
     /// this way too, next to their paths; then the paths are used, and nothing
     /// is copied. Classic Outlook lists paths on the clipboard as well, but
     /// fails when asked for them, so a path only counts once it is read.
+    ///
+    /// A link dragged out of a browser (Edge, Chrome, the chat itself) comes
+    /// the same way, as a <c>.url</c> shortcut, next to the address. That is
+    /// left alone, so the text box inserts the address as it did before.
     /// </summary>
     private static bool HasVirtualFiles(IDataObject data) =>
-        data.GetDataPresent(FileGroupDescriptor) && data.GetDataPresent(FileContents) && !HasRealPaths(data);
+        data.GetDataPresent(FileGroupDescriptor) && data.GetDataPresent(FileContents)
+        && !IsLinkDrag(data) && !HasRealPaths(data);
+
+    private const string UrlFormatW = "UniformResourceLocatorW";
+    private const string UrlFormat = "UniformResourceLocator";
+
+    /// <summary>
+    /// A link, not files: the data names an address, or every virtual file is
+    /// an internet shortcut.
+    /// </summary>
+    internal static bool IsLinkDrag(IDataObject data)
+    {
+        if (data.GetDataPresent(UrlFormatW) || data.GetDataPresent(UrlFormat)) return true;
+        if (data.GetData(FileGroupDescriptor) is not MemoryStream descriptor) return false;
+        var files = ReadDescriptors(descriptor.ToArray());
+        return files.Count > 0 && files.All(f => f.Name.EndsWith(".url", StringComparison.OrdinalIgnoreCase));
+    }
 
     private static bool HasRealPaths(IDataObject data)
     {
         try
         {
+            // A folder counts: File Explorer can offer a selection with folders
+            // as virtual files too, and a folder is attached by its path.
             return data.GetDataPresent(System.Windows.DataFormats.FileDrop)
                 && data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } paths
-                && paths.All(File.Exists);
+                && paths.All(p => File.Exists(p) || Directory.Exists(p));
         }
-        catch (Exception ex) when (ex is COMException or ExternalException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return false;
         }
@@ -214,36 +244,50 @@ public sealed class OutlookTransfer
     {
         var saved = new List<string>();
         if (data.GetData(FileGroupDescriptor) is not MemoryStream descriptor) return saved;
-        var names = ReadDescriptorNames(descriptor.ToArray());
+        var files = ReadDescriptors(descriptor.ToArray());
         var com = Native(data) as IComDataObject ?? data as IComDataObject;
         if (com is null) return saved;
 
         Directory.CreateDirectory(folder);
         var format = (short)System.Windows.DataFormats.GetDataFormat(FileContents).Id;
-        for (var i = 0; i < names.Count; i++)
+        for (var i = 0; i < files.Count; i++)
         {
-            var path = UniquePath(folder, names[i]);
-            if (SaveFileContents(com, format, i, path)) saved.Add(path);
+            var path = UniquePath(folder, files[i].Name);
+            if (SaveFileContents(com, format, i, path, files[i].Size)) saved.Add(path);
         }
         return saved;
     }
 
-    /// <summary>FILEGROUPDESCRIPTORW: a count, then 592-byte FILEDESCRIPTORW entries with the name at 72.</summary>
-    internal static List<string> ReadDescriptorNames(byte[] data)
+    /// <summary>One FILEDESCRIPTORW: the file name, and its size when the source gives one.</summary>
+    internal readonly record struct VirtualFile(string Name, long? Size);
+
+    private const int FdFileSize = 0x40;
+
+    /// <summary>
+    /// FILEGROUPDESCRIPTORW: a count, then 592-byte FILEDESCRIPTORW entries:
+    /// dwFlags at 0, nFileSizeHigh at 64, nFileSizeLow at 68, the name at 72.
+    /// The size counts only with FD_FILESIZE in the flags.
+    /// </summary>
+    internal static List<VirtualFile> ReadDescriptors(byte[] data)
     {
-        var names = new List<string>();
-        if (data.Length < 4) return names;
+        var files = new List<VirtualFile>();
+        if (data.Length < 4) return files;
         var count = BitConverter.ToInt32(data, 0);
         for (var i = 0; i < count && 4 + (i + 1) * 592 <= data.Length; i++)
         {
-            var name = Encoding.Unicode.GetString(data, 4 + i * 592 + 72, 520);
+            var entry = 4 + i * 592;
+            var name = Encoding.Unicode.GetString(data, entry + 72, 520);
             var end = name.IndexOf('\0');
-            names.Add(end >= 0 ? name.Substring(0, end) : name);
+            var flags = BitConverter.ToUInt32(data, entry);
+            long? size = (flags & FdFileSize) != 0
+                ? ((long)BitConverter.ToUInt32(data, entry + 64) << 32) | BitConverter.ToUInt32(data, entry + 68)
+                : null;
+            files.Add(new VirtualFile(end >= 0 ? name.Substring(0, end) : name, size));
         }
-        return names;
+        return files;
     }
 
-    private static bool SaveFileContents(IComDataObject com, short format, int index, string path)
+    private static bool SaveFileContents(IComDataObject com, short format, int index, string path, long? size)
     {
         var request = new FORMATETC
         {
@@ -260,10 +304,13 @@ public sealed class OutlookTransfer
             {
                 case TYMED.TYMED_HGLOBAL:
                 {
-                    var size = (int)NativeMethods.GlobalSize(medium.unionmember).ToUInt64();
-                    var bytes = new byte[size];
+                    // GlobalSize is the size of the block, which can be larger
+                    // than the data; the descriptor's size is the file's.
+                    var allocated = (long)NativeMethods.GlobalSize(medium.unionmember).ToUInt64();
+                    var length = (int)(size is { } known && known <= allocated ? known : allocated);
+                    var bytes = new byte[length];
                     var pointer = NativeMethods.GlobalLock(medium.unionmember);
-                    try { Marshal.Copy(pointer, bytes, 0, size); }
+                    try { Marshal.Copy(pointer, bytes, 0, length); }
                     finally { NativeMethods.GlobalUnlock(medium.unionmember); }
                     File.WriteAllBytes(path, bytes);
                     return true;

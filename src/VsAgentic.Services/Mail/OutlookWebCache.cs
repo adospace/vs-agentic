@@ -128,24 +128,36 @@ public static class OutlookWebCache
     /// New Outlook keeps a fetched attachment as
     /// <c>Attachments\ooa-{mailbox}\{hash}\{file name}</c>. The hash is not
     /// derived from anything the cache records, so the file is found by name
-    /// and size; the newest wins.
+    /// and size. Two emails can have attachments with the same name and size
+    /// but different contents; then there is no telling which is this one,
+    /// and none is taken: the attachment counts as missing, and the notice
+    /// asks the user to save the email. Copies with the same contents are one.
     /// </summary>
     private static string? FindAttachmentFile(string folder, string fileName, long? size)
     {
         if (fileName.Length == 0 || !Directory.Exists(folder)) return null;
         try
         {
-            return new DirectoryInfo(folder).EnumerateFiles(fileName, SearchOption.AllDirectories)
+            var matches = new DirectoryInfo(folder).EnumerateFiles(fileName, SearchOption.AllDirectories)
                 .Where(f => string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase))
                 .Where(f => size is null || f.Length == size)
                 .OrderByDescending(f => f.LastWriteTimeUtc)
-                .Select(f => f.FullName)
-                .FirstOrDefault();
+                .ToList();
+            if (matches.Count == 0) return null;
+            if (matches.Count > 1 && matches.Select(f => ContentHash(f.FullName)).Distinct().Count() > 1) return null;
+            return matches[0].FullName;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
+    }
+
+    private static string ContentHash(string path)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return System.Convert.ToBase64String(sha.ComputeHash(stream));
     }
 
     private static byte[] ReadHead(string path)

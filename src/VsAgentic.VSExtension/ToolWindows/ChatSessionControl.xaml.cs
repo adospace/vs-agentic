@@ -1015,8 +1015,23 @@ public partial class ChatSessionControl : UserControl
         if (OutlookTransfer.CanRead(e.Data))
         {
             // Read now: the data object is only valid during the drop.
-            var transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder(create: false));
-            AttachMail(vm, transfer.Files, transfer);
+            // Read catches what the source throws; this runs inside WPF's
+            // drop handling, so nothing else may escape either.
+            OutlookTransfer transfer;
+            try
+            {
+                transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder(create: false));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                vm.ShowAttachmentNotice($"_What you dropped could not be read: {ex.Message}_");
+                e.Handled = true;
+                return;
+            }
+            if (transfer.Failed && transfer.IsEmpty)
+                vm.ShowAttachmentNotice("_What you dropped could not be read from the program it came from. Save it to a file first, then drag the file in._");
+            else
+                AttachMail(vm, transfer.Files, transfer);
         }
         else if (TryGetDroppedPaths(e.Data, out var paths))
         {

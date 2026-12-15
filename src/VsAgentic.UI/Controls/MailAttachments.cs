@@ -50,10 +50,12 @@ public static class MailAttachments
                 result.Notices.Add($"_{Path.GetFileName(path)} is a copy of the Outlook web page, not the email, so it was not attached. "
                     + "Drag the email from new Outlook straight into the chat, or save it there with ⋯ → Save as → Save as EML._");
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or COMException or ArgumentException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Not readable as an email: attach the file as it is, and the
-                // agent can still try to open it.
+                // agent can still try to open it. Any failure counts, since a
+                // malformed file can throw anything from the parsers; one bad
+                // email must not lose the other files of the same drop.
                 result.Paths.Add(path);
             }
         }
@@ -89,7 +91,7 @@ public static class MailAttachments
                     result.Paths.AddRange(MailExport.Write(doc));
                     continue;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { }
             }
             var subject = transfer.Emails[i].Subject;
             var name = string.IsNullOrWhiteSpace(subject) ? "The email" : $"The email \"{subject}\"";

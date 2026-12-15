@@ -2536,12 +2536,21 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Completes when every write of this chat's messages and history asked
-    /// for so far is on disk. A fork reads both right after a turn, when the
-    /// last writes may still run.
+    /// for so far is on disk, and the history is saved once more as it is
+    /// now. A fork reads both right after a turn, when the last writes may
+    /// still run, and after Stop the CLI can still stream a message that
+    /// moves the history's last message on.
     /// </summary>
-    public Task FlushPersistenceAsync()
+    public async Task FlushPersistenceAsync()
     {
-        lock (_messageWriteLock) return Task.WhenAll(_messageWriteTail, _historyWrites);
+        Task pending;
+        lock (_messageWriteLock) pending = Task.WhenAll(_messageWriteTail, _historyWrites);
+        await pending;
+
+        // After the earlier writes, so none of them can overwrite this one.
+        PersistConversationHistoryFireAndForget();
+        lock (_messageWriteLock) pending = _historyWrites;
+        await pending;
     }
 
     private void PersistTitleUpdateFireAndForget(string title)

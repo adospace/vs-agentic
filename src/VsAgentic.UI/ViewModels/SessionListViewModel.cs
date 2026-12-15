@@ -463,17 +463,6 @@ public partial class SessionListViewModel : ObservableObject
     public const string ForkSuffix = " (fork)";
 
     /// <summary>
-    /// Opens a new chat that continues this one's conversation from its last
-    /// answer. The transcript is copied, so the new chat shows what led up to
-    /// it; the agent copies its own side on the fork's first message. The
-    /// original stays as it is, and what either chat says afterwards stays out
-    /// of the other.
-    /// </summary>
-    /// <remarks>
-    /// The parameter is <c>object?</c> for the reason given on
-    /// <see cref="ArchiveSessionAsync"/>.
-    /// </remarks>
-    /// <summary>
     /// Why <paramref name="source"/> cannot be forked now, in words for the
     /// user; null when it can. The checks that need no disk.
     /// </summary>
@@ -490,6 +479,17 @@ public partial class SessionListViewModel : ObservableObject
         return null;
     }
 
+    /// <summary>
+    /// Opens a new chat that continues this one's conversation from its last
+    /// answer. The transcript is copied, so the new chat shows what led up to
+    /// it; the agent copies its own side on the fork's first message. The
+    /// original stays as it is, and what either chat says afterwards stays out
+    /// of the other.
+    /// </summary>
+    /// <remarks>
+    /// The parameter is <c>object?</c> for the reason given on
+    /// <see cref="ArchiveSessionAsync"/>.
+    /// </remarks>
     [RelayCommand]
     private async Task ForkSessionAsync(object? parameter)
     {
@@ -573,9 +573,10 @@ public partial class SessionListViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The copy with a notice at its end: the original was saved by a version
-    /// that did not keep its last message, so Claude's copy is taken at the
-    /// fork's first message and holds whatever the original says until then.
+    /// The copy with a notice at its end: the original does not say where its
+    /// last answer ends (saved by an earlier version, or a fork whose starting
+    /// answer was gone), so Claude's copy is taken at the fork's first message
+    /// and holds whatever the original says until then.
     /// </summary>
     private static IReadOnlyList<PersistedMessage> WithLateForkNotice(IReadOnlyList<PersistedMessage> copy)
     {
@@ -584,8 +585,8 @@ public partial class SessionListViewModel : ObservableObject
         {
             Ordinal = copy.Count == 0 ? 0 : copy.Max(m => m.Ordinal) + 1,
             ItemType = nameof(ChatItemType.Notice),
-            Content = "The original chat was saved by an earlier version, so Claude's copy of it is taken when you "
-                    + "send the first message here. Anything the original chat says before then is in that copy too.",
+            Content = "Claude's copy of the original chat is taken when you send the first message here. "
+                    + "Anything the original chat says before then is in that copy too.",
             StatusText = nameof(OutputItemStatus.Info),
             CreatedUtc = DateTime.UtcNow
         });
@@ -621,23 +622,11 @@ public partial class SessionListViewModel : ObservableObject
                 }
             }
 
-            copies.Add(new PersistedMessage
-            {
-                Ordinal = message.Ordinal,
-                ItemType = message.ItemType,
-                Content = message.Content,
-                ToolName = message.ToolName,
-                Title = message.Title,
-                Body = message.Body,
-                BodyMode = message.BodyMode,
-                ExpanderTitle = message.ExpanderTitle,
-                StatusText = message.StatusText,
-                StepId = message.StepId,
-                ParentId = message.ParentId,
-                ImageFileNames = names is { Count: > 0 } ? names : null,
-                FileChange = message.FileChange,
-                CreatedUtc = message.CreatedUtc,
-            });
+            // Every field, so one added later (TaskStepId, TurnStepIds) is
+            // not lost in a fork; only the image names are the copy's own.
+            var copy = message.Clone();
+            copy.ImageFileNames = names is { Count: > 0 } ? names : null;
+            copies.Add(copy);
         }
         return copies;
     }

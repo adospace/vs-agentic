@@ -2016,15 +2016,15 @@
              every theme change (ApplyStatusStripBrushes), so the strip stands
              apart from the conversation.
 
-             The gap to the window edges is the outer border's padding, not a
-             margin: a margin lies outside the layout transform and would stay
-             6 px at any zoom, while the input box's own 6 px inset is inside
-             its transform and grows with the zoom. As padding inside the
-             transform, both scale together and the strip lines up with the
-             input box at every zoom. -->
+             The sides match the input area's padding (12 px left, 20 px right),
+             so the strip lines up with the box below it. They are padding, not
+             a margin: a margin lies outside the layout transform and would not
+             grow with the zoom, while the input area's padding is inside its
+             transform and does. As padding inside the transform, both scale
+             together and the strip lines up with the box at every zoom. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Padding="6,4,6,0">
+                Padding="12,4,20,0">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>

@@ -64,8 +64,16 @@ internal sealed class SolutionFolderTracker : IWorkspaceFolders
 
     private async Task RefreshAsync()
     {
-        await _jtf.SwitchToMainThreadAsync();
-        Interlocked.Exchange(ref _refreshScheduled, 0);
+        try
+        {
+            await _jtf.SwitchToMainThreadAsync();
+        }
+        finally
+        {
+            // Also when the switch is cancelled, on shutdown say; otherwise
+            // no later event could schedule a refresh again.
+            Interlocked.Exchange(ref _refreshScheduled, 0);
+        }
         Refresh();
     }
 
@@ -86,7 +94,8 @@ internal sealed class SolutionFolderTracker : IWorkspaceFolders
                 return;
             }
 
-            _snapshot = new Snapshot(root, WorkspaceFolderList.OutsideRoot(root, ProjectFolders()));
+            _snapshot = new Snapshot(root, WorkspaceFolderList.OutsideRoot(
+                root, ProjectFolders(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         }
         catch (Exception ex)
         {

@@ -209,7 +209,9 @@ public sealed class ClaudeCliProcessHost : IDisposable
             File.WriteAllText(_settingsTempPath, settingsJson, new UTF8Encoding(false));
         }
 
-        var addDirs = _workspaceFolders?.FoldersOutside(_options.WorkingDirectory) ?? Array.Empty<string>();
+        var addDirs = _options.AddProjectFoldersOutsideSolution
+            ? _workspaceFolders?.FoldersOutside(_options.WorkingDirectory) ?? Array.Empty<string>()
+            : Array.Empty<string>();
         var args = BuildArguments(_mcpConfigTempPath, _settingsTempPath, addDirs);
         _logger.LogInformation("[ClaudeCli] Launching: {Exe} {Args}", _options.ClaudeCliPath, args);
 

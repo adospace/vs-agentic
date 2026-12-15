@@ -32,6 +32,38 @@ public class SessionAttentionTests
     }
 
     [Fact]
+    public void Seen_while_the_next_turn_runs_then_a_turn_ending_away_is_announced()
+    {
+        // /loop 5m: turn 1 ends while the user is away; they come back and
+        // watch turn 2 run; they leave, and turn 2 ends.
+        var s = new SessionAttention();
+        s.Change(A.Busy, Away);
+        Assert.Equal(AttentionAction.Announce, s.Change(A.Completed, Away));
+        Assert.Equal(AttentionAction.None, s.Change(A.Busy, Away));
+
+        Assert.Equal(AttentionAction.Remove, s.Seen());
+        // Leaving now does not flash for the chat just looked at.
+        Assert.False(s.IsCallingBack);
+        Assert.Equal(AttentionAction.None, s.Leave(Away));
+
+        Assert.Equal(AttentionAction.Announce, s.Change(A.Completed, Away));
+        Assert.True(s.IsCallingBack);
+    }
+
+    [Fact]
+    public void Seen_changes_nothing_when_nothing_was_announced_or_a_question_waits()
+    {
+        var s = new SessionAttention();
+        s.Change(A.Busy, InVs);
+        Assert.Equal(AttentionAction.None, s.Seen());
+
+        s.Change(A.AwaitingUser, Away);
+        Assert.True(s.IsCallingBack);
+        Assert.Equal(AttentionAction.None, s.Seen());
+        Assert.True(s.IsCallingBack);
+    }
+
+    [Fact]
     public void Turns_that_follow_an_unseen_announced_turn_are_not_announced_again()
     {
         // /loop 1m with the user away: one notification, not one per minute.

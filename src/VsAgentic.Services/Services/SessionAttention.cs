@@ -92,6 +92,22 @@ public sealed class SessionAttention
     }
 
     /// <summary>
+    /// The user looked at the session: clicked in it, or focus landed in it.
+    /// While a turn runs, the activity stays Busy, so <see cref="Change"/>
+    /// does not see it; without this, a later turn that ends while the user
+    /// is away again would count as already announced. A question stays
+    /// announced: looking at the chat does not answer it.
+    /// </summary>
+    public AttentionAction Seen()
+    {
+        if (!_completionAnnounced) return AttentionAction.None;
+        _completionAnnounced = false;
+        if (Activity == AttentionActivity.AwaitingUser) return AttentionAction.None;
+        Announced = false;
+        return AttentionAction.Remove;
+    }
+
+    /// <summary>
     /// The user left Visual Studio. A question that came up while they were in
     /// it, but not in this session, is announced now.
     /// </summary>

@@ -65,7 +65,13 @@ internal sealed class AttentionNotifier : IDisposable
             if (e.PropertyName == nameof(ChatSessionViewModel.Activity))
                 OnActivityChanged(watch);
         };
+        watch.SeenHandler = (_, _) =>
+        {
+            Apply(watch, watch.State.Seen());
+            UpdateFlash();
+        };
         viewModel.PropertyChanged += watch.Handler;
+        viewModel.SessionSeen += watch.SeenHandler;
         _watches[viewModel] = watch;
         OnActivityChanged(watch);
     }
@@ -75,6 +81,7 @@ internal sealed class AttentionNotifier : IDisposable
         if (!_watches.TryGetValue(viewModel, out var watch)) return;
 
         viewModel.PropertyChanged -= watch.Handler;
+        viewModel.SessionSeen -= watch.SeenHandler;
         _watches.Remove(viewModel);
         _toast?.Remove(watch.Tag);
         UpdateFlash();
@@ -169,7 +176,9 @@ internal sealed class AttentionNotifier : IDisposable
             LoginBannerViewModel => $"{AgentName} needs you to sign in",
             _ => $"{AgentName} is waiting for you",
         },
-        _ when watch.ViewModel.HasBackgroundTasks => $"{AgentName} has finished; background tasks still run",
+        // Still read later in the notification centre, after the tasks may
+        // have ended.
+        _ when watch.ViewModel.HasBackgroundTasks => $"{AgentName} has finished; it had background tasks running",
         _ => $"{AgentName} has finished",
     };
 
@@ -197,7 +206,10 @@ internal sealed class AttentionNotifier : IDisposable
         }
 
         foreach (var watch in _watches.Values)
+        {
             watch.ViewModel.PropertyChanged -= watch.Handler;
+            watch.ViewModel.SessionSeen -= watch.SeenHandler;
+        }
         _watches.Clear();
 
         // A toast left behind would bring back a Visual Studio that is gone.
@@ -221,6 +233,8 @@ internal sealed class AttentionNotifier : IDisposable
         public string Tag { get; }
 
         public PropertyChangedEventHandler Handler { get; set; } = delegate { };
+
+        public EventHandler SeenHandler { get; set; } = delegate { };
 
         /// <summary>When the session calls the user back; see <see cref="SessionAttention"/>.</summary>
         public SessionAttention State { get; } = new();

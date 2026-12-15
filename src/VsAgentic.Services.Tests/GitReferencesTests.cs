@@ -238,6 +238,25 @@ public class GitReferencesTests
     }
 
     [Fact]
+    public async Task Cancelling_DoesNotStopTheProcessOnTheCancellingThread()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        var run = GitReferences.RunAsync(
+            "ping", Path.GetTempPath(), TimeSpan.FromSeconds(30), cts.Token, "-n", "30", "127.0.0.1");
+        await Task.Delay(300);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        cts.Cancel();
+        watch.Stop();
+
+        // The UI thread cancels when the menu reopens or the chat closes;
+        // stopping the process tree (taskkill) must happen elsewhere.
+        Assert.False(run.IsCompleted);
+        Assert.True(watch.ElapsedMilliseconds < 200, $"Cancel took {watch.ElapsedMilliseconds} ms");
+        Assert.Null(await run);
+    }
+
+    [Fact]
     public async Task OutsideARepository_GivesNothing()
     {
         var folder = Path.Combine(Path.GetTempPath(), "vsagentic-no-repo-" + Guid.NewGuid().ToString("N"));

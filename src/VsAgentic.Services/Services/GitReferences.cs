@@ -208,7 +208,7 @@ public static class GitReferences
     /// fails, or takes too long. Prompts are turned off: there is no terminal
     /// to answer them, and a git asking for a password would only hang.
     /// </summary>
-    private static async Task<string?> RunAsync(
+    public static async Task<string?> RunAsync(
         string exe, string folder, TimeSpan timeout, CancellationToken ct, params string[] args)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
@@ -246,27 +246,44 @@ public static class GitReferences
             return null;
         }
 
-        using (process)
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds));
+
+        // A caller that gives up (a newer menu opening) stops the process
+        // at once; the wait above only ends with the process or the limit.
+        // The rest of this method must not run on the thread that cancels:
+        // that is often the UI thread, and stopping the process can take
+        // seconds.
+        var gaveUp = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool finished;
+        using (ct.Register(() => gaveUp.TrySetResult(true)))
         {
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds));
+            var first = await Task.WhenAny(exited, gaveUp.Task).ConfigureAwait(false);
+            finished = first == exited && exited.Result;
+        }
 
-            // A caller that gives up (a newer menu opening) stops the process
-            // at once; the wait above only ends with the process or the limit.
-            var gaveUp = new TaskCompletionSource<bool>();
-            using (ct.Register(() => gaveUp.TrySetResult(true)))
+        if (!finished)
+        {
+            KillTree(process);
+            // The wait and the two reads still use the process until its
+            // pipes close; dispose of it only after they end.
+            _ = Task.WhenAll(exited, stdout, stderr).ContinueWith(t =>
             {
-                var first = await Task.WhenAny(exited, gaveUp.Task).ConfigureAwait(false);
-                if (first != exited || !exited.Result)
-                {
-                    KillTree(process);
-                    return null;
-                }
-            }
+                _ = t.Exception;
+                process.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            return null;
+        }
 
+        try
+        {
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             return process.ExitCode == 0 ? stdout.Result : null;
+        }
+        finally
+        {
+            process.Dispose();
         }
     }
 

@@ -1236,6 +1236,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         StartExplorer($"/select,\"{resolved}\"");
                         break;
 
+                    case FileLinkAction.CopyContents when WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved):
+                        // The link comes from Claude's reply. Copying a key or
+                        // a credentials file would put it in the clipboard
+                        // history and the next paste.
+                        SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: only files in the repository are copied");
+                        break;
+
                     case FileLinkAction.CopyContents:
                         var text = File.Exists(resolved) ? FileOpening.ReadText(resolved) : null;
                         if (text is null)
@@ -1346,7 +1353,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         if (decision == DefaultAppDecision.Confirm)
         {
-            if (LinkedFileSafety.AssociatedProgram(resolved) is not { } program)
+            if (FileOpening.DefaultApp(Path.GetExtension(resolved)) is not { } program)
             {
                 SetStatusBarText($"VsAgentic: Not opening {name}: no program is set for this file type");
                 return;
@@ -1422,9 +1429,15 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     {
         var resolved = ResolveLinkedPath(ParseLinkPath(rawPath, out _));
         if (resolved is null) return new FileLinkInfo(false, null, null, false, "file not found");
+
+        // Nothing is read from a file outside the repository: not its type's
+        // program, not whether it is text.
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+            return new FileLinkInfo(true, null, null, false, null, OutsideWorkspace: true);
+
         if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, "folder");
 
-        var isProgram = FileOpening.IsProgram(resolved);
+        var isProgram = LinkedFileSafety.Classify(resolved) == DefaultAppDecision.Refuse;
         string? name = null, icon = null;
         if (!isProgram && FileOpening.DefaultApp(Path.GetExtension(resolved)) is { } app)
         {

@@ -6,38 +6,14 @@ namespace VsAgentic.Services.Services;
 
 /// <summary>
 /// What the file link menu needs to know about a file outside Visual Studio:
-/// which program Windows opens it with, whether opening it would run it, and
-/// its text for "Copy file contents".
+/// which program Windows opens it with, and its text for "Copy file
+/// contents". Whether opening it would run it is
+/// <see cref="LinkedFileSafety.Classify"/>.
 /// </summary>
 public static class FileOpening
 {
     /// <summary>The largest file "Copy file contents" copies.</summary>
     public const int MaxTextBytes = 1024 * 1024;
-
-    /// <summary>
-    /// File types that Windows runs rather than opens: programs, scripts,
-    /// shortcuts and installers. PATHEXT adds whatever else the machine runs.
-    /// </summary>
-    private static readonly HashSet<string> ProgramExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
-        ".wsf", ".wsh", ".hta", ".msc", ".cpl", ".scr", ".pif", ".lnk", ".url", ".scf",
-        ".msi", ".msp", ".reg", ".jar", ".application", ".appref-ms", ".settingcontent-ms",
-        ".library-ms", ".search-ms", ".appx", ".msix", ".appinstaller", ".vsix", ".py", ".pyw",
-    };
-
-    /// <summary>
-    /// True when opening the file would run it. A file without an extension
-    /// counts too: Windows only asks what to do with it.
-    /// </summary>
-    public static bool IsProgram(string path, string? pathExt = null)
-    {
-        var extension = Path.GetExtension(path);
-        if (string.IsNullOrEmpty(extension)) return true;
-        if (ProgramExtensions.Contains(extension)) return true;
-        pathExt ??= Environment.GetEnvironmentVariable("PATHEXT") ?? "";
-        return pathExt.Split(';').Any(e => string.Equals(e.Trim(), extension, StringComparison.OrdinalIgnoreCase));
-    }
 
     /// <summary>
     /// The program Windows opens files with this extension in: its display

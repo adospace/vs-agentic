@@ -711,6 +711,7 @@ public partial class ChatWebView : UserControl
             appIcon = info.AppIcon,
             isProgram = info.IsProgram,
             textProblem = info.TextProblem,
+            outsideWorkspace = info.OutsideWorkspace,
         };
         await ExecuteOrQueueAsync($"fileLinkInfo({request}, {JsonSerializer.Serialize(answer)})");
     }

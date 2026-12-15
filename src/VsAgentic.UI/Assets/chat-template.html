@@ -273,15 +273,6 @@ html, body {
     background: var(--accent);
     color: #fff;
 }
-/* A line that says something about the menu's subject; not a command. */
-.ctx-menu-note {
-    padding: 4px 16px 6px;
-    font-size: 11px;
-    color: var(--text-muted);
-    user-select: none;
-    max-width: 480px;
-    overflow: hidden;
-    text-overflow: ellipsis;
 /* A fixed column, so the labels line up whether or not an item has an icon. */
 .ctx-menu-icon {
     flex: none;
@@ -301,7 +292,8 @@ html, body {
     background: transparent;
     color: var(--text-primary);
 }
-/* Why the items below are disabled. Not an item: no hover, no click. */
+/* A line about the menu's subject (which file a name matched, why the items
+   below are disabled). Not an item: no hover, no click. */
 .ctx-menu-note {
     display: flex;
     align-items: center;
@@ -3004,8 +2996,16 @@ function showCtxMenu(e, items) {
         var el = document.createElement('div');
         if (item.note) {
             el.className = 'ctx-menu-note';
-            el.textContent = item.note;
+            el.setAttribute('role', 'note');
+            var noteIcon = document.createElement('span');
+            noteIcon.className = 'ctx-menu-icon';
+            el.appendChild(noteIcon);
+            var noteText = document.createElement('span');
+            noteText.className = 'ctx-menu-note-text';
+            noteText.textContent = item.note;
+            el.appendChild(noteText);
             el.title = item.note;
+            el.addEventListener('click', function(ev) { ev.stopPropagation(); });
             _ctxMenu.appendChild(el);
             return;
         }
@@ -3102,6 +3102,21 @@ function fileLinkInfo(request, info) {
         placeCtxMenu();
         return;
     }
+    // A link can point anywhere on the machine, and Claude's replies can be
+    // steered by what it reads. Running a file's program and reading a file
+    // onto the clipboard are kept to the repository.
+    if (info.outsideWorkspace) {
+        if (_ctxMenuItems.defaultApp) {
+            _ctxMenuItems.defaultApp.label.textContent = 'Open with default app – outside the repository';
+            setCtxItemDisabled('defaultApp', true, 'Only files in the repository open in their app from the chat');
+        }
+        if (_ctxMenuItems.copyContents) {
+            _ctxMenuItems.copyContents.label.textContent = 'Copy file contents – outside the repository';
+            setCtxItemDisabled('copyContents', true, 'Only files in the repository are copied from the chat');
+        }
+        placeCtxMenu();
+        return;
+    }
     var app = _ctxMenuItems.defaultApp;
     if (app) {
         if (info.isProgram) {
@@ -3142,6 +3157,7 @@ document.addEventListener('contextmenu', function(e) {
         // chat. Say which one before the user acts on it.
         if (link.dataset.matchedByName) {
             items.push({ note: 'Matched by name: ' + path.replace(/:\d+(?:-\d+)?$/, '') });
+            items.push({ separator: true });
         }
         // Opening first, then the rest, as in Explorer's own menu.
         items.push({ id: 'open', label: 'Open', run: function() { requestFileLink('open', path); } });

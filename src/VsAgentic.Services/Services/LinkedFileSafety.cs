@@ -65,13 +65,14 @@ public static class LinkedFileSafety
     };
 
     /// <summary>Decides what "Open with default app" does with <paramref name="path"/>.</summary>
-    public static DefaultAppDecision Classify(string path)
+    /// <param name="pathExt">PATHEXT to use; the process's own when null.</param>
+    public static DefaultAppDecision Classify(string path, string? pathExt = null)
     {
         var extension = Path.GetExtension(path);
         // Windows asks which program to use; there is no document to open.
         if (string.IsNullOrEmpty(extension)) return DefaultAppDecision.Refuse;
         if (ProgramExtensions.Contains(extension)) return DefaultAppDecision.Refuse;
-        var pathExt = Environment.GetEnvironmentVariable("PATHEXT") ?? "";
+        pathExt ??= Environment.GetEnvironmentVariable("PATHEXT") ?? "";
         if (pathExt.Split(';').Any(e => string.Equals(e.Trim(), extension, StringComparison.OrdinalIgnoreCase)))
             return DefaultAppDecision.Refuse;
         return DocumentExtensions.Contains(extension) ? DefaultAppDecision.Open : DefaultAppDecision.Confirm;
@@ -152,21 +153,6 @@ public static class LinkedFileSafety
     }
 
     /// <summary>
-    /// The name of the program Windows opens <paramref name="path"/> with, and
-    /// its executable, or null when no program is registered for the type.
-    /// </summary>
-    public static (string Name, string? Executable)? AssociatedProgram(string path)
-    {
-        var extension = Path.GetExtension(path);
-        if (string.IsNullOrEmpty(extension)) return null;
-
-        var executable = QueryAssociation(AssocStr.Executable, extension);
-        var name = QueryAssociation(AssocStr.FriendlyAppName, extension);
-        if (string.IsNullOrEmpty(executable) && string.IsNullOrEmpty(name)) return null;
-        return (string.IsNullOrEmpty(name) ? Path.GetFileName(executable!) : name!, executable);
-    }
-
-    /// <summary>
     /// The path the file system finally resolves <paramref name="path"/> to:
     /// links followed, the drive letter of a mapped or substituted drive
     /// replaced. Null when it cannot be resolved.
@@ -206,32 +192,10 @@ public static class LinkedFileSafety
         }
     }
 
-    private static string? QueryAssociation(AssocStr what, string extension)
-    {
-        uint length = 0;
-        // S_FALSE with the length needed.
-        if (AssocQueryStringW(AssocFInitIgnoreUnknown, what, extension, null, null, ref length) != 1 || length == 0)
-            return null;
-        var buffer = new StringBuilder((int)length);
-        if (AssocQueryStringW(AssocFInitIgnoreUnknown, what, extension, null, buffer, ref length) != 0)
-            return null;
-        return buffer.ToString();
-    }
-
-    private enum AssocStr
-    {
-        Executable = 2,
-        FriendlyAppName = 4,
-    }
-
-    private const int AssocFInitIgnoreUnknown = 0x400;
     private const uint FileShareAll = 0x1 | 0x2 | 0x4;
     private const uint OpenExisting = 3;
     private const uint FileFlagBackupSemantics = 0x02000000;
     private static readonly IntPtr InvalidHandle = new(-1);
-
-    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
-    private static extern int AssocQueryStringW(int flags, AssocStr str, string pszAssoc, string? pszExtra, StringBuilder? pszOut, ref uint pcchOut);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);

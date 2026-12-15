@@ -28,4 +28,9 @@ public enum FileLinkAction
 /// Why "Copy file contents" cannot copy the file ("binary file", "larger than
 /// 1 MB"), shown next to the disabled item; null when it can.
 /// </param>
-public sealed record FileLinkInfo(bool Found, string? AppName, string? AppIcon, bool IsProgram, string? TextProblem);
+/// <param name="OutsideWorkspace">
+/// The file is outside the repository (or the solution folder), so it is not
+/// opened in its app or copied; nothing else about it is filled in.
+/// </param>
+public sealed record FileLinkInfo(
+    bool Found, string? AppName, string? AppIcon, bool IsProgram, string? TextProblem, bool OutsideWorkspace = false);

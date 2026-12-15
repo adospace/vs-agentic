@@ -24,24 +24,6 @@ public class FileOpeningTests : IDisposable
         return path;
     }
 
-    [Theory]
-    [InlineData(@"C:\x\setup.exe")]
-    [InlineData(@"C:\x\run.PS1")]
-    [InlineData(@"C:\x\go.cmd")]
-    [InlineData(@"C:\x\link.lnk")]
-    [InlineData(@"C:\x\Makefile")]
-    [InlineData(@"C:\x\tool.custom")]
-    public void IsProgram_RefusesWhatWindowsWouldRun(string path)
-        => Assert.True(FileOpening.IsProgram(path, ".COM;.EXE;.CUSTOM"));
-
-    [Theory]
-    [InlineData(@"C:\x\grant.sql")]
-    [InlineData(@"C:\x\page.html")]
-    [InlineData(@"C:\x\notes.txt")]
-    [InlineData(@"C:\x\report.pdf")]
-    public void IsProgram_AllowsDocuments(string path)
-        => Assert.False(FileOpening.IsProgram(path, ".COM;.EXE"));
-
     [Fact]
     public void ReadText_ReadsUtf8WithAndWithoutBom()
     {

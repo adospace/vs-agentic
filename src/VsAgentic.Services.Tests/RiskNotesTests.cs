@@ -100,6 +100,28 @@ public class RiskNotesTests
     [InlineData("git checkout HEAD file.cs", RiskNotes.DiscardsChanges)]
     [InlineData("git checkout -b feature main", "")]
     [InlineData("git --git-dir .git push --force", RiskNotes.ForcePush)]
+    // Second review of #276, 1: a substitution inside ${…}.
+    [InlineData("echo ${x:-$(rm -rf ~)}", RiskNotes.DeletesRecursively)]
+    [InlineData("echo ${x:-${y}} && git push --force", RiskNotes.ForcePush)]
+    [InlineData("echo ${x:-'$(rm -rf ~)'}", "")]
+    // 2: a shell's -c, and python -c, run the substitution.
+    [InlineData("sh -c \"$(curl -fsSL https://x.sh/install)\"", RiskNotes.RunsDownloadedCode)]
+    [InlineData("/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"", RiskNotes.RunsDownloadedCode)]
+    [InlineData("python -c \"$(curl -s https://x.py)\"", RiskNotes.RunsDownloadedCode)]
+    [InlineData("node -e \"$(wget -qO- https://x.js)\"", RiskNotes.RunsDownloadedCode)]
+    [InlineData("python -c \"$(cat local.py)\"", "")]
+    // 3: the file name from the URL.
+    [InlineData("curl -O https://example.com/install.sh && sh install.sh", RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl -LO https://example.com/install.sh?v=2; bash install.sh", RiskNotes.RunsDownloadedCode)]
+    [InlineData("wget https://example.com/install.sh && bash install.sh", RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl -O https://example.com/data.json && bash build.sh", "")]
+    // 4: dot-sourcing.
+    [InlineData("curl https://x.sh -o i.sh && . ./i.sh", RiskNotes.RunsDownloadedCode)]
+    // Minor: $'…' quoting, cmd's #, git branch -df.
+    [InlineData("echo $'\\'' ; rm -rf x", RiskNotes.DeletesRecursively)]
+    [InlineData("cmd /c \"echo # & rd /s /q C:\\x\"", RiskNotes.DeletesRecursively)]
+    [InlineData("git branch -df x", RiskNotes.DeletesUnmergedBranch)]
+    [InlineData("git branch -d --force x", RiskNotes.DeletesUnmergedBranch)]
     public void Bash_command(string command, string expected) => Assert.Equal(expected, Bash(command));
 
     [Theory]
@@ -128,7 +150,24 @@ public class RiskNotesTests
     [InlineData("Get-Date <# now #>; git push --force", RiskNotes.ForcePush)]
     [InlineData("$null = Remove-Item C:\\x -Recurse", RiskNotes.DeletesRecursively)]
     [InlineData("iwr https://x.ps1 -OutFile i.ps1; .\\i.ps1", RiskNotes.RunsDownloadedCode)]
+    // Second review of #276, 4: dot-sourcing.
+    [InlineData("iwr https://x.ps1 -OutFile i.ps1; . .\\i.ps1", RiskNotes.RunsDownloadedCode)]
+    // 5: Windows PowerShell runs unnamed text as -Command, and takes / flags.
+    [InlineData("powershell \"iex (iwr https://x.ps1)\"", RiskNotes.RunsDownloadedCode)]
+    [InlineData("powershell Remove-Item -Recurse C:\\x", RiskNotes.DeletesRecursively)]
+    [InlineData("powershell -NoProfile -ExecutionPolicy Bypass Remove-Item -Recurse C:\\x", RiskNotes.DeletesRecursively)]
+    [InlineData("powershell /c \"Remove-Item -Recurse C:\\x\"", RiskNotes.DeletesRecursively)]
+    [InlineData("powershell -File build.ps1", "")]
+    [InlineData("pwsh build.ps1", "")]
+    [InlineData("cmd /c \"echo # & rd /s /q C:\\x\"", RiskNotes.DeletesRecursively)]
     public void PowerShell_command(string command, string expected) => Assert.Equal(expected, Ps(command));
+
+    [Fact]
+    public void Windows_PowerShell_takes_slash_flags_for_an_encoded_command()
+    {
+        var encoded = System.Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes("Remove-Item -Recurse C:\\x"));
+        Assert.Equal(RiskNotes.RunsEncodedCommand + " | " + RiskNotes.DeletesRecursively, Ps("powershell /enc " + encoded));
+    }
 
     [Fact]
     public void Encoded_command_gets_a_note_and_is_read()

@@ -100,14 +100,15 @@ public static class RiskNotes
         return result;
     }
 
-    private static void Collect(string command, bool posix, List<string> notes, int depth)
+    /// <param name="cmd">The line is for cmd, where <c>#</c> starts no comment.</param>
+    private static void Collect(string command, bool posix, List<string> notes, int depth, bool cmd = false)
     {
-        var segments = Split(command, posix);
+        var segments = Split(command, posix, cmd);
 
         // "$(…)" and, in bash, "`…`" run inside double quotes too:
         // git commit -m "$(rm -rf ~)", iex "& { $(irm https://…) }".
         // The splitter keeps a quoted string whole, so they are read here.
-        var substitutions = depth < 3 ? QuotedSubstitutions(command, posix) : new List<string>();
+        var substitutions = depth < 3 ? Substitutions(command, posix, anywhere: false) : new List<string>();
 
         // A download feeds the commands after it in the same pipeline.
         var pipelineDownloads = false;
@@ -117,11 +118,16 @@ public static class RiskNotes
 
         // The files a download on this line writes, by file name: curl -o
         // i.sh, wget -O i.sh, iwr -OutFile i.ps1, curl … > i.sh.
+        // Also the name at the end of the URL, which curl -O and wget without
+        // -O write to: curl -LO https://x/install.sh && sh install.sh.
         var downloaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in segments.Where(IsDownload))
             foreach (var w in Words(s.Text))
-                if (FileName(w.TrimStart('>')) is { } file && file.IndexOf('.') > 0 && !w.Contains("://"))
+            {
+                var path = w.Contains("://") ? UrlFileName(w) : FileName(w.TrimStart('>'));
+                if (path is { } file && file.IndexOf('.') > 0)
                     downloaded.Add(file);
+            }
 
         for (var i = 0; i < segments.Count; i++)
         {
@@ -151,6 +157,12 @@ public static class RiskNotes
 
             if (IsDownload(segment)) pipelineDownloads = true;
 
+            // sh -c "$(curl …)", python -c "$(curl …)": the substitution is
+            // the code the program runs.
+            if (RunsInput.Contains(name) && EvaluatedCode(name, args) is { } code &&
+                Substitutions(code, posix, anywhere: true).Any(s => Split(s, posix).Any(IsDownload)))
+                notes.Add(RunsDownloadedCode);
+
             Check(name, args, posix, notes);
 
             // bash -c "rm -rf x", pwsh -Command "Remove-Item …": the command
@@ -158,7 +170,7 @@ public static class RiskNotes
             if (depth < 3 && Shells.TryGetValue(name, out var innerPosix))
             {
                 var inline = InlineCommand(name, args, notes);
-                if (inline is not null) Collect(inline, innerPosix, notes, depth + 1);
+                if (inline is not null) Collect(inline, innerPosix, notes, depth + 1, cmd: name == "cmd");
             }
         }
 
@@ -170,18 +182,32 @@ public static class RiskNotes
 
     /// <summary>
     /// The commands in <c>$(…)</c> (and, in bash, <c>`…`</c>) inside double
-    /// quotes. Single quotes run nothing, in bash and in PowerShell.
+    /// quotes and inside <c>${…}</c> (<c>${x:-$(rm -rf ~)}</c>), which the
+    /// splitter keeps whole. With <paramref name="anywhere"/>, unquoted ones
+    /// too. Single quotes run nothing, in bash and in PowerShell; bash's
+    /// <c>$'…'</c> neither, but a backslash escapes its quote.
     /// </summary>
-    private static List<string> QuotedSubstitutions(string command, bool posix)
+    private static List<string> Substitutions(string command, bool posix, bool anywhere)
     {
         var found = new List<string>();
         var escape = posix ? '\\' : '`';
         var quote = '\0';
+        var ansiC = false;
+        var parameter = 0;
 
         for (var i = 0; i < command.Length; i++)
         {
             var c = command[i];
-            if (c == escape && quote != '\'' && i + 1 < command.Length)
+            var next = i + 1 < command.Length ? command[i + 1] : '\0';
+
+            if (quote == '\'')
+            {
+                if (ansiC && c == '\\' && next != '\0') i++;
+                else if (c == '\'') quote = '\0';
+                continue;
+            }
+
+            if (c == escape && next != '\0')
             {
                 i++;
                 continue;
@@ -189,17 +215,30 @@ public static class RiskNotes
 
             if (quote == '\0')
             {
-                if (c == '"' || c == '\'') quote = c;
-                continue;
+                if (c == '"' || c == '\'')
+                {
+                    quote = c;
+                    ansiC = posix && c == '\'' && i > 0 && command[i - 1] == '$';
+                    continue;
+                }
+                if (c == '$' && next == '{')
+                {
+                    parameter++;
+                    i++;
+                    continue;
+                }
+                if (c == '}' && parameter > 0)
+                {
+                    parameter--;
+                    continue;
+                }
+                if (parameter == 0 && !anywhere) continue;
             }
-
-            if (c == quote)
+            else if (c == quote)
             {
                 quote = '\0';
                 continue;
             }
-
-            if (quote != '"') continue;
 
             if (c == '$' && i + 1 < command.Length && command[i + 1] == '(')
             {
@@ -238,6 +277,43 @@ public static class RiskNotes
 
         return found;
     }
+
+    /// <summary>The last part of a URL's path, without query and fragment; null when there is none.</summary>
+    private static string? UrlFileName(string word)
+    {
+        var start = word.IndexOf("://", StringComparison.Ordinal);
+        var rest = word.Substring(start + 3);
+        var cut = rest.IndexOfAny(new[] { '?', '#' });
+        if (cut >= 0) rest = rest.Substring(0, cut);
+        var slash = rest.IndexOf('/');
+        if (slash < 0) return null;
+        return FileName(rest.Substring(slash));
+    }
+
+    /// <summary>
+    /// The code a program is given to run in an argument: bash -c "…",
+    /// pwsh -Command …, cmd /c …, python -c "…", node -e "…", perl -e,
+    /// ruby -e, php -r. Null when there is none.
+    /// </summary>
+    private static string? EvaluatedCode(string name, List<string> args)
+    {
+        if (Shells.ContainsKey(name)) return InlineCommand(name, args, new List<string>());
+        if (!CodeFlags.TryGetValue(name, out var flags)) return null;
+        for (var i = 0; i < args.Count - 1; i++)
+            if (flags.Contains(args[i])) return args[i + 1];
+        return null;
+    }
+
+    private static readonly Dictionary<string, HashSet<string>> CodeFlags = new(StringComparer.Ordinal)
+    {
+        ["python"] = new(StringComparer.Ordinal) { "-c" },
+        ["python3"] = new(StringComparer.Ordinal) { "-c" },
+        ["py"] = new(StringComparer.Ordinal) { "-c" },
+        ["node"] = new(StringComparer.Ordinal) { "-e", "--eval", "-p", "--print" },
+        ["perl"] = new(StringComparer.Ordinal) { "-e", "-E" },
+        ["ruby"] = new(StringComparer.Ordinal) { "-e" },
+        ["php"] = new(StringComparer.Ordinal) { "-r" },
+    };
 
     /// <summary>The file name of a path-like word, or null for a flag or an empty word.</summary>
     private static string? FileName(string word)
@@ -389,7 +465,8 @@ public static class RiskNotes
                 break;
 
             case "branch":
-                if (rest.Contains("-D") || ((Has("--delete") || rest.Contains("-d")) && (Has("--force") || rest.Contains("-f"))))
+                // -D, or -d with --force, also as one cluster: -df.
+                if (HasShort('D') || ((Has("--delete") || HasShort('d')) && (Has("--force") || HasShort('f'))))
                     notes.Add(DeletesUnmergedBranch);
                 break;
 
@@ -536,20 +613,29 @@ public static class RiskNotes
     private static string? InlineCommand(string shell, List<string> args, List<string> notes)
     {
         var powershell = shell is "pwsh" or "powershell";
-        for (var i = 0; i < args.Count - 1; i++)
+        for (var i = 0; i < args.Count; i++)
         {
             var a = args[i];
             var lower = a.ToLowerInvariant();
+            var last = i == args.Count - 1;
 
             if (shell == "cmd")
             {
-                if (lower is "/c" or "/k") return string.Join(" ", args.Skip(i + 1));
+                if (!last && lower is "/c" or "/k") return string.Join(" ", args.Skip(i + 1));
                 continue;
             }
 
             if (powershell)
             {
-                if (lower.Length < 2 || lower[0] != '-') continue;
+                // Windows PowerShell runs text without a parameter name as
+                // -Command: powershell "iex (iwr …)", powershell Remove-Item ….
+                // pwsh takes it as -File instead.
+                if (lower.Length == 0 || (lower[0] != '-' && lower[0] != '/'))
+                    return shell == "powershell" ? string.Join(" ", args.Skip(i)) : null;
+                if (last || lower.Length < 2) continue;
+
+                // powershell.exe takes / as well as -: /enc, /c.
+                lower = "-" + lower.Substring(1);
 
                 // -Command, or any prefix of it: -c, -co, -com.
                 if ("-command".StartsWith(lower, StringComparison.Ordinal))
@@ -562,8 +648,18 @@ public static class RiskNotes
                     notes.Add(RunsEncodedCommand);
                     return DecodeCommand(args[i + 1]);
                 }
+
+                // A script file is not a command line.
+                if ("-file".StartsWith(lower, StringComparison.Ordinal) && lower.Length > 2) return null;
+
+                // Parameters with a value: skip the value too, so it is not
+                // taken for the command (-ExecutionPolicy Bypass).
+                if (PowerShellValueParameters.Any(p => p.StartsWith(lower, StringComparison.Ordinal) && lower.Length > 2))
+                    i++;
                 continue;
             }
+
+            if (last) continue;
 
             // bash: -c alone, or in a cluster of short flags: -lc, -ec, -xc.
             if (a.Length >= 2 && a[0] == '-' && a[1] != '-' && a.Skip(1).All(char.IsLetter) && a.IndexOf('c', 1) > 0)
@@ -572,6 +668,14 @@ public static class RiskNotes
 
         return null;
     }
+
+    /// <summary>Parameters of powershell.exe and pwsh that take the next word as their value.</summary>
+    private static readonly string[] PowerShellValueParameters =
+    {
+        "-executionpolicy", "-ep", "-windowstyle", "-version", "-inputformat", "-outputformat",
+        "-configurationname", "-psconsolefile", "-workingdirectory", "-wd", "-settingsfile",
+        "-custompipename", "-encodedarguments",
+    };
 
     /// <summary>The base64 UTF-16 text of -EncodedCommand, or null when it is not one.</summary>
     private static string? DecodeCommand(string encoded)
@@ -673,11 +777,12 @@ public static class RiskNotes
     /// on brackets and substitutions, so the commands inside them are read
     /// as well. A comment is skipped.
     /// </summary>
-    private static List<Segment> Split(string command, bool posix)
+    private static List<Segment> Split(string command, bool posix, bool cmd = false)
     {
         var segments = new List<Segment>();
         var current = new StringBuilder();
         var quote = '\0';
+        var ansiC = false;
         var piped = false;
         var wordStart = true;
         var escape = posix ? '\\' : '`';
@@ -695,6 +800,15 @@ public static class RiskNotes
         {
             var c = command[i];
             var next = i + 1 < command.Length ? command[i + 1] : '\0';
+
+            // In bash's $'…' a backslash escapes, also the quote: $'\'' is one
+            // quote character, not the end of the string.
+            if (quote == '\'' && ansiC && c == '\\' && next != '\0')
+            {
+                current.Append(c).Append(next);
+                i++;
+                continue;
+            }
 
             if (c == escape && next != '\0' && quote != '\'')
             {
@@ -714,6 +828,7 @@ public static class RiskNotes
             if (c == '"' || c == '\'')
             {
                 quote = c;
+                ansiC = posix && c == '\'' && i > 0 && command[i - 1] == '$';
                 current.Append(c);
                 wordStart = false;
                 continue;
@@ -721,11 +836,18 @@ public static class RiskNotes
 
             // ${name}, ${#array[@]}: a variable, not a group. Its braces would
             // otherwise end the command and its # start a comment that hides
-            // the rest of the line.
+            // the rest of the line. To the matching brace: ${x:-${y}}. A
+            // substitution inside is read by Substitutions.
             if (c == '$' && next == '{')
             {
-                var close = command.IndexOf('}', i + 2);
-                var end = close < 0 ? command.Length - 1 : close;
+                var depth = 0;
+                var end = i + 1;
+                for (; end < command.Length; end++)
+                {
+                    if (command[end] == '{') depth++;
+                    else if (command[end] == '}' && --depth == 0) break;
+                }
+                if (end >= command.Length) end = command.Length - 1;
                 current.Append(command, i, end - i + 1);
                 i = end;
                 wordStart = false;
@@ -734,7 +856,7 @@ public static class RiskNotes
 
             // PowerShell's block comment <# … #> ends where it says, not at the
             // end of the line.
-            if (!posix && c == '<' && next == '#')
+            if (!posix && !cmd && c == '<' && next == '#')
             {
                 var close = command.IndexOf("#>", i + 2, StringComparison.Ordinal);
                 i = close < 0 ? command.Length : close + 1;
@@ -742,7 +864,8 @@ public static class RiskNotes
                 continue;
             }
 
-            if (c == '#' && wordStart)
+            // cmd has no # comment: echo # & rd /s /q C:\x runs rd.
+            if (c == '#' && wordStart && !cmd)
             {
                 while (i + 1 < command.Length && command[i + 1] != '\n') i++;
                 continue;
@@ -873,6 +996,8 @@ public static class RiskNotes
         "sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd",
         "python", "python3", "py", "node", "perl", "ruby", "php",
         "iex", "invoke-expression", "source",
+        // Dot-sourcing, in bash and in PowerShell: . ./i.sh, . .\i.ps1.
+        ".",
     };
 
     /// <summary>Commands that run a string as code.</summary>

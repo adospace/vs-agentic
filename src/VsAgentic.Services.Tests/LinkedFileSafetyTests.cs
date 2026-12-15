@@ -121,6 +121,128 @@ public class LinkedFileSafetyTests
     }
 
     [Fact]
+    public void IsInside_RefusesTheGitFolder()
+    {
+        var root = NewFolder();
+        try
+        {
+            var config = Path.Combine(root, ".git", "config");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            File.WriteAllText(config, "[remote]");
+            var nested = Path.Combine(root, "lib", ".git");
+            Directory.CreateDirectory(Path.GetDirectoryName(nested)!);
+            File.WriteAllText(nested, "gitdir: x");
+
+            Assert.False(LinkedFileSafety.IsInside(root, config));
+            Assert.False(LinkedFileSafety.IsInside(root, Path.Combine(root, ".git")));
+            Assert.False(LinkedFileSafety.IsInside(root, nested));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Boundary_IsTheRepositoryOrTheSolutionFolder()
+    {
+        var home = NewFolder();
+        try
+        {
+            var solution = Path.Combine(home, "source", "Foo");
+            Directory.CreateDirectory(solution);
+            var profile = Path.Combine(home, "profile");
+            Directory.CreateDirectory(profile);
+
+            // No repository: the solution folder.
+            Assert.Equal(solution, LinkedFileSafety.Boundary(solution, profile));
+
+            // A repository above it.
+            Directory.CreateDirectory(Path.Combine(home, "source", ".git"));
+            Assert.Equal(Path.Combine(home, "source"), LinkedFileSafety.Boundary(solution, profile));
+
+            Assert.Null(LinkedFileSafety.Boundary(null, profile));
+            Assert.Null(LinkedFileSafety.Boundary(Path.Combine(home, "missing"), profile));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Boundary_IsNoneWhenTheRepositoryHoldsTheProfile()
+    {
+        // Dotfiles kept in git in the profile: the solution has no .git of
+        // its own, and the repository found above it is the whole profile.
+        var profile = NewFolder();
+        try
+        {
+            var solution = Path.Combine(profile, "source", "Foo");
+            Directory.CreateDirectory(solution);
+            Directory.CreateDirectory(Path.Combine(profile, ".git"));
+
+            Assert.Null(LinkedFileSafety.Boundary(solution, profile));
+            // The profile itself, and a folder that contains it.
+            Assert.Null(LinkedFileSafety.Boundary(profile, profile));
+            Assert.Null(LinkedFileSafety.Boundary(Path.GetDirectoryName(profile), profile));
+        }
+        finally
+        {
+            Directory.Delete(profile, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void IsUserWide_CoversDriveRootsAndTheProfile()
+    {
+        var profile = @"C:\Users\someone";
+        Assert.True(LinkedFileSafety.IsUserWide(@"C:\", profile));
+        Assert.True(LinkedFileSafety.IsUserWide(@"D:\", profile));
+        Assert.True(LinkedFileSafety.IsUserWide(@"C:\Users", profile));
+        Assert.True(LinkedFileSafety.IsUserWide(@"C:\Users\someone\", profile));
+        Assert.False(LinkedFileSafety.IsUserWide(@"C:\Users\someone\source\Foo", profile));
+        Assert.False(LinkedFileSafety.IsUserWide(@"C:\Users\someone2", profile));
+        Assert.False(LinkedFileSafety.IsUserWide(@"D:\repo", profile));
+    }
+
+    [Fact]
+    public void TryFinalPath_ResolvesLongPathsAndNotMissingOnes()
+    {
+        var root = NewFolder();
+        try
+        {
+            // Longer than MAX_PATH and than the first 1024-character buffer.
+            var deep = root;
+            while (deep.Length < 1100) deep = Path.Combine(deep, new string('d', 60));
+            Directory.CreateDirectory(@"\\?\" + deep);
+
+            Assert.Equal(deep, LinkedFileSafety.TryFinalPath(deep), StringComparer.OrdinalIgnoreCase);
+            Assert.Null(LinkedFileSafety.TryFinalPath(Path.Combine(root, "missing")));
+        }
+        finally
+        {
+            Directory.Delete(@"\\?\" + root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"C:\r\Db.sqlproj")]
+    [InlineData(@"C:\r\Setup.wixproj")]
+    [InlineData(@"C:\r\App.esproj")]
+    [InlineData(@"C:\r\Tool.pyproj")]
+    [InlineData(@"C:\r\Web.njsproj")]
+    [InlineData(@"C:\r\Shared.shproj")]
+    [InlineData(@"C:\r\Old.vcproj")]
+    [InlineData(@"C:\r\Any.msbuildproj")]
+    [InlineData(@"C:\r\update.msu")]
+    [InlineData(@"C:\r\app.jnlp")]
+    public void MoreProjectAndInstallerTypes_AreRefused(string path)
+    {
+        Assert.Equal(DefaultAppDecision.Refuse, LinkedFileSafety.Classify(path));
+    }
+
+    [Fact]
     public void AssociatedProgram_NamesTheProgramForAKnownType()
     {
         // Every Windows install opens .txt with something.

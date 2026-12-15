@@ -57,9 +57,11 @@ public static class LinkedFileSafety
         ".py", ".pyw", ".pyc", ".pyo", ".pyz", ".pyzw",
         ".sh", ".bash", ".zsh",
         ".chm", ".xll", ".xla", ".xlam", ".ppam",
-        ".sln", ".slnx", ".csproj", ".vbproj", ".fsproj", ".vcxproj", ".proj", ".props", ".targets",
+        ".sln", ".slnx", ".csproj", ".vbproj", ".fsproj", ".vcxproj", ".vcproj", ".proj", ".props", ".targets",
+        ".sqlproj", ".wixproj", ".esproj", ".pyproj", ".njsproj", ".shproj", ".msbuildproj",
         ".rdp", ".theme", ".themepack", ".deskthemepack", ".wsb",
         ".iso", ".img", ".vhd", ".vhdx",
+        ".msu", ".jnlp",
     };
 
     /// <summary>Decides what "Open with default app" does with <paramref name="path"/>.</summary>
@@ -76,20 +78,77 @@ public static class LinkedFileSafety
     }
 
     /// <summary>
+    /// The folder links in a chat may act on beyond opening in the editor:
+    /// the repository <paramref name="solutionDirectory"/> sits in, or that
+    /// folder itself outside a repository. Null when that folder would hold
+    /// the user's own files as well: it is <paramref name="userProfile"/>,
+    /// contains it, or is a drive root. A repository found above the solution
+    /// can be one of those (dotfiles kept in git in the profile); then there
+    /// is no boundary at all, and links open only in the editor.
+    /// </summary>
+    public static string? Boundary(string? solutionDirectory, string userProfile)
+    {
+        if (string.IsNullOrEmpty(solutionDirectory) || !Directory.Exists(solutionDirectory)) return null;
+        var start = new DirectoryInfo(solutionDirectory);
+        var root = RepositoryRoot(start) ?? start;
+        return IsUserWide(root.FullName, userProfile) ? null : root.FullName;
+    }
+
+    /// <summary>
+    /// True when <paramref name="folder"/> is a drive root, is
+    /// <paramref name="userProfile"/>, or contains it.
+    /// </summary>
+    public static bool IsUserWide(string folder, string userProfile)
+    {
+        var full = Path.GetFullPath(folder).TrimEnd('\\');
+
+        // A folder that cannot be resolved is compared as written; both are
+        // tried, so a junction to the profile counts too.
+        var profile = Path.GetFullPath(userProfile).TrimEnd('\\');
+        foreach (var f in new[] { full, TryFinalPath(full) ?? full })
+        foreach (var p in new[] { profile, TryFinalPath(profile) ?? profile })
+        {
+            var a = f.TrimEnd('\\');
+            var b = p.TrimEnd('\\');
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
+                || b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, Path.GetPathRoot(a)?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static DirectoryInfo? RepositoryRoot(DirectoryInfo start)
+    {
+        for (var dir = start; dir is not null; dir = dir.Parent)
+        {
+            // .git is a file, not a folder, in a worktree or a submodule
+            var git = Path.Combine(dir.FullName, ".git");
+            if (Directory.Exists(git) || File.Exists(git)) return dir;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// True when <paramref name="path"/> exists and is <paramref name="root"/>
-    /// or lies under it. Both are compared as the paths they finally lead to,
-    /// so a junction or a symbolic link inside the root that points out of it
-    /// counts as outside, and a mapped drive matches the folder behind it.
+    /// or lies under it, and not in a <c>.git</c> folder (its config can hold a
+    /// token in a remote's URL). Both are compared as the paths they finally
+    /// lead to, so a junction or a symbolic link inside the root that points
+    /// out of it counts as outside, and a mapped drive matches the folder
+    /// behind it. A path that cannot be resolved counts as outside.
     /// </summary>
     public static bool IsInside(string root, string path)
     {
         if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(path)) return false;
         if (!File.Exists(path) && !Directory.Exists(path)) return false;
 
-        var finalRoot = FinalPath(root).TrimEnd('\\');
-        var finalPath = FinalPath(path).TrimEnd('\\');
-        return string.Equals(finalPath, finalRoot, StringComparison.OrdinalIgnoreCase)
-            || finalPath.StartsWith(finalRoot + "\\", StringComparison.OrdinalIgnoreCase);
+        if (TryFinalPath(root) is not { } finalRoot || TryFinalPath(path) is not { } finalPath) return false;
+        finalRoot = finalRoot.TrimEnd('\\');
+        finalPath = finalPath.TrimEnd('\\');
+        if (string.Equals(finalPath, finalRoot, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!finalPath.StartsWith(finalRoot + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+        return !finalPath.Substring(finalRoot.Length + 1).Split('\\')
+            .Any(part => string.Equals(part, ".git", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -110,18 +169,32 @@ public static class LinkedFileSafety
     /// <summary>
     /// The path the file system finally resolves <paramref name="path"/> to:
     /// links followed, the drive letter of a mapped or substituted drive
-    /// replaced. The full path when it cannot be resolved.
+    /// replaced. Null when it cannot be resolved.
     /// </summary>
-    public static string FinalPath(string path)
+    public static string? TryFinalPath(string path)
     {
-        var full = Path.GetFullPath(path);
-        var handle = CreateFileW(full, 0, FileShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
-        if (handle == InvalidHandle) return full;
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            return null;
+        }
+        // The \\?\ form opens paths of any length.
+        var open = full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+        var handle = CreateFileW(open, 0, FileShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle == InvalidHandle) return null;
         try
         {
             var buffer = new StringBuilder(1024);
             var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
-            if (length == 0 || length >= buffer.Capacity) return full;
+            if (length >= buffer.Capacity)
+            {
+                // Too small: the answer is the size needed, with the null.
+                buffer = new StringBuilder((int)length + 1);
+                length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+                if (length >= buffer.Capacity) return null;
+            }
+            if (length == 0) return null;
             var final = buffer.ToString();
             if (final.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) return @"\\" + final.Substring(8);
             if (final.StartsWith(@"\\?\", StringComparison.Ordinal)) return final.Substring(4);

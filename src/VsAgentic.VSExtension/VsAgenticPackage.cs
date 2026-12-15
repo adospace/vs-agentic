@@ -1373,12 +1373,18 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     /// <summary>
     /// The folder chat links may act on beyond opening in the editor: the
     /// repository the solution sits in, or the solution folder outside one.
+    /// None while no solution is open: then the chats work in the user
+    /// profile, which holds every file of the user, so nothing would be
+    /// outside it. A folder opened with Open Folder has no solution folder
+    /// either.
     /// </summary>
     private string? WorkspaceRoot()
     {
         var solutionDirectory = _solutionDirectory;
         if (solutionDirectory is null || !Directory.Exists(solutionDirectory)) return null;
         var start = new DirectoryInfo(solutionDirectory);
+        if (SameDirectory(start, new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))))
+            return null;
         return (FindRepositoryRoot(start) ?? start).FullName;
     }
 

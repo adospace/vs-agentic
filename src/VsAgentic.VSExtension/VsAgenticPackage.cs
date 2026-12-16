@@ -645,6 +645,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         var vm = new ChatSessionViewModel(chatService, outputListener, optionsAccessor, permissionBroker, questionBroker, vmLogger);
         vm.EditorContextProvider = _editorContext;
         vm.IdeContext = provider.GetService<IdeContextRegistry>();
+        vm.TestPlans = provider.GetService<VsAgentic.Services.TestPlans.TestPlanBroker>();
         vm.DebuggerAccess = optionsPage?.DebuggerAccess ?? DebuggerAccessLevel.Off;
         vm.DebuggerModeSource = _debuggerState;
         vm.RunSetupCheck = session => SetupCheckHost.RunAsync(this, workingDir, session, vmLogger, DisposalToken);

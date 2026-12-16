@@ -1,4 +1,5 @@
 using VsAgentic.Services.Models;
+using VsAgentic.Services.TestPlans;
 
 namespace VsAgentic.Services.Abstractions;
 
@@ -68,4 +69,13 @@ public interface ISessionStore
 
     Task<string?> GetConversationHistoryAsync(string folderPath, int sessionId);
     Task SaveConversationHistoryAsync(string folderPath, int sessionId, string historyJson);
+
+    /// <summary>
+    /// The manual test plan shown above the input box, or null when the
+    /// session has none or the file cannot be read.
+    /// </summary>
+    Task<TestPlan?> GetTestPlanAsync(string folderPath, int sessionId);
+
+    /// <summary>Saves the test plan; null removes the saved one.</summary>
+    Task SaveTestPlanAsync(string folderPath, int sessionId, TestPlan? plan);
 }

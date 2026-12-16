@@ -2185,6 +2185,37 @@
             </ContentControl.Style>
         </ContentControl>
 
+        <!-- The manual test plan Claude gave with show_test_plan, kept above
+             the input box while the chat goes on. Docked before the pinned
+             question, so the question, which waits for an answer now, is
+             above it. The list of steps has its own scroll bar and at most a
+             third of the window (UpdateTestPlanHeight). Collapsed, only
+             the header shows, and the steps take no tab stops. The same
+             control shows the plan in a window of its own (TestPlanWindow). -->
+        <Border x:Name="TestPlanCard"
+                DockPanel.Dock="Bottom"
+                LayoutTransform="{StaticResource ChromeZoom}"
+                Margin="6,6,6,0"
+                CornerRadius="4"
+                BorderThickness="3,1,1,1"
+                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                SnapsToDevicePixels="True">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding TestPlan}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <bv:TestPlanControl x:Name="TestPlanView"
+                                InChat="True"
+                                OpenWindowRequested="OnOpenTestPlanWindow"/>
+        </Border>
+
         <!-- The question Claude is waiting on, pinned above the prompts and
              the input box until the user sends a message. Outside the web
              view, so a later answer cannot push it out of sight. The bar on

@@ -253,16 +253,16 @@ public partial class ChatSessionControl : UserControl
             Dispatcher.BeginInvoke(new Action(OnPinnedQuestionChanged), DispatcherPriority.Loaded);
         };
 
-        // The test plan: a report put in the input box takes the focus there,
-        // and a change of the plan is read to a screen reader.
+        // The test plan: a report put in the input box takes the focus there.
+        // From the separate window, Visual Studio and this chat come to the
+        // front first, as the user may have minimised them to test.
         viewModel.InputFocusRequested += () =>
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
+                if (!IsKeyboardFocusWithin) BringChatToFront();
                 InputTextBox.Focus();
                 InputTextBox.CaretIndex = InputTextBox.Text.Length;
             }));
-        viewModel.TestPlanUpdated += currentMoved =>
-            Dispatcher.BeginInvoke(new Action(() => OnTestPlanUpdated(currentMoved)), DispatcherPriority.Loaded);
 
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
@@ -339,23 +339,52 @@ public partial class ChatSessionControl : UserControl
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
-    // As for the pinned question: after the layout pass, so the peer reads
-    // the new name. When the current step changed, the list scrolls to its
-    // title; otherwise the list stays where the user scrolled it.
-    private void OnTestPlanUpdated(bool currentMoved)
-    {
-        if (TestPlanCard.Visibility != Visibility.Visible) return;
-        var peer = UIElementAutomationPeer.FromElement(TestPlanHeader)
-                   ?? UIElementAutomationPeer.CreatePeerForElement(TestPlanHeader);
-        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    /// <summary>
+    /// Shows this chat's tool window frame. Set by the tool window: the
+    /// control does not know its frame.
+    /// </summary>
+    public Action? ShowPane { get; set; }
 
-        if (currentMoved && DataContext is ChatSessionViewModel { TestPlan.CurrentStep: { } current }
-            && TestPlanStepList.ItemContainerGenerator.ContainerFromItem(current) is FrameworkElement row)
+    // The test plan in a window of its own, while it is open.
+    private Banners.TestPlanWindow? _testPlanWindow;
+
+    private void OnOpenTestPlanWindow(object? sender, EventArgs e)
+    {
+        if (_testPlanWindow is not null)
         {
-            // The top of the step: a long step would otherwise be brought in
-            // by its end, past its title.
-            var top = row.TransformToAncestor(TestPlanSteps).Transform(new Point(0, 0)).Y;
-            TestPlanSteps.ScrollToVerticalOffset(TestPlanSteps.VerticalOffset + top);
+            _testPlanWindow.Reveal();
+            return;
+        }
+        if (DataContext is not ChatSessionViewModel viewModel) return;
+
+        var window = new Banners.TestPlanWindow(viewModel);
+        PlaceBesideChat(window);
+        window.Closed += (_, _) => { if (_testPlanWindow == window) _testPlanWindow = null; };
+        _testPlanWindow = window;
+        window.Show();
+    }
+
+    // Over the top right of the chat, where the card was in view. In device
+    // independent units of the screen, which WPF window positions use.
+    private void PlaceBesideChat(Window window)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget is null || ActualWidth <= 0) return;
+        var toDip = source.CompositionTarget.TransformFromDevice;
+        var topRight = toDip.Transform(PointToScreen(new Point(ActualWidth, 0)));
+        window.Left = Math.Max(0, topRight.X - window.Width - 16);
+        window.Top = Math.Max(0, topRight.Y + 16);
+    }
+
+    // The tab of this chat, then the Visual Studio window it is in, restored
+    // if minimised.
+    private void BringChatToFront()
+    {
+        try { ShowPane?.Invoke(); } catch (Exception ex) { Debug.WriteLine(ex); }
+        if (Window.GetWindow(this) is { } window)
+        {
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
         }
     }
 
@@ -499,6 +528,9 @@ public partial class ChatSessionControl : UserControl
         // A popup is its own window and would outlive the pane it belongs to.
         _zoomToastTimer?.Stop();
         ZoomToast.IsOpen = false;
+
+        // So is the test plan's window, which has no owner to close it.
+        _testPlanWindow?.Close();
     }
 
     private void OnThemeChanged(ThemeChangedEventArgs e)
@@ -1070,7 +1102,7 @@ public partial class ChatSessionControl : UserControl
     {
         var height = RootPanel.ActualHeight;
         if (height <= 0) return;
-        TestPlanSteps.MaxHeight = Math.Max(60, height / 3 / ZoomScale);
+        TestPlanView.StepsMaxHeight = Math.Max(60, height / 3 / ZoomScale);
     }
 
     private void ShowZoomToast(double level)

@@ -1403,7 +1403,7 @@ public partial class ChatSessionControl : UserControl
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                vm.ShowAttachmentNotice($"_What you dropped could not be read: {ex.Message}_");
+                vm.ShowAttachmentNotice($"_What you dropped could not be read: {MarkdownText.Escape(ex.Message)}_");
                 e.Handled = true;
                 return;
             }
@@ -1475,7 +1475,7 @@ public partial class ChatSessionControl : UserControl
             }
             catch (Exception ex)
             {
-                vm.ShowAttachmentNotice($"_The email could not be attached: {ex.Message}_");
+                vm.ShowAttachmentNotice($"_The email could not be attached: {MarkdownText.Escape(ex.Message)}_");
                 return;
             }
             // The await resumes on the UI thread.

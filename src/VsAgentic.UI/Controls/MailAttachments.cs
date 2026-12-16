@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using VsAgentic.Services.Mail;
+using VsAgentic.Services.Services;
 
 namespace VsAgentic.UI.Controls;
 
@@ -17,7 +18,10 @@ public static class MailAttachments
         /// <summary>Paths to attach, emails already converted.</summary>
         public List<string> Paths { get; } = new();
 
-        /// <summary>Short notes for the chat about what could not be attached.</summary>
+        /// <summary>
+        /// Short notes for the chat about what could not be attached, in
+        /// markdown. Subjects and file names in them are escaped.
+        /// </summary>
         public List<string> Notices { get; } = new();
     }
 
@@ -47,7 +51,7 @@ public static class MailAttachments
             }
             catch (InvalidDataException) when (MimeFile.IsWebPage(path))
             {
-                result.Notices.Add($"_{Path.GetFileName(path)} is a copy of the Outlook web page, not the email, so it was not attached. "
+                result.Notices.Add($"_{MarkdownText.Escape(Path.GetFileName(path))} is a copy of the Outlook web page, not the email, so it was not attached. "
                     + "Drag the email from new Outlook straight into the chat, or save it there with ⋯ → Save as → Save as EML._");
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -94,7 +98,7 @@ public static class MailAttachments
                 catch (Exception ex) when (ex is not OutOfMemoryException) { }
             }
             var subject = transfer.Emails[i].Subject;
-            var name = string.IsNullOrWhiteSpace(subject) ? "The email" : $"The email \"{subject}\"";
+            var name = string.IsNullOrWhiteSpace(subject) ? "The email" : $"The email \"{MarkdownText.Escape(subject)}\"";
             result.Notices.Add($"_{name} is not stored on this computer by new Outlook, so it was not attached. "
                 + "Save it in Outlook with ⋯ → Save as → Save as EML, then drag the file into the chat._");
         }

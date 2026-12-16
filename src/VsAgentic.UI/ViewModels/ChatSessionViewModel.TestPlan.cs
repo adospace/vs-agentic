@@ -118,12 +118,25 @@ public partial class ChatSessionViewModel
     /// <summary>
     /// A button on a step: the report goes into the input box, after what the
     /// user was typing, and is not sent. The user adds a note or sends it.
+    /// A report already in the box is not added again: a second click, often
+    /// when the first seemed to do nothing, only takes the focus there.
     /// </summary>
     private void PutReportInInputBox(string report)
     {
         var draft = InputText ?? "";
-        InputText = string.IsNullOrWhiteSpace(draft) ? report : draft.TrimEnd() + Environment.NewLine + report;
+        if (!HasReport(draft, report))
+            InputText = string.IsNullOrWhiteSpace(draft) ? report : draft.TrimEnd() + Environment.NewLine + report;
         InputFocusRequested?.Invoke();
+    }
+
+    // A line of the draft that starts with the report, so "Test 2: does not
+    // work — " counts once the user has written the reason after it.
+    internal static bool HasReport(string draft, string report)
+    {
+        var start = report.TrimEnd();
+        foreach (var line in draft.Split('\n'))
+            if (line.Trim().StartsWith(start, StringComparison.Ordinal)) return true;
+        return false;
     }
 
     /// <summary>The × on the plan. Claude hears of it when it next updates a step.</summary>

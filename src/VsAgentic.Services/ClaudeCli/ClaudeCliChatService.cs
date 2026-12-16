@@ -40,7 +40,7 @@ namespace VsAgentic.Services.ClaudeCli;
 ///    part of the natural tool execution rather than via a side-channel
 ///    tool_result write.
 /// </summary>
-public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IDisposable
+public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IRemoteControl, IDisposable
 {
     private readonly VsAgenticOptions _options;
     private readonly IOutputListener _outputListener;
@@ -125,6 +125,18 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     // "wakeup_source"). The turn opens on the message's first output, and
     // takes the flag with it. Guarded by _activeTurnLock.
     private bool _scheduledWakeupPending;
+
+    // Messages from remote control the CLI has queued (false) or started
+    // (true), by command uuid, until their result. Each runs as a turn of the
+    // CLI's own, which opens only on its first output. Guarded by
+    // _activeTurnLock.
+    private readonly Dictionary<string, bool> _foreignMessages = new(StringComparer.Ordinal);
+
+    // Checks Claude scheduled in the running process, and the steps whose
+    // results say so: tool name, and for CronDelete the job id. The steps are
+    // guarded by themselves.
+    private readonly ScheduledWakeups _wakeups = new();
+    private readonly Dictionary<string, (string Tool, string? CronId)> _wakeupSteps = new(StringComparer.Ordinal);
 
     // The last task that ended (task_notification) since the CLI last began a
     // turn (system/init, sent at the start of every turn). The CLI wakes the
@@ -313,11 +325,11 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         ClearActiveTurn(turn);
     }
 
-    // One start at a time. A message and a side question can both find the
-    // process down (a side question asked while a restart is pending, then
-    // Send): both would replace _control, the dispatcher would read one
-    // channel while requests go out on the other, and every control request
-    // of that process would time out.
+    // One start at a time. A message, a side question and remote control can
+    // each find the process down (a side question asked while a restart is
+    // pending, then Send): both would replace _control, the dispatcher would
+    // read one channel while requests go out on the other, and every control
+    // request of that process would time out.
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
     // The note for the next message after a fresh process, set by every
@@ -332,7 +344,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// message. Throws when the process cannot start. True when it started
     /// a process.
     /// </summary>
-    private async Task<bool> StartProcessIfNeededAsync(bool applyPendingRestart, CancellationToken cancellationToken)
+    private async Task<bool> StartProcessIfNeededAsync(bool applyPendingRestart, CancellationToken cancellationToken, bool idleRestart = false)
     {
         await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -340,9 +352,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // A pending restart waits while a turn runs, and while a side
             // question waits for its answer: a message then joins the queue
             // of the running process instead of killing it, and the restart
-            // goes to the next message.
-            if (applyPendingRestart && (_restartBeforeNextMessage || _promptsRestartPending) && !HasOpenTurns()
-                && Volatile.Read(ref _sideQuestionsInFlight) == 0)
+            // goes to the next message. The restart for remote control also
+            // waits for background work (WhyNotRestartNow).
+            if (applyPendingRestart && (_restartBeforeNextMessage || _promptsRestartPending)
+                && WhyNotRestartNow(includeBackgroundWork: idleRestart) is null)
             {
                 _host.Stop();
                 lock (_dispatcherLock) { _dispatcherTask = null; }
@@ -364,6 +377,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 // not the switch: a CLI too old for the flag runs with prompts
                 // although the switch is on.
                 lock (_permissionLock) _promptsAtStart = _host.PermissionPromptsDenied;
+                // The old process took its queue and its scheduled checks with it.
+                lock (_activeTurnLock) _foreignMessages.Clear();
+                _wakeups.Clear();
+                lock (_wakeupSteps) _wakeupSteps.Clear();
 
                 _control = NewControlChannel();
                 _capabilities = CliCapabilities.None;
@@ -616,6 +633,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             _turns.Remove(turn);
         }
+        RestartForRemoteControlWhenIdle();
     }
 
     // ── Turns the CLI starts on its own ───────────────────────────────────
@@ -650,7 +668,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// Opens a turn for a message from the CLI that no turn of ours is
     /// running to take. Called by the dispatcher only.
     /// </summary>
-    private TurnState BeginCliTurn()
+    private TurnState BeginCliTurn(UnsolicitedTurn? knownSource = null)
     {
         // No message of ours: the turn needs no uuid, and it is under way.
         var turn = new TurnState(string.Empty, startedAtOnce: true);
@@ -665,7 +683,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             _endedTaskForTurn = null;
         }
 
-        var source = scheduled ? UnsolicitedTurn.ScheduledCheck : BackgroundTaskTurn(endedTask);
+        var source = knownSource
+            ?? (scheduled ? UnsolicitedTurn.ScheduledCheck : BackgroundTaskTurn(endedTask));
         turn.Source = source;
 
         _logger.LogInformation("[ClaudeCli] CLI started a turn on its own ({Source}{Task})",
@@ -730,6 +749,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         turn.End();
         try { UnsolicitedTurnCompleted?.Invoke(); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] UnsolicitedTurnCompleted handler threw"); }
+        // A message from the phone runs as such a turn.
+        RestartForRemoteControlWhenIdle();
     }
 
     private bool HasOpenTurns()
@@ -820,6 +841,11 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // So is any answer it still owed us. Only this process's channel:
             // a new process may already be running with requests of its own.
             control.FailAll(ProcessExitedReason);
+
+            // The remote session went with the process. Not when a new
+            // process has already taken over and opened it again.
+            if (_control == control)
+                PauseRemoteControl();
         }
     }
 
@@ -834,6 +860,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// Fast mode, when the user asked for it, follows the same way: a new
     /// process starts without it, and the request has to be read before the
     /// message for the first turn to run fast.
+    ///
+    /// Remote control, when on, opens its session again in the new process.
     /// </summary>
     private void InitializeProcess()
     {
@@ -843,6 +871,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // The advisor too, the same way.
         if (_advisorRequested is { } advisor)
             _ = SendAdvisorAsync(advisor);
+        if (_remoteControlRequested)
+            _ = SendRemoteControlOnAsync();
     }
 
     // Longer than other requests: nothing waits for this answer, and the
@@ -972,6 +1002,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _restartBeforeNextMessage = true;
         _logger.LogInformation("[ClaudeCli] {Change} {ClaudeMd}; restarting before the next message",
             added ? "Imported AGENTS.md in" : "AGENTS.md already imported in", claudeMd);
+        RestartForRemoteControlWhenIdle();
         return claudeMd;
     });
 
@@ -1027,6 +1058,282 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         try { FastModeChanged?.Invoke(status); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] FastModeChanged handler threw"); }
+    }
+
+    // ── Remote control ────────────────────────────────────────────────────
+    // Like fast mode, the request lasts for the session and goes to every new
+    // process. The bridge session id of the last process is kept too: a new
+    // process of the same conversation opens that session again, so the
+    // address on the phone stays the same.
+
+    private volatile bool _remoteControlRequested;
+    private volatile string? _remoteControlName;
+    private volatile string? _bridgeSessionId;
+    private volatile RemoteControlStatus _remoteControl = RemoteControlStatus.Off;
+    private readonly object _remoteControlLock = new object();
+
+    // How long closing the chat waits for the CLI to close the session.
+    // The answer took 0.6–0.7 s in measurements on CLI 2.1.332.
+    private static readonly TimeSpan RemoteControlCloseTimeout = TimeSpan.FromSeconds(2);
+
+    public RemoteControlStatus RemoteControl => _remoteControl;
+
+    public event Action<RemoteControlStatus>? RemoteControlChanged;
+
+    public event Action<string>? RemoteMessageReceived;
+
+    public void SetRemoteControl(bool on, string? name)
+    {
+        lock (_remoteControlLock)
+        {
+            if (_remoteControlRequested == on) return;
+            _remoteControlRequested = on;
+            if (on) _remoteControlName = name;
+        }
+
+        if (on)
+        {
+            SetRemoteControlStatus(new RemoteControlStatus(RemoteControlState.Starting));
+            _ = StartRemoteControlAsync();
+        }
+        else
+        {
+            SetRemoteControlStatus(RemoteControlStatus.Off);
+            if (_host.IsRunning)
+                _ = SendRemoteControlOffAsync();
+        }
+    }
+
+    /// <summary>
+    /// Opens the session. A process that is not running yet is started for
+    /// it; <see cref="InitializeProcess"/> then sends the request.
+    /// </summary>
+    private async Task StartRemoteControlAsync()
+    {
+        try
+        {
+            // Always through the start lock: a message whose start is under way
+            // replaces _control, and a request sent on the old channel would
+            // time out. A process started here sends the request from
+            // InitializeProcess; one that already ran, or that a message
+            // started in the meantime, gets it below. The pending restart is
+            // left out here: RestartForRemoteControlWhenIdle runs it.
+            if (!_host.IsRunning)
+                _logger.LogInformation("[ClaudeCli] Starting the CLI for remote control");
+            if (!await StartProcessIfNeededAsync(applyPendingRestart: false, CancellationToken.None).ConfigureAwait(false))
+                await SendRemoteControlOnAsync().ConfigureAwait(false);
+            RestartForRemoteControlWhenIdle();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The chat was cleared or closed while the CLI started. A clear
+            // starts remote control again by itself.
+            _logger.LogInformation("[ClaudeCli] Start for remote control dropped: {Reason}", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[ClaudeCli] Could not start the CLI for remote control");
+            FailRemoteControl(DescribeStartFailure(ex));
+        }
+    }
+
+    private async Task SendRemoteControlOnAsync()
+    {
+        var control = _control;
+        var reattach = _bridgeSessionId;
+        var reply = await control.SendAsync(
+            id => StreamJsonProtocol.BuildRemoteControl(id, true, _remoteControlName, reattach)).ConfigureAwait(false);
+
+        if (!reply.Succeeded)
+        {
+            _logger.LogWarning("[ClaudeCli] remote_control failed: {Error}", reply.Error);
+            if (_control != control || !_remoteControlRequested) return;
+            FailRemoteControl(reply.Error);
+            return;
+        }
+
+        var (url, bridgeId) = RemoteControlEvents.ReadEnableAnswer(reply.Response);
+        if (bridgeId is not null) _bridgeSessionId = bridgeId;
+        _logger.LogInformation("[ClaudeCli] Remote control on{Reattached}: {Url}",
+            reattach is not null && reattach == bridgeId ? " (same session as before)" : "", url ?? "(no address)");
+
+        // Turned off while the request was out: close what just opened.
+        if (!_remoteControlRequested)
+        {
+            if (_control == control) await SendRemoteControlOffAsync().ConfigureAwait(false);
+            return;
+        }
+
+        // bridge_state "connected" can come before the answer.
+        var current = _remoteControl;
+        var state = current.State == RemoteControlState.Connected ? RemoteControlState.Connected : RemoteControlState.Ready;
+        SetRemoteControlStatus(new RemoteControlStatus(state, url));
+    }
+
+    private async Task SendRemoteControlOffAsync()
+    {
+        var reply = await _control.SendAsync(id => StreamJsonProtocol.BuildRemoteControl(id, false)).ConfigureAwait(false);
+        if (reply.Succeeded)
+            _logger.LogInformation("[ClaudeCli] Remote control off");
+        else
+            _logger.LogWarning("[ClaudeCli] remote_control off failed: {Error}", reply.Error);
+    }
+
+    private void FailRemoteControl(string? error)
+    {
+        lock (_remoteControlLock) { _remoteControlRequested = false; }
+        SetRemoteControlStatus(new RemoteControlStatus(RemoteControlState.Failed,
+            Error: string.IsNullOrWhiteSpace(error) ? "Claude Code did not open the remote session." : error));
+    }
+
+    private void HandleBridgeState(JsonElement evt)
+    {
+        var state = RemoteControlEvents.ReadBridgeState(evt, out var raw);
+        if (!_remoteControlRequested)
+        {
+            _logger.LogDebug("[ClaudeCli] bridge_state {State} with remote control off", raw);
+            return;
+        }
+
+        if (state is not { } known)
+        {
+            _logger.LogWarning("[ClaudeCli] Unknown remote control state {State}", raw ?? "(none)");
+            return;
+        }
+
+        _logger.LogInformation("[ClaudeCli] Remote control: {State}", raw);
+        SetRemoteControlStatus(_remoteControl with { State = known });
+    }
+
+    /// <summary>
+    /// Runs a restart that a settings change left pending (a permission mode
+    /// that needs one, the Run unattended switch, a model the process did not
+    /// take) as soon as no turn is open, while remote control is on.
+    /// Otherwise only a message typed in Visual Studio runs it, and every
+    /// message from the phone would keep running in the old process: in
+    /// Bypass, say, after the user chose a stricter mode. The new process
+    /// opens the same remote session again (<see cref="InitializeProcess"/>).
+    /// </summary>
+    private void RestartForRemoteControlWhenIdle()
+    {
+        if (!_remoteControlRequested || !_host.IsRunning) return;
+        if (!_restartBeforeNextMessage && !_promptsRestartPending) return;
+        if (WhyNotRestartNow(includeBackgroundWork: true) is { } busy)
+        {
+            // Each end of what it waits for calls again.
+            if (!string.Equals(_restartWaitLogged, busy, StringComparison.Ordinal))
+                _logger.LogInformation("[ClaudeCli] Remote control is on; the restart for a settings change waits for {Work}", busy);
+            _restartWaitLogged = busy;
+            return;
+        }
+        _restartWaitLogged = null;
+
+        _logger.LogInformation("[ClaudeCli] Remote control is on; restarting now to apply a settings change");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Checks again under the start lock, and leaves the restart
+                // pending if a turn has begun in the meantime.
+                await StartProcessIfNeededAsync(applyPendingRestart: true, CancellationToken.None, idleRestart: true).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+                // The chat was cleared or closed while the restart started.
+                _logger.LogInformation("[ClaudeCli] Restart for remote control dropped: {Reason}", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[ClaudeCli] Restart for remote control failed");
+                FailRemoteControl(DescribeStartFailure(ex));
+            }
+        });
+    }
+
+    // What the last wait was logged for, so a wait is logged once.
+    private volatile string? _restartWaitLogged;
+
+    /// <summary>
+    /// What a restart would cut short, or null when nothing. Every restart
+    /// waits for a turn of ours or of the CLI's own (a message from the
+    /// phone runs as one), a side question, and a message from the phone the
+    /// CLI has queued or is starting. The restart nobody asked for, the one
+    /// for remote control, also waits for background tasks (shells, Monitors,
+    /// subagents) and for checks Claude scheduled, which the process takes
+    /// with it. A message typed in Visual Studio does not: on main it stops
+    /// them as well.
+    /// </summary>
+    private string? WhyNotRestartNow(bool includeBackgroundWork)
+    {
+        lock (_activeTurnLock)
+        {
+            if (_turns.Count > 0) return "a turn";
+            if (_cliTurn is not null) return "a turn of the CLI's own";
+            if (_foreignMessages.Count > 0) return "a message from remote control";
+        }
+        if (Volatile.Read(ref _sideQuestionsInFlight) != 0) return "a side question";
+        if (!includeBackgroundWork) return null;
+
+        if (_backgroundTasks.Count > 0) return "background tasks";
+        if (_wakeups.AnyPending(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) return "a scheduled check";
+        return null;
+    }
+
+    /// <summary>
+    /// The process that held the session has ended. A process started later
+    /// opens it again (<see cref="InitializeProcess"/>).
+    /// </summary>
+    private void PauseRemoteControl()
+    {
+        if (!_remoteControlRequested) return;
+        SetRemoteControlStatus(_remoteControl with { State = RemoteControlState.Paused });
+    }
+
+    /// <summary>
+    /// Closes the session before the process is stopped, so the other
+    /// device does not keep a session that no longer answers. Waits a short
+    /// while, off the caller's thread, which is often the UI thread.
+    /// </summary>
+    private void CloseRemoteControlBeforeStop()
+    {
+        if (!_remoteControlRequested || !_host.IsRunning) return;
+        try
+        {
+            Task.Run(SendRemoteControlOffAsync).Wait(RemoteControlCloseTimeout);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "[ClaudeCli] Closing remote control before stop failed");
+        }
+    }
+
+    /// <summary>
+    /// A <c>user</c> event that echoes a message typed by a person. One of
+    /// ours (its uuid names a turn of ours) is already on screen. Any other
+    /// came from the device joined through remote control: the chat shows it,
+    /// and a turn of the CLI's own opens for it unless one already runs.
+    /// </summary>
+    private void HandleTypedMessage(string uuid, string text)
+    {
+        if (FindTurn(uuid) is not null) return;
+
+        _logger.LogInformation("[ClaudeCli] Message from remote control ({Length} chars)", text.Length);
+        try { RemoteMessageReceived?.Invoke(text); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] RemoteMessageReceived handler threw"); }
+
+        if (RunningTurn() is null)
+            BeginCliTurn(UnsolicitedTurn.RemoteMessage);
+    }
+
+    private void SetRemoteControlStatus(RemoteControlStatus status)
+    {
+        lock (_remoteControlLock)
+        {
+            if (_remoteControl == status) return;
+            _remoteControl = status;
+        }
+        try { RemoteControlChanged?.Invoke(status); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] RemoteControlChanged handler threw"); }
     }
 
     /// <summary>
@@ -1344,8 +1651,13 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // A message of the CLI's own. A check the model scheduled says
             // what woke it: "schedule_wakeup" for CronCreate, "loop_wakeup"
             // for a /loop wakeup (CLI 2.1.310).
-            if (state == "started" && CliProcessInfo.ReadString(evt, "wakeup_source") is "schedule_wakeup" or "loop_wakeup")
+            var wakeup = CliProcessInfo.ReadString(evt, "wakeup_source");
+            if (state == "started" && wakeup is "schedule_wakeup" or "loop_wakeup")
+            {
                 lock (_activeTurnLock) { _scheduledWakeupPending = true; }
+                _wakeups.Fired(wakeup, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }
+            TrackForeignMessage(uuid, state, wakeup);
             return;
         }
 
@@ -1371,6 +1683,43 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 }
                 return;
         }
+    }
+
+    /// <summary>
+    /// Follows a message that is not ours through the CLI's queue: one from
+    /// the phone, or a check that woke the CLI. The restart for remote control
+    /// waits for it from "queued" until its result, or until it is cancelled
+    /// or dropped; otherwise the restart kills it in the queue, or mid-turn
+    /// before its first output opens a turn. Only while remote control is
+    /// on: without it, a message typed here applies the restart.
+    /// </summary>
+    private void TrackForeignMessage(string? uuid, string? state, string? wakeupSource)
+    {
+        if (uuid is null) return;
+
+        bool removed;
+        lock (_activeTurnLock)
+        {
+            switch (state)
+            {
+                case "queued" when _remoteControlRequested:
+                    if (!_foreignMessages.ContainsKey(uuid)) _foreignMessages[uuid] = false;
+                    return;
+                case "started" when _remoteControlRequested:
+                    _foreignMessages[uuid] = true;
+                    return;
+                case "completed" or "cancelled" or "discarded":
+                    removed = _foreignMessages.Remove(uuid);
+                    break;
+                default:
+                    return;
+            }
+        }
+        if (!removed) return;
+
+        _logger.LogDebug("[ClaudeCli] Message {Uuid} of the CLI's queue {State}{Wakeup}",
+            uuid, state, wakeupSource is null ? "" : " (" + wakeupSource + ")");
+        RestartForRemoteControlWhenIdle();
     }
 
     /// <summary>
@@ -1491,6 +1840,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
             case "hook_response":
                 HandleHookResponse(evt);
+                return;
+
+            case "bridge_state":
+                HandleBridgeState(evt);
                 return;
         }
     }
@@ -2720,6 +3073,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _logger.LogInformation("[ClaudeCli] Background tasks: {Count}", tasks.Count);
         try { BackgroundTasksChanged?.Invoke(tasks); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] BackgroundTasksChanged handler threw"); }
+        // The restart for remote control may have waited for the last one.
+        if (tasks.Count == 0) RestartForRemoteControlWhenIdle();
     }
 
     private volatile IReadOnlyList<BackgroundTask> _backgroundTasks = Array.Empty<BackgroundTask>();
@@ -3039,6 +3394,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         if (toolName == "Monitor" && toolId.Length > 0 && turn.ParentId is null)
             lock (_tasks) { _monitorSteps.Add(toolId); }
 
+        // Its result says when the check fires; see ScheduledWakeups.
+        if (toolName is "ScheduleWakeup" or "CronCreate" or "CronDelete" && toolId.Length > 0)
+        {
+            var cronId = toolName == "CronDelete" && input.ValueKind == JsonValueKind.Object
+                ? CliProcessInfo.ReadString(input, "id") : null;
+            lock (_wakeupSteps) _wakeupSteps[toolId] = (toolName, cronId);
+        }
+
         if (toolName == "Agent" && toolId.Length > 0)
         {
             // Not the open tool step: the next block would close that, and an
@@ -3125,6 +3488,39 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     }
 
     /// <summary>
+    /// Records what a ScheduleWakeup, CronCreate or CronDelete call did, from
+    /// its result. A failed call did nothing.
+    /// </summary>
+    private void NoteScheduledCheck(JsonElement block, JsonElement? toolUseResult)
+    {
+        var toolUseId = CliProcessInfo.ReadString(block, "tool_use_id");
+        if (toolUseId is null) return;
+
+        (string Tool, string? CronId) step;
+        lock (_wakeupSteps)
+        {
+            if (!_wakeupSteps.TryGetValue(toolUseId, out step)) return;
+            _wakeupSteps.Remove(toolUseId);
+        }
+        if (block.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True) return;
+
+        switch (step.Tool)
+        {
+            case "ScheduleWakeup" when toolUseResult is { } wakeup:
+                _wakeups.WakeupScheduled(wakeup);
+                break;
+            case "CronCreate" when toolUseResult is { } cron:
+                _wakeups.CronCreated(cron);
+                break;
+            case "CronDelete":
+                _wakeups.CronDeleted(step.CronId);
+                // The restart may have waited for this job alone.
+                RestartForRemoteControlWhenIdle();
+                break;
+        }
+    }
+
+    /// <summary>
     /// Reads the failure flag out of an echoed tool_result. The CLI reports a
     /// failed tool call as <c>is_error</c> on the result block, and this is the
     /// only place that flag arrives. Without it the step is closed by whatever
@@ -3133,6 +3529,14 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// </summary>
     private void HandleUserEvent(JsonElement evt)
     {
+        // The echo of a typed message (--replay-user-messages) carries no
+        // tool results and no tokens.
+        if (RemoteControlEvents.TryReadTypedMessage(evt, out var typedUuid, out var typedText))
+        {
+            HandleTypedMessage(typedUuid, typedText);
+            return;
+        }
+
         // Before the subagent check: the tokens were spent whether or not the
         // step is on screen, and a nested subagent reports to its parent.
         AccountSubagentResult(evt);
@@ -3163,6 +3567,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             if (!block.TryGetProperty("type", out var bt)) continue;
             if (bt.GetString() != "tool_result") continue;
+            NoteScheduledCheck(block, toolUseResult);
             if (CloseAgentStep(turn, block, toolUseResult)) continue;
 
             // Only the open step can be marked. A result for any other call
@@ -3385,6 +3790,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // A scheduled check that ran inside a turn already open never
             // opened one of its own; the flag must not mark the next one.
             _scheduledWakeupPending = false;
+            // The turn that ends here took every message the CLI had started;
+            // those still queued wait for a turn of their own.
+            foreach (var started in _foreignMessages.Where(m => m.Value).Select(m => m.Key).ToList())
+                _foreignMessages.Remove(started);
             // Nor a task that ended while one of our turns ran: the CLI told
             // the model in that turn.
             if (ended.Length > 0) { _endedTaskPending = null; _endedTaskForTurn = null; }
@@ -3396,7 +3805,12 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             if (waiting)
                 _logger.LogInformation("[ClaudeCli] Result of another turn ({Origin}); waiting for ours",
                     evt.TryGetProperty("origin", out var o) ? CliProcessInfo.ReadString(o, "kind") ?? "unknown" : "no origin");
-            if (cliTurn is null) return;
+            if (cliTurn is null)
+            {
+                // A started message may have been all that held a restart.
+                RestartForRemoteControlWhenIdle();
+                return;
+            }
             ended = new[] { cliTurn };
             LogCliTurnOrigin(evt, cliTurn);
         }
@@ -4494,6 +4908,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         _logger.LogWarning(
             "[ClaudeCli] CLI did not take the model/effort change ({Error}); restarting before the next message",
             error);
+        RestartForRemoteControlWhenIdle();
     }
 
     // ── Permission mode ───────────────────────────────────────────────────
@@ -4574,8 +4989,19 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         {
             EnsureDispatcherStarted();
             var value = mode.ToCliValue()!;
-            var reply = await _control.SendAsync(
+            var control = _control;
+            var reply = await control.SendAsync(
                 requestId => StreamJsonProtocol.BuildSetPermissionMode(requestId, value)).ConfigureAwait(false);
+
+            // The process ended before it answered, a restart for remote
+            // control say. The next process starts with the requested mode,
+            // so the mode stays.
+            if (!reply.Succeeded && (reply.Error == ProcessExitedReason || !ReferenceEquals(_control, control)))
+            {
+                _logger.LogInformation("[ClaudeCli] Permission mode {Mode} applies when the CLI starts again ({Error})",
+                    value, reply.Error ?? "no answer");
+                return;
+            }
 
             if (reply.Succeeded)
             {
@@ -4667,6 +5093,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 : restart ? "applies when the CLI restarts before the next message"
                 : "the running CLI already works this way");
         RaisePermissionModeChanged();
+        if (restart) RestartForRemoteControlWhenIdle();
     }
 
     // The switch as the running process was started with it, and whether the
@@ -4683,6 +5110,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             "[ClaudeCli] Permission mode {Mode} applies after a restart before the next message ({Reason})",
             PermissionMode, reason);
         RaisePermissionModeChanged();
+        RestartForRemoteControlWhenIdle();
     }
 
     /// <summary>
@@ -4797,6 +5225,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         lock (_runningBackgroundSteps) { _runningBackgroundSteps.Clear(); }
         lock (_tasks) { _tasks.Clear(); _monitorSteps.Clear(); }
 
+        // The remote session belongs to the conversation that was cleared.
+        CloseRemoteControlBeforeStop();
+        _bridgeSessionId = null;
+
         _host.Stop();
         lock (_dispatcherLock) { _dispatcherTask = null; }
 
@@ -4818,6 +5250,15 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // The advisor request stays as well.
         SetAdvisorStatus(AdvisorStatus.Unknown);
         RaiseUsageChanged();
+
+        // Remote control stays on too, with a new session for the new
+        // conversation. It starts a process now, so the phone can go on
+        // without a message typed here first.
+        if (_remoteControlRequested)
+        {
+            SetRemoteControlStatus(new RemoteControlStatus(RemoteControlState.Starting));
+            _ = StartRemoteControlAsync();
+        }
     }
 
     public string SerializeHistory()
@@ -4996,6 +5437,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     public void Dispose()
     {
         _planUsage.Changed -= RaiseUsageChanged;
+        CloseRemoteControlBeforeStop();
         _host.Dispose();
     }
 

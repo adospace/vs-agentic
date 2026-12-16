@@ -68,6 +68,13 @@ public class VsAgenticOptions
     public bool UseClaudeMcpServers { get; set; }
 
     /// <summary>
+    /// Offer remote control in each chat: the chat can then be continued from
+    /// the Claude app or claude.ai, signed in to the same account. Off by
+    /// default; each chat still has to turn it on.
+    /// </summary>
+    public bool AllowRemoteControl { get; set; }
+
+    /// <summary>
     /// Most the model may give a shell command before the CLI stops it.
     /// Passed as <c>BASH_MAX_TIMEOUT_MS</c>; see <see cref="BackgroundCommandLimit"/>.
     /// </summary>

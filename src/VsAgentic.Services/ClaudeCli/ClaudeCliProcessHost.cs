@@ -75,6 +75,12 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
     private readonly object _lifecycleLock = new object();
 
+    // Counts the calls to Stop. A start that awaited something sees whether
+    // the chat was cleared or closed meanwhile, and then does not start.
+    // Guarded by _lifecycleLock.
+    private int _stops;
+    private bool _disposed;
+
     public ClaudeCliProcessHost(
         IOptions<VsAgenticOptions> options,
         IPermissionBroker permissionBroker,
@@ -109,10 +115,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
     public async Task EnsureStartedAsync(CancellationToken cancellationToken)
     {
         Task shutdown;
+        int stops;
         lock (_lifecycleLock)
         {
+            if (_disposed) throw new ObjectDisposedException(nameof(ClaudeCliProcessHost));
             if (IsRunning) return;
             shutdown = _shutdown;
+            stops = _stops;
         }
 
         await shutdown.ConfigureAwait(false);
@@ -136,6 +145,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
         lock (_lifecycleLock)
         {
             if (IsRunning) return;
+            // Stopped while this start waited: the chat was cleared or
+            // closed, and a process started now would belong to no one, or
+            // resume the conversation that was just cleared.
+            if (_disposed || _stops != stops)
+                throw new OperationCanceledException("The CLI was stopped while it was starting.");
             _promptsDenied = deny;
             CliTooOldForDenyingPrompts = tooOld;
             StartLocked();
@@ -333,6 +347,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // -p (print mode) is required for --permission-prompt-tool to take effect.
         // The stream-json input/output flags only apply in print mode.
         sb.Append("-p --input-format stream-json --output-format stream-json --verbose");
+
+        // The CLI echoes each user message it takes as a "user" event with
+        // isReplay. Without it, a message sent from the phone through remote
+        // control starts a turn whose prompt the chat never sees: the CLI
+        // reports only its command_lifecycle. Our own messages come back too,
+        // under the uuid we gave them, and are told apart by it.
+        sb.Append(" --replay-user-messages");
 
         // Sent only for a mode the user picked. Any --permission-mode, also
         // "default", overrides permissions.defaultMode from the user's own CLI
@@ -737,6 +758,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
     {
         lock (_lifecycleLock)
         {
+            _stops++;
             TearDownLocked();
         }
     }
@@ -813,7 +835,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        lock (_lifecycleLock) _disposed = true;
+        Stop();
+    }
 
     /// <summary>
     /// The last lines one run wrote to stderr. When the CLI exits without a

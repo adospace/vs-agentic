@@ -107,6 +107,12 @@ public class VsAgenticOptionsPage : DialogPage
     public bool UseClaudeMcpServers { get; set; }
 
     [Category("Claude CLI")]
+    [DisplayName("Give Claude the project folders outside the solution")]
+    [Description("False (default): Claude works in the solution folder. A project the solution includes from another folder, such as ..\\Shared, is outside it: reading there asks first, Accept edits does not cover it, and its CLAUDE.md and skills are not loaded. True: each such project folder is passed to the CLI with --add-dir, so Claude reads there without asking and loads its CLAUDE.md and skills. Turn this on only for solutions you trust: a solution decides where its projects are. Drive roots, network paths, your user profile folder itself and the secret folders in it (.ssh, .aws, .azure, .gnupg and the like) are never added. Applies to sessions started after the change.")]
+    [DefaultValue(false)]
+    public bool AddProjectFoldersOutsideSolution { get; set; }
+
+    [Category("Claude CLI")]
     [DisplayName("Background command limit")]
     [Description("Most time Claude may give a shell command before the CLI stops it. The CLI treats this extension as an unattended session: it stops a background command (a dev server, a watcher) after 30 minutes unless Claude asks for longer, and allows at most 2 hours. The other values raise that maximum through BASH_MAX_TIMEOUT_MS. The CLI applies the variable to every Bash command, so the maximum for a foreground command rises as well. The default timeouts stay. CliDefault leaves the variable alone. A value already set in the environment Visual Studio started with is kept. Applies to sessions started after the change.")]
     [DefaultValue(BackgroundCommandLimit.CliDefault)]

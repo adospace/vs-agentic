@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.Models;
+using VsAgentic.Services.TestPlans;
 
 namespace VsAgentic.Services.Services;
 
@@ -502,6 +503,48 @@ public class JsonSessionStore : ISessionStore
 
         var historyPath = Path.Combine(sessionDir, "history.json");
         await WriteTextAsync(historyPath, historyJson);
+    }
+
+    public async Task<TestPlan?> GetTestPlanAsync(string folderPath, int sessionId)
+    {
+        var path = Path.Combine(GetSessionDir(folderPath, sessionId), "test-plan.json");
+        if (!File.Exists(path))
+            return null;
+
+        try
+        {
+            var plan = await ReadJsonAsync<TestPlan>(path);
+            return plan is { Steps.Count: > 0 } ? plan : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A plan is a convenience: the session opens without it.
+            return null;
+        }
+    }
+
+    public async Task SaveTestPlanAsync(string folderPath, int sessionId, TestPlan? plan)
+    {
+        var path = Path.Combine(GetSessionDir(folderPath, sessionId), "test-plan.json");
+
+        // The workspace lock, so two quick updates do not write the file at
+        // the same time.
+        var sem = GetLock(folderPath);
+        await sem.WaitAsync();
+        try
+        {
+            if (plan is null)
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+                return;
+            }
+            await WriteJsonAsync(path, plan);
+        }
+        finally
+        {
+            sem.Release();
+        }
     }
 
     // --- Helpers ---

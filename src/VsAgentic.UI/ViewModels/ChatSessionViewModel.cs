@@ -242,7 +242,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (!_turnUnseen) return;
         _turnUnseen = false;
         UpdateActivityIndicator();
+        SessionSeen?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// The user looked at a turn that ended unseen. Raised also while the next
+    /// turn runs, when <see cref="Activity"/> stays Busy and does not change.
+    /// </summary>
+    public event EventHandler? SessionSeen;
 
     /// <summary>
     /// The animation for the current state, or null when the state has none or

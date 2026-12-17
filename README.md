@@ -24,7 +24,7 @@
 ## ✨ Features
 
 ### 🤖 Powered by Claude Code CLI
-VsAgentic uses the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) as its backend, leveraging your Claude subscription (Pro/Max) to understand your questions and act on your codebase — not just answer them. The CLI handles model selection, tool execution, and all agentic capabilities natively.
+VsAgentic uses the [Claude Code CLI](https://code.claude.com/docs/en/overview) as its backend, leveraging your Claude subscription (Pro/Max) to understand your questions and act on your codebase — not just answer them. The CLI handles model selection, tool execution, and all agentic capabilities natively.
 
 ### ⚙️ Configurable Settings
 Settings are available in the Visual Studio **Tools → Options → VsAgentic** dialog:
@@ -163,7 +163,7 @@ The permission mode dropdown under the chat input changes the mode for that chat
 
 - **Visual Studio 2026** version **17.14 or later** (Community, Professional, or Enterprise)
 - **Windows x64** (amd64)
-- **[Node.js](https://nodejs.org/)** (v18 or later) — required to install the Claude Code CLI
+- **The [Claude Code CLI](https://code.claude.com/docs/en/setup)** — see **Setup** below. The native installer needs nothing else. Only the npm package needs [Node.js](https://nodejs.org/) 18 or later
 - **An active [Claude Pro or Max subscription](https://claude.ai/pricing)** — VsAgentic uses the Claude Code CLI which requires a paid Claude subscription. API keys are **not** supported.
 
 ---
@@ -186,25 +186,29 @@ The permission mode dropdown under the chat input changes the mode for that chat
 
 ### 1. Install the Claude Code CLI
 
-Follow the official [Claude Code installation guide](https://docs.anthropic.com/en/docs/claude-code/getting-started) or run:
+Open PowerShell and run the native installer:
 
 ```
-npm install -g @anthropic-ai/claude-code
+irm https://claude.ai/install.ps1 | iex
 ```
+
+The installer puts `claude.exe` in `%USERPROFILE%\.local\bin`. Visual Studio keeps the `PATH` it started with, so if it was open during the install, run **Check setup** and click **Use this Claude Code**, or restart Visual Studio. You can also skip this step: when Claude Code is missing, **Check setup** offers **Install Claude Code**, which runs the same installer.
+
+If you use npm, `npm install -g @anthropic-ai/claude-code` also works and needs Node.js 18 or later. For other ways, see the official [Claude Code setup guide](https://code.claude.com/docs/en/setup).
 
 ### 2. Log in with your Claude subscription
 
 Open a terminal (PowerShell or Command Prompt) and run:
 
 ```
-claude login
+claude auth login
 ```
 
 This will open your browser to authenticate with your Claude account. You need an active **Pro** or **Max** subscription.
 
 If you skip this step, or the login expires, the chat shows a **Sign in with Claude** button that runs the login in a console window.
 
-> For detailed instructions, see the official [Claude Code authentication docs](https://docs.anthropic.com/en/docs/claude-code/getting-started#authentication).
+> For detailed instructions, see the official [Claude Code authentication docs](https://code.claude.com/docs/en/authentication).
 
 ### 3. Verify the CLI works
 
@@ -216,7 +220,7 @@ If you see a response from Claude, you're all set.
 
 ### 4. Configure VsAgentic (optional)
 
-- If `claude` is not on your PATH, go to **Tools → Options → VsAgentic → General** and set **Claude CLI Path** to the full path (e.g. `C:\Users\<you>\AppData\Roaming\npm\claude.cmd`)
+- If `claude` is not on your PATH, go to **Tools → Options → VsAgentic → General** and set **Claude CLI Path** to the full path: `C:\Users\<you>\.local\bin\claude.exe` for the native installer, or `C:\Users\<you>\AppData\Roaming\npm\claude.cmd` for npm. **Check setup** finds both and offers **Use this Claude Code**
 
 ### 5. Set up dictation (optional)
 
@@ -251,9 +255,9 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 
 | Error | Cause | Fix |
 |-------|-------|-----|
-| **"Not logged in · Please run /login"** | The CLI is not authenticated | Run `claude login` from a terminal and complete the browser-based login flow |
+| **"Not logged in · Please run /login"** | The CLI is not authenticated | Click **Sign in with Claude** in the chat, or run `claude auth login` from a terminal and complete the browser-based login flow |
 | **"Invalid API key"** | A Claude Code settings file sets an API key: `ANTHROPIC_API_KEY` in its `env` block, or `apiKeyHelper`. VsAgentic clears the `ANTHROPIC_API_KEY` environment variable, but the CLI applies these settings after that | Remove `ANTHROPIC_API_KEY` from `env` and remove `apiKeyHelper` in `%USERPROFILE%\.claude\settings.json` and in `.claude\settings.json` / `.claude\settings.local.json` of the solution folder, then start a new chat — VsAgentic uses subscription auth, not API keys |
-| **"Failed to start Claude CLI"** | The `claude` command was not found | Install the CLI with `npm install -g @anthropic-ai/claude-code`, or set the full path in **Tools → Options → VsAgentic** |
+| **"Failed to start Claude CLI"** | The `claude` command was not found | Install the CLI (see **Setup** above), or set the full path in **Tools → Options → VsAgentic** |
 | **Update banner keeps appearing after upgrading** | Visual Studio may keep stale extension directories from a previous version and continue loading old files | Close VS, go to `%LOCALAPPDATA%\Microsoft\VisualStudio\<instance>\Extensions\`, delete any old VsAgentic folders (check `extension.vsixmanifest` inside each to identify the version), and restart VS |
 | **The microphone button opens the options** | No speech provider is chosen | Set **Provider** in **Tools → Options → VsAgentic → Dictation** (see [Set up dictation](#5-set-up-dictation-optional)) |
 | **"The microphone recorded only silence"** or **"The microphone could not be opened"** | Windows blocks the microphone for desktop apps, the microphone is muted, or another program is using it | In **Settings → Privacy & security → Microphone**, turn on **Microphone access** and **Let desktop apps access your microphone**. VsAgentic offers to open this page |

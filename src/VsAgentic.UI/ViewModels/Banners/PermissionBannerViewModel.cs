@@ -68,8 +68,25 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
     /// <summary>Whether "Always allow similar" is offered as well; see <see cref="CanAllowAlways"/>.</summary>
     public bool CanAllowSimilarAlways { get; }
 
+    private readonly IReadOnlyList<PermissionRule> _fileTypeRules;
+    private readonly string? _fileTypeName;
+
+    /// <summary>
+    /// Whether "Always allow reading .txt files" (or images) is offered: a
+    /// read of a file whose type is not one that often holds secrets.
+    /// </summary>
+    public bool CanAllowFileTypeAlways { get; }
+
+    /// <summary>The menu label, e.g. <c>Always allow reading images</c>.</summary>
+    public string AllowFileTypeAlwaysLabel => $"Always allow reading {_fileTypeName}";
+
+    /// <summary>Says how far the rule reaches: every such file, anywhere.</summary>
+    public string AllowFileTypeAlwaysTooltip =>
+        $"Claude reads all {_fileTypeName} on this computer without asking, in every project, "
+        + $"until you remove the rule. Adds {Describe(_fileTypeRules)} to ~/.claude/settings.json";
+
     /// <summary>Whether the menu next to the session button has anything in it.</summary>
-    public bool HasMoreAllowChoices => CanAllowAlways || CanAllowSimilar;
+    public bool HasMoreAllowChoices => CanAllowAlways || CanAllowSimilar || CanAllowFileTypeAlways;
 
     /// <summary>
     /// Names every rule about to be granted, e.g. <c>Bash(cd:*) Bash(git push:*)</c>.
@@ -129,6 +146,8 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
         CanAllowSimilar = PermissionRuleBuilder.HasDistinctSimilar(request.ToolName, request.Input);
         CanAllowAlways = _rules.Count > 0 && !PermissionRuleBuilder.MayHoldSecret(_rules);
         CanAllowSimilarAlways = CanAllowSimilar && !PermissionRuleBuilder.MayHoldSecret(_similarRules);
+        _fileTypeRules = PermissionRuleBuilder.BuildFileType(request.ToolName, request.Input, out _fileTypeName);
+        CanAllowFileTypeAlways = _fileTypeRules.Count > 0;
     }
 
     private static string Describe(IReadOnlyList<PermissionRule> rules) =>
@@ -206,6 +225,7 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
         AllowAlwaysCommand.NotifyCanExecuteChanged();
         AllowSimilarForSessionCommand.NotifyCanExecuteChanged();
         AllowSimilarAlwaysCommand.NotifyCanExecuteChanged();
+        AllowFileTypeAlwaysCommand.NotifyCanExecuteChanged();
         DenyCommand.NotifyCanExecuteChanged();
         OtherCommand.NotifyCanExecuteChanged();
         SubmitCommand.NotifyCanExecuteChanged();
@@ -253,6 +273,17 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
     private void AllowSimilarAlways()
     {
         if (CanAllowSimilarAlways) AllowWith(_similarRules, PermissionRuleScope.User);
+    }
+
+    /// <summary>
+    /// Allow, and write rules for every file of this type to the user's
+    /// settings. No session variant: whoever picks this does not want to be
+    /// asked about such files again.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDecide))]
+    private void AllowFileTypeAlways()
+    {
+        if (CanAllowFileTypeAlways) AllowWith(_fileTypeRules, PermissionRuleScope.User);
     }
 
     private void AllowWith(IReadOnlyList<PermissionRule> rules, PermissionRuleScope scope)

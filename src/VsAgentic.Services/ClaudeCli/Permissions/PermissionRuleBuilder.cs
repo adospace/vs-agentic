@@ -123,6 +123,92 @@ public static class PermissionRuleBuilder
     }
 
     /// <summary>
+    /// Rules that let Claude read every file of this one's type, in any
+    /// folder: <c>Read(//**/*.txt)</c>. An image stands for all images, so
+    /// one choice covers screenshots whatever format they come in. Empty for
+    /// any other tool and for a type that often holds keys or passwords.
+    ///
+    /// The rule form was measured on CLI 2.1.351 (Windows). <c>//**/*.md</c>
+    /// matches a <c>.md</c> file in any folder and its subfolders, and no
+    /// other extension. <c>*.md</c> and <c>**/*.md</c> match nothing outside
+    /// the working folder. Matching ignores case, so <c>*.md</c> also takes
+    /// <c>U1.MD</c>, and the rule is written in lower case.
+    /// </summary>
+    /// <param name="name">What the rules cover, for the menu: <c>images</c>
+    /// or <c>.txt files</c>. Null when there are no rules.</param>
+    public static IReadOnlyList<PermissionRule> BuildFileType(string toolName, JsonElement input, out string? name)
+    {
+        name = null;
+        if (string.IsNullOrWhiteSpace(toolName) ||
+            !toolName.Equals("Read", StringComparison.OrdinalIgnoreCase))
+            return None;
+
+        // The same checks as for the one-file rule: an absolute path to one
+        // file, with nothing in it the matcher would read as a pattern.
+        var path = ReadString(input, "file_path");
+        if (FileRulePath(path) is null) return None;
+
+        var extension = FileExtension(path!);
+        if (extension is null || SecretExtensions.Contains(extension)) return None;
+
+        if (ImageExtensions.Contains(extension))
+        {
+            name = "images";
+            return ImageExtensions.Select(e => new PermissionRule("Read", "//**/*." + e)).ToArray();
+        }
+
+        name = "." + extension + " files";
+        return new[] { new PermissionRule("Read", "//**/*." + extension) };
+    }
+
+    /// <summary>
+    /// The extension of the file name in lower case, without the dot. Null
+    /// for a name with no extension or one that starts with a dot
+    /// (<c>.env</c>, <c>.npmrc</c>): those are settings files, often with a
+    /// secret in them, and a rule for them would cover every such file.
+    /// Null as well for an extension with anything but letters and digits,
+    /// which a rule could not name exactly.
+    /// </summary>
+    private static string? FileExtension(string path)
+    {
+        var p = path.Replace('\\', '/');
+        var fileName = p.Substring(p.LastIndexOf('/') + 1);
+        if (fileName.StartsWith(".", StringComparison.Ordinal)) return null;
+
+        var dot = fileName.LastIndexOf('.');
+        if (dot <= 0 || dot == fileName.Length - 1) return null;
+
+        var extension = fileName.Substring(dot + 1);
+        if (extension.Length > 16 || !extension.All(c => c < 128 && char.IsLetterOrDigit(c))) return null;
+
+        return extension.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// The image types one "images" choice covers, in the order the rules are
+    /// written.
+    /// </summary>
+    private static readonly string[] ImageExtensions = { "png", "jpg", "jpeg", "gif", "webp", "bmp" };
+
+    /// <summary>
+    /// Types that often hold a key, a password, a certificate or a login
+    /// session. A rule for all of them would let Claude read every such file
+    /// on the disk, so the choice is not offered for them.
+    /// </summary>
+    private static readonly HashSet<string> SecretExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Keys and certificates
+        "pem", "key", "pfx", "p12", "ppk", "cer", "crt", "der", "p7b", "p8", "jks",
+        "keystore", "asc", "gpg", "pgp", "kdbx", "kdb", "keychain",
+
+        // Settings that carry secrets or open a connection
+        "env", "ovpn", "rdp", "tfstate", "tfvars", "publishsettings", "pubxml",
+
+        // Databases and captures with logins and cookies
+        "db", "sqlite", "sqlite3", "har",
+    };
+
+    /// <summary>
     /// The folder of a file rule path (<c>//c/src/a.cs</c> → <c>//c/src</c>),
     /// or null when a rule for everything under it would reach too far. See
     /// <see cref="BuildSimilar"/>.

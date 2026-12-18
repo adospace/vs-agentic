@@ -10,6 +10,9 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      # Trusted publishing: the Marketplace accepts the workflow's OIDC token
+      # under the policy on the publisher's page, so no token is stored.
+      id-token: write
 
     steps:
       - name: Checkout code
@@ -131,6 +134,7 @@ jobs:
             exit 1
           }
           Write-Host "Using VsixPublisher from: $vsixPublisher"
+          Write-Host "VsixPublisher version: $((Get-Item $vsixPublisher).VersionInfo.FileVersion)"
 
           # Create a publish manifest in the repo root so overview path resolves
           $publishManifest = Join-Path "${{ github.workspace }}" "publish-manifest.json"
@@ -150,7 +154,7 @@ jobs:
           & $vsixPublisher publish `
             -payload "${{ steps.vsix.outputs.path }}" `
             -publishManifest $publishManifest `
-            -personalAccessToken "${{ secrets.MARKETPLACE_PAT }}"
+            -oidc
 
       - name: Generate release notes
         shell: pwsh

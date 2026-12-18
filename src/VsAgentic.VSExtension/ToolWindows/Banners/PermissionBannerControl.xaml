@@ -230,6 +230,15 @@
                                         Visibility="{Binding CanAllowSimilarAlways, Converter={StaticResource BoolToVis}}"
                                         Click="MoreAllowChoice_Click"
                                         Command="{Binding AllowSimilarAlwaysCommand}"/>
+                                <!-- Every file of this type, in any folder: all
+                                     images for a screenshot, .txt files for a
+                                     text file. Always only. -->
+                                <Button Content="{Binding AllowFileTypeAlwaysLabel}"
+                                        Style="{StaticResource MenuChoiceButtonStyle}"
+                                        ToolTip="{Binding AllowFileTypeAlwaysTooltip}"
+                                        Visibility="{Binding CanAllowFileTypeAlways, Converter={StaticResource BoolToVis}}"
+                                        Click="MoreAllowChoice_Click"
+                                        Command="{Binding AllowFileTypeAlwaysCommand}"/>
                             </StackPanel>
                         </Border>
                     </Popup>

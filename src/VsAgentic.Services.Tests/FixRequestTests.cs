@@ -185,10 +185,29 @@ public class FixRequestTests
 
     private const string AppProject = @"C:\src\App\App.csproj";
 
+    // Visual Studio's Error List puts these on line 1 of the project file.
     private static Problem Vulnerable(string code, string package, string severity, string? path = AppProject, string project = "App")
         => new(ProblemSeverity.Warning, code,
             $"Package '{package}' 1.0.0 has a known {severity} severity vulnerability, https://github.com/advisories/GHSA-0000-0000-0000",
-            path, null, project);
+            path, path is null ? null : 1, project);
+
+    [Fact]
+    public void AVulnerablePackageHasNoLineToAttach()
+    {
+        var problem = Vulnerable("NU1903", "System.Text.Json", "high");
+
+        Assert.Null(problem.Line);
+        Assert.Empty(FixRequest.Locations([problem]));
+    }
+
+    [Fact]
+    public void AFileWithoutALineInAListIsNamedInFull()
+    {
+        var prompt = FixRequest.BuildPrompt([Error("CS8019", "Unnecessary using", line: null), Error("CS0246", "Type not found", Bar, 40)]);
+
+        Assert.Contains($"\n- CS8019 in {Foo}: Unnecessary using", prompt);
+        Assert.Contains("\n- CS0246 in Bar.cs, line 40: Type not found", prompt);
+    }
 
     [Fact]
     public void OneVulnerablePackageSaysHowToFixIt()
@@ -211,7 +230,7 @@ public class FixRequestTests
             Vulnerable("nu1901", "Azure.Identity", "low", path: null, project: "Tests"),
         ])!;
 
-        Assert.StartsWith("Update these vulnerable packages:\n- NU1904 in App.csproj: Package 'Newtonsoft.Json'", prompt);
+        Assert.StartsWith($"Update these vulnerable packages:\n- NU1904 in {AppProject}: Package 'Newtonsoft.Json'", prompt);
         Assert.Contains("\n- nu1901 in project Tests: Package 'Azure.Identity'", prompt);
         Assert.EndsWith(Steps, prompt);
     }

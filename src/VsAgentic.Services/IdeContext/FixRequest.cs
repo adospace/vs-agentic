@@ -47,7 +47,9 @@ public sealed class Problem
         Code = string.IsNullOrWhiteSpace(code) ? null : code!.Trim();
         Text = (text ?? "").Trim();
         FilePath = string.IsNullOrWhiteSpace(filePath) ? null : filePath;
-        Line = FilePath is null || line is null or < 1 ? null : line;
+        // NuGet Audit puts its warnings on line 1 of the project file, which
+        // is not where the package is. Attached, that line misled more than it told.
+        Line = FilePath is null || line is null or < 1 || FixRequest.IsVulnerablePackageCode(Code) ? null : line;
         Project = string.IsNullOrWhiteSpace(project) ? null : project;
         IsFromBuild = isFromBuild;
     }
@@ -106,8 +108,10 @@ public static class FixRequest
         "If another package brings it in, update that package or add a direct reference to a fixed version. " +
         "Then build and check that NuGet no longer reports it.";
 
-    public static bool IsVulnerablePackage(Problem problem) =>
-        problem.Code is { } code && VulnerablePackageCodes.Contains(code);
+    public static bool IsVulnerablePackage(Problem problem) => IsVulnerablePackageCode(problem.Code);
+
+    internal static bool IsVulnerablePackageCode(string? code) =>
+        code is not null && VulnerablePackageCodes.Contains(code);
 
     /// <summary>The request text, or null when there is nothing to fix.</summary>
     public static string? BuildPrompt(IReadOnlyList<Problem> problems)
@@ -179,16 +183,15 @@ public static class FixRequest
         string? where = null;
         if (problem.FilePath is not null)
         {
-            if (withLocation)
+            if (problem.Line is null)
             {
-                where = SafeFileName(problem.FilePath);
-                if (problem.Line is { } line)
-                    where += $", line {line}";
-            }
-            else if (problem.Line is null)
-            {
-                // No attachment carries a file without a line.
+                // No attachment carries a file without a line, so the agent
+                // gets the whole path to find it.
                 where = problem.FilePath;
+            }
+            else if (withLocation)
+            {
+                where = $"{SafeFileName(problem.FilePath)}, line {problem.Line}";
             }
         }
         else if (problem.Project is not null)

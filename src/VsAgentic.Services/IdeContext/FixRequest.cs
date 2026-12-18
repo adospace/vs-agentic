@@ -66,7 +66,7 @@ public sealed record FixLocation(string FilePath, int Line, bool LineIsCurrent);
 /// <summary>
 /// The text "Fix in VsAgentic Chat" puts in the input box, and the places it
 /// attaches. The user reads and sends it, so it says what to fix and nothing
-/// about how.
+/// about how, except for vulnerable packages.
 /// </summary>
 public static class FixRequest
 {
@@ -88,10 +88,35 @@ public static class FixRequest
             .Select(g => g.FirstOrDefault(p => !p.IsFromBuild) ?? g.First())
             .ToList();
 
+    /// <summary>
+    /// NuGet Audit's codes for a package with a known vulnerability, from low
+    /// to critical severity. They are warnings unless the project treats
+    /// warnings as errors.
+    /// </summary>
+    private static readonly HashSet<string> VulnerablePackageCodes =
+        new(System.StringComparer.OrdinalIgnoreCase) { "NU1901", "NU1902", "NU1903", "NU1904" };
+
+    /// <summary>
+    /// What "fix" means for a vulnerable package is not obvious from the
+    /// warning: the agent has to find a fixed version and where the package
+    /// comes from. So this request, unlike the others, says how.
+    /// </summary>
+    private const string VulnerablePackageSteps =
+        "Move each package to the lowest version that fixes its advisory. " +
+        "If another package brings it in, update that package or add a direct reference to a fixed version. " +
+        "Then build and check that NuGet no longer reports it.";
+
+    public static bool IsVulnerablePackage(Problem problem) =>
+        problem.Code is { } code && VulnerablePackageCodes.Contains(code);
+
     /// <summary>The request text, or null when there is nothing to fix.</summary>
     public static string? BuildPrompt(IReadOnlyList<Problem> problems)
     {
         if (problems.Count == 0) return null;
+
+        // A mixed selection keeps the general request: the steps would not fit the other problems.
+        if (problems.All(IsVulnerablePackage))
+            return BuildVulnerablePackagePrompt(problems);
 
         if (problems.Count == 1)
         {
@@ -110,6 +135,27 @@ public static class FixRequest
             text.Append($"\n- … and {problems.Count - MaxProblems} more in the Error List.");
 
         return text.ToString();
+    }
+
+    private static string BuildVulnerablePackagePrompt(IReadOnlyList<Problem> problems)
+    {
+        StringBuilder text;
+        if (problems.Count == 1)
+        {
+            text = new StringBuilder("Update this vulnerable package:\n")
+                .Append(Describe(problems[0], withLocation: false));
+        }
+        else
+        {
+            text = new StringBuilder("Update these vulnerable packages:");
+            foreach (var problem in problems.Take(MaxProblems))
+                text.Append("\n- ").Append(Describe(problem, withLocation: true));
+
+            if (problems.Count > MaxProblems)
+                text.Append($"\n- … and {problems.Count - MaxProblems} more in the Error List.");
+        }
+
+        return text.Append("\n\n").Append(VulnerablePackageSteps).ToString();
     }
 
     /// <summary>The distinct places to attach, in the order of the request.</summary>

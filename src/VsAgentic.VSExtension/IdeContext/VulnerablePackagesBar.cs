@@ -44,7 +44,13 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
 
     private readonly object _cacheLock = new();
 
+    // A solution that opens, or a project that loads, is restored next, and
+    // NuGet shows its bar after that restore. Waiting for it puts this bar
+    // under NuGet's; without a restore event the files are read anyway.
+    private static readonly TimeSpan s_waitForRestore = TimeSpan.FromSeconds(10);
+
     private CancellationTokenSource? _pending;
+    private bool _hasRestoreEvents;
     private uint _solutionEventsCookie;
 
     // UI thread only from here.
@@ -77,7 +83,7 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
         }
 
         // The package loads in the background, often after the solution.
-        if (IsSolutionOpen()) Schedule();
+        if (IsSolutionOpen()) Schedule(UntilRestore);
     }
 
     // A method of its own, so that a missing NuGet assembly fails here, inside
@@ -90,7 +96,10 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
         // Raised on a thread pool thread; NuGet waits for the handler, so it
         // only schedules the read.
         events.SolutionRestoreFinished += _ => Schedule();
+        _hasRestoreEvents = true;
     }
+
+    private TimeSpan UntilRestore => _hasRestoreEvents ? s_waitForRestore : s_settle;
 
     private void Schedule(TimeSpan? delay = null)
     {
@@ -193,12 +202,19 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
         while (hierarchies.Next(1, one, out var fetched) == VSConstants.S_OK && fetched == 1)
         {
             var hierarchy = one[0];
-            if (ErrorHandler.Failed(hierarchy.GetCanonicalName((uint)VSConstants.VSITEMID.Root, out var projectPath))
-                || string.IsNullOrEmpty(projectPath)
+
+            // The document name keeps the case of the path on disk; the
+            // canonical name, the fallback, is in lower case.
+            string? projectPath = null;
+            if (hierarchy is not IVsProject project
+                || ErrorHandler.Failed(project.GetMkDocument((uint)VSConstants.VSITEMID.Root, out projectPath)))
+                hierarchy.GetCanonicalName((uint)VSConstants.VSITEMID.Root, out projectPath);
+
+            if (string.IsNullOrEmpty(projectPath)
                 || !projectPath.EndsWith("proj", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            projects.Add((projectPath, AssetsPathOf(hierarchy, projectPath)));
+            projects.Add((projectPath!, AssetsPathOf(hierarchy, projectPath!)));
         }
 
         return projects;
@@ -272,12 +288,17 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
             return;
         }
 
+        // The links go in the text, as in NuGet's bar. As action items they
+        // stack in a column of their own, and in a narrow Solution Explorer
+        // the last one fell below the bar's edge.
         var model = new InfoBarModel(
-            textSpans: [new InfoBarTextSpan(summary + " ")],
-            actionItems:
+            textSpans:
             [
+                new InfoBarTextSpan(summary + " "),
                 new InfoBarHyperlink("Fix with VsAgentic", "fix"),
+                new InfoBarTextSpan(" | "),
                 new InfoBarHyperlink("Show details", "details"),
+                new InfoBarTextSpan(" | "),
                 new InfoBarHyperlink("Don't show for this solution", "hide"),
             ],
             image: KnownMonikers.StatusWarning,
@@ -447,20 +468,20 @@ internal sealed class VulnerablePackagesBar : IVsInfoBarUIEvents, IVsSolutionEve
     // IVsSolutionEvents: the bar follows the solution and its loaded projects.
     public int OnAfterOpenSolution(object pUnkReserved, int fNewSolution)
     {
-        Schedule();
+        Schedule(UntilRestore);
         return VSConstants.S_OK;
     }
 
     public int OnAfterLoadProject(IVsHierarchy pStubHierarchy, IVsHierarchy pRealHierarchy)
     {
-        Schedule();
+        Schedule(UntilRestore);
         return VSConstants.S_OK;
     }
 
     public int OnAfterOpenProject(IVsHierarchy pHierarchy, int fAdded)
     {
         // A project added to an open solution; at solution load the solution's own event follows.
-        if (fAdded != 0) Schedule();
+        if (fAdded != 0) Schedule(UntilRestore);
         return VSConstants.S_OK;
     }
 

@@ -120,6 +120,8 @@ jobs:
 
       - name: Publish to VS Marketplace
         shell: pwsh
+        env:
+          MARKETPLACE_PAT: ${{ secrets.MARKETPLACE_PAT }}
         run: |
           # Use VsixPublisher.exe from the Visual Studio installation on the runner
           $vsInstallPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
@@ -151,10 +153,15 @@ jobs:
           }
           "@ | Set-Content $publishManifest
 
+          # A token in MARKETPLACE_PAT wins; without one, the publisher's
+          # trusted publishing policy for this workflow is used.
+          $auth = if ($env:MARKETPLACE_PAT) { @("-personalAccessToken", $env:MARKETPLACE_PAT) } else { @("-oidc") }
+          Write-Host "Signing in with $(if ($env:MARKETPLACE_PAT) { 'MARKETPLACE_PAT' } else { 'trusted publishing' })"
+
           & $vsixPublisher publish `
             -payload "${{ steps.vsix.outputs.path }}" `
             -publishManifest $publishManifest `
-            -oidc
+            @auth
 
       - name: Generate release notes
         shell: pwsh

@@ -38,6 +38,35 @@ public static class SharedInstructionsFile
         return loadedPaths.Any(p => SameFile(p, path)) ? null : path;
     }
 
+    /// <summary>
+    /// Why no notice is due although <paramref name="agentsMdPath"/> is not
+    /// loaded, for the log; null when the notice is due. An import line would
+    /// not help in any of these cases.
+    /// </summary>
+    public static string? WhyNoNotice(string workingDirectory, string agentsMdPath)
+    {
+        // With no CLAUDE.md the CLI reads AGENTS.md by itself. Not loaded
+        // then means the user's settings leave project files out, and a new
+        // CLAUDE.md with an import would be left out the same way.
+        if (!HasClaudeMd(workingDirectory))
+            return "there is no CLAUDE.md: project instruction files are off";
+
+        var claudeMd = ChooseClaudeMd(workingDirectory);
+
+        // CLAUDE.md is AGENTS.md through a link, and the CLI loaded neither:
+        // project files are off, as above. The notice would ask for an import
+        // of the file into itself.
+        if (SameFile(claudeMd, agentsMdPath))
+            return "CLAUDE.md is a link to it and neither is loaded: project instruction files are off";
+
+        // Imported but still not loaded: the user's settings leave project
+        // files out, and another import line would not change that.
+        if (HasImport(claudeMd, agentsMdPath))
+            return "it is imported but the CLI did not load it";
+
+        return null;
+    }
+
     /// <summary>Whether the folder has a CLAUDE.md the CLI reads: in the folder or in <c>.claude</c>.</summary>
     public static bool HasClaudeMd(string workingDirectory) =>
         File.Exists(Path.Combine(workingDirectory, "CLAUDE.md"))

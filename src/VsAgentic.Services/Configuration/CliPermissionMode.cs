@@ -2,8 +2,7 @@ namespace VsAgentic.Services.Configuration;
 
 /// <summary>
 /// Permission mode for the Claude CLI. Controls which gated tool calls the CLI
-/// forwards to our in-process MCP permission helper (which raises the chat
-/// banner) versus deciding on its own.
+/// asks us about (which raises the chat banner) versus deciding on its own.
 ///
 /// Sent as <c>--permission-mode</c> at start-up and as a
 /// <c>set_permission_mode</c> control request to a running process.
@@ -17,22 +16,20 @@ public enum CliPermissionMode
     /// <summary>
     /// Auto-accept file-edit tools (Edit, Write, NotebookEdit, etc.) without
     /// prompting. All other gated tools (Bash, WebFetch, …) still surface a
-    /// banner via the MCP permission helper.
+    /// banner.
     /// </summary>
     AcceptEdits,
 
     /// <summary>
     /// Auto-accept every gated tool call. Only a call an <c>ask</c> rule in the
-    /// user's settings matches still reaches the MCP permission helper (CLI
-    /// 2.1.296). Only use in trusted/sandboxed environments — the agent can run
+    /// user's settings matches still asks us (CLI 2.1.296). Only use in trusted/sandboxed environments — the agent can run
     /// arbitrary commands without confirmation.
     /// </summary>
     BypassPermissions,
 
     /// <summary>
-    /// Prompt for every gated tool call. Each request is forwarded to the
-    /// in-process MCP permission helper and surfaced to the user as an
-    /// Allow / Deny banner in the chat.
+    /// Prompt for every gated tool call. Each request is surfaced to the user
+    /// as an Allow / Deny banner in the chat.
     /// </summary>
     Default,
 

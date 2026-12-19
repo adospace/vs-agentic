@@ -148,9 +148,73 @@ public partial class SessionListControl : UserControl
         return true;
     }
 
+    /// <summary>
+    /// Puts the caret in the search box, with its text selected, so typing
+    /// replaces an earlier term. For "Find VsAgentic Session".
+    /// </summary>
+    public void FocusSearch()
+    {
+        // The window has just been shown and the shell moves the focus into
+        // it; this runs after that.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            SearchBox.Focus();
+            Keyboard.Focus(SearchBox);
+            SearchBox.SelectAll();
+        }));
+    }
+
+    /// <summary>
+    /// Moves the focus to the selected session, or to the first one when the
+    /// selection is not in the list. Enter then opens it.
+    /// </summary>
+    public void FocusList()
+    {
+        // Loaded priority: the rows of a list that has just been shown or
+        // filtered have no containers before layout.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            var target = SessionList.SelectedItem is { } selected && SessionList.Items.Contains(selected)
+                ? selected
+                : SessionList.Items.Cast<object>().FirstOrDefault();
+
+            if (target is null)
+            {
+                SessionList.Focus();
+                return;
+            }
+
+            // Moving the focus selects nothing. The selection follows it, as
+            // with the arrow keys, and does not open the session either.
+            _selectingWithKeyboard = true;
+            try
+            {
+                SessionList.SelectedItem = target;
+            }
+            finally
+            {
+                _selectingWithKeyboard = false;
+            }
+
+            SessionList.ScrollIntoView(target);
+            if (SessionList.ItemContainerGenerator.ContainerFromItem(target) is ListBoxItem row)
+            {
+                row.Focus();
+                Keyboard.Focus(row);
+            }
+        }));
+    }
+
+    /// <summary>
+    /// Set while a key moves the selection. A click opens the session it
+    /// selects; the arrow keys only select, so walking through the list does
+    /// not open every session on the way. Enter opens.
+    /// </summary>
+    private bool _selectingWithKeyboard;
+
     private void ListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressOpenOnSelection)
+        if (_suppressOpenOnSelection || _selectingWithKeyboard)
             return;
 
         if (e.AddedItems.Count > 0
@@ -178,12 +242,74 @@ public partial class SessionListControl : UserControl
 
     private void ListBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.F2) return;
+        if (DataContext is not SessionListViewModel vm) return;
 
-        if (DataContext is SessionListViewModel vm && vm.SelectedSession is not null)
+        if (e.Key == Key.F2)
         {
-            vm.BeginRenameCommand.Execute(vm.SelectedSession);
+            if (vm.SelectedSession is not null)
+            {
+                vm.BeginRenameCommand.Execute(vm.SelectedSession);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        // Only keys pressed on a row. The rename box and the row buttons
+        // inside a row take Enter for themselves.
+        if (e.OriginalSource is not ListBoxItem { DataContext: SessionInfo session }) return;
+
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            Open(vm, session);
             e.Handled = true;
+            return;
+        }
+
+        // The list moves the selection while it handles this key, after this
+        // handler. The flag is cleared once the key has been handled.
+        _selectingWithKeyboard = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => _selectingWithKeyboard = false));
+    }
+
+    /// <summary>
+    /// Down moves from the search box to the list. Enter opens the selected
+    /// session when the search leaves it in the list, else the first one.
+    /// </summary>
+    private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+
+        if (e.Key == Key.Down)
+        {
+            FocusList();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && DataContext is SessionListViewModel vm)
+        {
+            var target = SessionList.SelectedItem is SessionInfo selected && SessionList.Items.Contains(selected)
+                ? selected
+                : SessionList.Items.OfType<SessionInfo>().FirstOrDefault();
+
+            if (target is not null)
+                Open(vm, target);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Opens a session from the keyboard. Opening selects it, and the
+    /// selection must not open it a second time.
+    /// </summary>
+    private void Open(SessionListViewModel vm, SessionInfo session)
+    {
+        _selectingWithKeyboard = true;
+        try
+        {
+            vm.OpenSessionCommand.Execute(session);
+        }
+        finally
+        {
+            _selectingWithKeyboard = false;
         }
     }
 

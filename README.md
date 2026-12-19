@@ -283,7 +283,14 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
 | **Alt+1…9**, **Ctrl+Enter** | Question card | Pick an option, submit |
+| **Ctrl+Shift+Alt+A** | Anywhere | Go to the chat you were last in. With no chat open, go to the session list |
+| **Ctrl+Shift+Alt+N** | Anywhere | Start a new session |
+| **Ctrl+Shift+Alt+F** | Anywhere | Search the session list |
+| **↑**, **↓**, **Enter** | Sessions panel | Select a session, open it |
+| **↓**, **Enter** | Sessions search box | Go to the list, open the selected or first session |
 | **F2** | Sessions panel | Rename the selected session |
+
+To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`.
 
 ### Example prompts
 

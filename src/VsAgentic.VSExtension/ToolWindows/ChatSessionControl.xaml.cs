@@ -850,6 +850,19 @@ public partial class ChatSessionControl : UserControl
     }
 
     /// <summary>
+    /// Puts the caret in the message box once the window has come forward.
+    /// For the commands that bring a chat up from the keyboard.
+    /// </summary>
+    public void FocusInput()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            InputTextBox.Focus();
+            Keyboard.Focus(InputTextBox);
+        }));
+    }
+
+    /// <summary>
     /// Puts a request such as "Fix this error" in the input box, with its
     /// places attached, and leaves the caret at its end so the user can add
     /// to it before sending.

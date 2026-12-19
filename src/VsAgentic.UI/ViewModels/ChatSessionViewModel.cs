@@ -388,7 +388,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (value) PromptSuggestion = null;
     }
 
-    partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
+    partial void OnActiveBannerChanged(IBannerViewModel? value)
+    {
+        UpdateActivityIndicator();
+        UpdateTestPlanFold();
+    }
 
     partial void OnSessionTitleChanged(string value) => UpdateDisplayTitle();
 
@@ -1701,6 +1705,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 PinQuestionOfRestored(restoreData);
             }
 
+            await RestoreTestPlanAsync();
+
             var historyJson = await store.GetConversationHistoryAsync(folder, sessionId.Value);
             if (historyJson is not null && _chatService is not null)
             {
@@ -2572,6 +2578,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }
+        // The saved plan stays: closing the window is not clearing the chat.
+        try { TestPlans = null; } catch { }
 
         // Closing the window kills the CLI, so the row must not go on claiming
         // the session works or waits.

@@ -66,6 +66,7 @@ public partial class ChatSessionControl : UserControl
         // box's own SizeChanged too.
         UpdateInputHeight();
         RootPanel.SizeChanged += (_, _) => UpdateInputHeight();
+        RootPanel.SizeChanged += (_, _) => UpdateTestPlanHeight();
         InputTextBox.SizeChanged += (_, _) => UpdateInputHeight();
 
         // The model panel opens above its button with their right edges in
@@ -252,6 +253,17 @@ public partial class ChatSessionControl : UserControl
             Dispatcher.BeginInvoke(new Action(OnPinnedQuestionChanged), DispatcherPriority.Loaded);
         };
 
+        // The test plan: a report put in the input box takes the focus there,
+        // and a change of the plan is read to a screen reader.
+        viewModel.InputFocusRequested += () =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                InputTextBox.Focus();
+                InputTextBox.CaretIndex = InputTextBox.Text.Length;
+            }));
+        viewModel.TestPlanUpdated += currentMoved =>
+            Dispatcher.BeginInvoke(new Action(() => OnTestPlanUpdated(currentMoved)), DispatcherPriority.Loaded);
+
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
         SetWorkingDots(viewModel.IsWorking);
@@ -325,6 +337,26 @@ public partial class ChatSessionControl : UserControl
         var peer = UIElementAutomationPeer.FromElement(PinnedQuestionText)
                    ?? UIElementAutomationPeer.CreatePeerForElement(PinnedQuestionText);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    // As for the pinned question: after the layout pass, so the peer reads
+    // the new name. When the current step changed, the list scrolls to its
+    // title; otherwise the list stays where the user scrolled it.
+    private void OnTestPlanUpdated(bool currentMoved)
+    {
+        if (TestPlanCard.Visibility != Visibility.Visible) return;
+        var peer = UIElementAutomationPeer.FromElement(TestPlanHeader)
+                   ?? UIElementAutomationPeer.CreatePeerForElement(TestPlanHeader);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+
+        if (currentMoved && DataContext is ChatSessionViewModel { TestPlan.CurrentStep: { } current }
+            && TestPlanStepList.ItemContainerGenerator.ContainerFromItem(current) is FrameworkElement row)
+        {
+            // The top of the step: a long step would otherwise be brought in
+            // by its end, past its title.
+            var top = row.TransformToAncestor(TestPlanSteps).Transform(new Point(0, 0)).Y;
+            TestPlanSteps.ScrollToVerticalOffset(TestPlanSteps.VerticalOffset + top);
+        }
     }
 
     // The dots' ring: seconds per turn, and seconds per turn of the two axes
@@ -1026,6 +1058,19 @@ public partial class ChatSessionControl : UserControl
 
         // Half the window holds fewer unscaled pixels at a higher zoom.
         UpdateInputHeight();
+        UpdateTestPlanHeight();
+    }
+
+    /// <summary>
+    /// The steps of the test plan take at most a third of the window and
+    /// scroll past that, so the chat keeps the most room. In unscaled pixels,
+    /// as the card is scaled with the chrome.
+    /// </summary>
+    private void UpdateTestPlanHeight()
+    {
+        var height = RootPanel.ActualHeight;
+        if (height <= 0) return;
+        TestPlanSteps.MaxHeight = Math.Max(60, height / 3 / ZoomScale);
     }
 
     private void ShowZoomToast(double level)

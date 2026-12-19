@@ -110,7 +110,9 @@ internal sealed class PluginsOptionsControl : ScrollViewer
             "Turn on the ones a chat may use. Turning one off hides its tools; disconnecting it on claude.ai " +
             "(Settings › Connectors) ends its access. With an API key there are no connectors."));
         panel.Children.Add(_connectorList);
-        _refreshConnectors.Click += (_, _) => ThreadHelper.JoinableTaskFactory.RunAsync(RefreshConnectorsAsync).FileAndForget("VsAgentic/ConnectorsRefresh");
+        _refreshConnectors.HorizontalAlignment = HorizontalAlignment.Left;
+        _refreshConnectors.Margin = new Thickness(0, 6, 0, 0);
+        _refreshConnectors.Click +=(_, _) => ThreadHelper.JoinableTaskFactory.RunAsync(RefreshConnectorsAsync).FileAndForget("VsAgentic/ConnectorsRefresh");
         panel.Children.Add(_refreshConnectors);
         panel.Children.Add(_connectorStatus);
 

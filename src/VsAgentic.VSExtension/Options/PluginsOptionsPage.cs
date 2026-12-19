@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.VisualStudio.Shell;
+using VsAgentic.Services.ClaudeCli;
 using VsAgentic.Services.Plugins;
 
 namespace VsAgentic.VSExtension.Options;
@@ -103,8 +104,92 @@ internal sealed class PluginsOptionsControl : ScrollViewer
         panel.Children.Add(buttons);
         panel.Children.Add(_status);
 
+        panel.Children.Add(Heading("claude.ai connectors"));
+        panel.Children.Add(Note(
+            "Connectors you added on claude.ai, such as Gmail or Google Drive, for the account the Claude CLI is signed in to. " +
+            "Turn on the ones a chat may use. Turning one off hides its tools; disconnecting it on claude.ai " +
+            "(Settings › Connectors) ends its access. With an API key there are no connectors."));
+        panel.Children.Add(_connectorList);
+        _refreshConnectors.Click += (_, _) => ThreadHelper.JoinableTaskFactory.RunAsync(RefreshConnectorsAsync).FileAndForget("VsAgentic/ConnectorsRefresh");
+        panel.Children.Add(_refreshConnectors);
+        panel.Children.Add(_connectorStatus);
+
         Content = panel;
     }
+
+    private readonly StackPanel _connectorList = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly Button _refreshConnectors = Button("Refresh from claude.ai",
+        "Starts the Claude CLI for a moment, without a model turn, and reads the connectors of the signed-in account. " +
+        "Your own MCP servers from ~/.claude.json start for that moment too.");
+    private readonly TextBlock _connectorStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+    private List<ClaudeAiConnector> _connectors = new List<ClaudeAiConnector>();
+    private readonly Dictionary<string, CheckBox> _connectorBoxes = new Dictionary<string, CheckBox>(StringComparer.Ordinal);
+
+    private void ShowConnectors()
+    {
+        _connectorList.Children.Clear();
+        _connectorBoxes.Clear();
+        foreach (var c in _connectors)
+        {
+            var display = c.Name.StartsWith("claude.ai ", StringComparison.Ordinal) ? c.Name.Substring("claude.ai ".Length) : c.Name;
+            var box = new CheckBox
+            {
+                Content = new TextBlock { Text = display, FontWeight = FontWeights.SemiBold },
+                IsChecked = c.Enabled,
+                ToolTip = c.Url,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            _connectorBoxes[c.Id] = box;
+            _connectorList.Children.Add(box);
+            var status = c.Status switch
+            {
+                "connected" => "Connected",
+                "needs-auth" => "Needs sign-in on claude.ai",
+                "" => "",
+                _ => c.Status,
+            };
+            if (status.Length > 0)
+            {
+                var note = Note(status);
+                note.Margin = new Thickness(20, 0, 0, 2);
+                _connectorList.Children.Add(note);
+            }
+        }
+        if (_connectors.Count == 0)
+            _connectorList.Children.Add(Note("None listed yet. Refresh from claude.ai reads them."));
+    }
+
+    private async Task RefreshConnectorsAsync()
+    {
+        _refreshConnectors.IsEnabled = false;
+        _connectorStatus.Text = "Reading the connectors…";
+        try
+        {
+            // Unsaved choices on the page are kept.
+            var current = _connectors.Select(c => new ClaudeAiConnector(c.Name, c.Url, c.Id, c.Status, IsConnectorOn(c))).ToList();
+            var fresh = await ClaudeAiConnectors.FetchAsync(VsAgenticPackage.ClaudeCliPathSetting, TimeSpan.FromSeconds(60));
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _connectors = ClaudeAiConnectors.Merge(fresh, current).ToList();
+            ClaudeAiConnectors.Save(Root, _connectors.Select(c => new ClaudeAiConnector(c.Name, c.Url, c.Id, c.Status,
+                ClaudeAiConnectors.Load(Root).Any(s => s.Id == c.Id && s.Enabled))));
+            ShowConnectors();
+            _connectorStatus.Text = fresh.Count == 0
+                ? "The account has no connectors, or the CLI is signed in with an API key."
+                : $"Found {fresh.Count} connector{(fresh.Count == 1 ? "" : "s")}. Turn one on and click OK, then start a new chat.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _connectorStatus.Text = ex.Message;
+        }
+        finally
+        {
+            _refreshConnectors.IsEnabled = true;
+        }
+    }
+
+    private bool IsConnectorOn(ClaudeAiConnector c) =>
+        _connectorBoxes.TryGetValue(c.Id, out var box) ? box.IsChecked == true : c.Enabled;
 
     public void Reload(bool keepPending)
     {
@@ -135,6 +220,13 @@ internal sealed class PluginsOptionsControl : ScrollViewer
         }
         if (plugins.Count == 0)
             _list.Children.Add(Note("No plugins yet. Add from folder… copies one in."));
+
+        if (!keepPending)
+        {
+            _connectors = ClaudeAiConnectors.Load(Root).ToList();
+            _connectorStatus.Text = "";
+            ShowConnectors();
+        }
     }
 
     public bool Apply(out string error)
@@ -151,6 +243,19 @@ internal sealed class PluginsOptionsControl : ScrollViewer
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 failed.Add($"{row.Plugin.Name}: {ex.Message}");
+            }
+        }
+
+        if (_connectors.Any(c => IsConnectorOn(c) != c.Enabled))
+        {
+            try
+            {
+                _connectors = _connectors.Select(c => new ClaudeAiConnector(c.Name, c.Url, c.Id, c.Status, IsConnectorOn(c))).ToList();
+                ClaudeAiConnectors.Save(Root, _connectors);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed.Add("claude.ai connectors: " + ex.Message);
             }
         }
         if (failed.Count == 0) return true;

@@ -190,6 +190,14 @@ public sealed class ClaudeCliProcessHost : IDisposable
             .Concat(plugins.SelectMany(p => p.McpServers)
                 .Select(s => new KeyValuePair<string, string>(s.ConfigName, s.Json)))
             .ToList();
+        // claude.ai connectors the user turned on. --strict-mcp-config keeps
+        // the CLI from fetching them itself; passed as claudeai-proxy entries
+        // they connect all the same, under the CLI's own names.
+        foreach (var connector in ReadEnabledConnectors())
+        {
+            if (extraServers.Any(s => s.Key == connector.Name) || connector.Name == PermissionServerName) continue;
+            extraServers.Add(new KeyValuePair<string, string>(connector.Name, connector.ConfigJson()));
+        }
         var mcpConfigJson = BuildMcpConfigJson(helperExePath, _pipeServer.PipeName, _pipeServer.Secret, extraServers);
         _mcpConfigTempPath = Path.Combine(Path.GetTempPath(), $"vsagentic-mcp-{Guid.NewGuid():N}.json");
         File.WriteAllText(_mcpConfigTempPath, mcpConfigJson, new UTF8Encoding(false));
@@ -566,6 +574,14 @@ public sealed class ClaudeCliProcessHost : IDisposable
             plugins.Count == 0 ? "(none)" : string.Join(", ", plugins.Select(p =>
                 $"{p.Name} {p.Version} (servers: {string.Join(" ", p.McpServers.Select(s => s.ConfigName))})")));
         return plugins;
+    }
+
+    private IReadOnlyList<ClaudeAiConnector> ReadEnabledConnectors()
+    {
+        var connectors = ClaudeAiConnectors.LoadEnabled(_options.PluginsFolder);
+        _logger.LogInformation("[ClaudeCli] claude.ai connectors: {Connectors}",
+            connectors.Count == 0 ? "(none)" : string.Join(", ", connectors.Select(c => c.Name)));
+        return connectors;
     }
 
     private static string BuildMcpConfigJson(

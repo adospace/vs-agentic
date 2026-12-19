@@ -117,6 +117,16 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         }
     }
 
+    /// <summary>The Claude CLI Path from the General page, or "claude". UI thread only.</summary>
+    internal static string ClaudeCliPathSetting
+    {
+        get
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return _instance?.OptionsPage?.ClaudeCliPath is { Length: > 0 } path ? path : "claude";
+        }
+    }
+
     /// <summary>The options page. UI thread only.</summary>
     internal VsAgenticOptionsPage? OptionsPage
     {

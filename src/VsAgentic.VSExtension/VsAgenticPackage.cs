@@ -274,6 +274,16 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             solutionService.AdviseSolutionEvents(this, out _solutionEventsCookie);
         }
 
+        try
+        {
+            await new VulnerablePackagesBar(this).InitializeAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Then there is no bar for vulnerable packages; everything else works.
+            System.Diagnostics.Debug.WriteLine($"VsAgentic: Could not follow vulnerable packages: {ex}");
+        }
+
         Initialized?.Invoke();
 
         // Read on the main thread we are still on, so the update checks below can run

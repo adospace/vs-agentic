@@ -66,6 +66,18 @@
     <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="[4.0.1]" ExcludeAssets="runtime" />
 
     <!--
+      NuGet's restore events, for the vulnerable packages bar
+      (IdeContext\VulnerablePackagesBar.cs). VS ships the assembly and
+      redirects every older version to its own, so compile against 17.2, the
+      first with IVsNuGetProjectUpdateEvents, and ship nothing. In VS 17.0
+      and 17.1 the bar follows only the solution load. 17.2 asks for a
+      preview of TemplateWizardInterface that nuget.org no longer has (NU1603),
+      so its release is named here; nothing of it is shipped either.
+    -->
+    <PackageReference Include="NuGet.VisualStudio" Version="[17.2.0]" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.TemplateWizardInterface" Version="17.1.32210.191" ExcludeAssets="runtime" />
+
+    <!--
       VS-provided BCL shims: compile against these but do NOT ship the
       runtime DLLs. VS bundles its own copies in Common7\IDE\PublicAssemblies
       and PrivateAssemblies; AssemblyResolveBootstrap.cs substitutes them at

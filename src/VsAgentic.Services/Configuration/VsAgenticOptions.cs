@@ -68,6 +68,13 @@ public class VsAgenticOptions
     public bool UseClaudeMcpServers { get; set; }
 
     /// <summary>
+    /// Folder of the VsAgentic plugins; see <see cref="Plugins.PluginCatalog"/>.
+    /// The plugins turned on there are loaded into every chat started after
+    /// the change. Not on the Options page: the Plugins page manages it.
+    /// </summary>
+    public string PluginsFolder { get; set; } = Plugins.PluginCatalog.DefaultRoot;
+
+    /// <summary>
     /// Most the model may give a shell command before the CLI stops it.
     /// Passed as <c>BASH_MAX_TIMEOUT_MS</c>; see <see cref="BackgroundCommandLimit"/>.
     /// </summary>

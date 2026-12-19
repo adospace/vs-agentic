@@ -2748,7 +2748,8 @@ window.addEventListener('keydown', function(e) {
 // page. The page relays their default keys to the host. A key changed in
 // Tools > Options > Keyboard is not known here. e.code, not e.key: with Ctrl
 // and Alt held, e.key can be an AltGr character on some layouts.
-var HOST_SHORTCUTS = { KeyG: 'goToChat', KeyN: 'newSession', KeyF: 'findSession' };
+var HOST_SHORTCUTS = { KeyG: 'goToChat', KeyN: 'newSession', KeyF: 'findSession',
+                       ArrowDown: 'nextChat', ArrowUp: 'previousChat' };
 
 window.addEventListener('keydown', function(e) {
     if (!e.ctrlKey || !e.shiftKey || !e.altKey || e.metaKey) return;

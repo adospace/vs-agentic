@@ -971,6 +971,8 @@ public partial class ChatSessionControl : UserControl
             "goToChat" => VsAgenticPackage.GoToChatAsync,
             "newSession" => VsAgenticPackage.NewSessionAsync,
             "findSession" => VsAgenticPackage.FindSessionAsync,
+            "nextChat" => () => VsAgenticPackage.SwitchChatAsync(1),
+            "previousChat" => () => VsAgenticPackage.SwitchChatAsync(-1),
             _ => null,
         };
 

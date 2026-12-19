@@ -771,6 +771,34 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     }
 
     /// <summary>
+    /// "Next VsAgentic Chat" and "Previous VsAgentic Chat": the open chat after
+    /// or before the current one, in the order of the session list, wrapping
+    /// at the ends. The caret goes to its message box.
+    /// </summary>
+    public static async Task SwitchChatAsync(int step)
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        var open = _instance._sessionListViewModel?.Sessions
+            .Where(s => _instance._chatWindows.ContainsKey(s.Id))
+            .ToList();
+        if (open is not { Count: > 0 })
+        {
+            _instance.SetStatusBarText("VsAgentic: No chat is open.");
+            return;
+        }
+
+        var current = _instance.CurrentChatSession();
+        var index = current is null ? -1 : open.IndexOf(current);
+        var target = open[((index + step) % open.Count + open.Count) % open.Count];
+
+        _instance._pendingDelivery = chat => chat.FocusInput();
+        await OpenOrActivateSessionAsync(target);
+    }
+
+    /// <summary>
     /// The open chat the user was last in. When that one was closed, the
     /// open chat highest in the session list. Null when no chat is open.
     /// </summary>

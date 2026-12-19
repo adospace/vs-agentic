@@ -18,4 +18,7 @@ internal static class ShellMenuGroups
 
     /// <summary>IDG_VS_GOTO: Edit › Go To, with Go To All, Go To File and Go To Recent File.</summary>
     public const uint EditGoTo = 0x0622;
+
+    /// <summary>IDG_VS_VIEW_NAVIGATE: View, with Navigate Backward and Navigate Forward.</summary>
+    public const uint ViewNavigate = 0x0137;
 }

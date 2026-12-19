@@ -52,7 +52,8 @@ public partial class ChatWebView : UserControl
     /// Raised when the user presses the default key of one of the extension's
     /// keyboard commands in the page, such as Ctrl+Shift+Alt+G. Visual Studio
     /// does not see keys pressed in the browser, so its command would not run.
-    /// The argument names the command: "goToChat", "newSession", "findSession".
+    /// The argument names the command: "goToChat", "newSession", "findSession",
+    /// "nextChat", "previousChat".
     /// </summary>
     public event Action<string>? ShortcutRequested;
 

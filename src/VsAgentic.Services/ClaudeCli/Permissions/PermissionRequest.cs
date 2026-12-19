@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace VsAgentic.Services.ClaudeCli.Permissions;
 
 /// <summary>
-/// A pending request from the Claude CLI for permission to use a tool.
-/// Surfaced from the in-process MCP permission server via the named pipe.
+/// A pending request from the Claude CLI for permission to use a tool
+/// (a <c>can_use_tool</c> control request).
 /// </summary>
 public sealed class PermissionRequest
 {

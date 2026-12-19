@@ -288,6 +288,20 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(10), DisposalToken);
+
+                // First what this version brought, if it is new since the last start;
+                // then whether an even newer one is out.
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                try
+                {
+                    new WhatsNewNotice().ShowIfUpdated(updateOptions?.ShowWhatsNewAfterUpdate ?? true);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"VsAgentic: What's new notice failed: {ex}");
+                }
+                await Microsoft.VisualStudio.Threading.AwaitExtensions.SwitchTo(System.Threading.Tasks.TaskScheduler.Default);
+
                 await new UpdateChecker(this).CheckAsync(DisposalToken);
 
                 // Then the CLI the extension drives. It is installed and updated

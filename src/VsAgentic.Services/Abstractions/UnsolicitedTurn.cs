@@ -20,6 +20,13 @@ public enum UnsolicitedTurnSource
     /// the turn; the source is read from the tasks when the turn starts.
     /// </summary>
     BackgroundTask,
+
+    /// <summary>
+    /// A message sent from another device through remote control
+    /// (<see cref="IRemoteControl"/>). The message itself comes first, through
+    /// <see cref="IRemoteControl.RemoteMessageReceived"/>.
+    /// </summary>
+    RemoteMessage,
 }
 
 /// <summary>
@@ -49,4 +56,5 @@ public sealed record UnsolicitedTurn(
 {
     public static readonly UnsolicitedTurn Unknown = new UnsolicitedTurn(UnsolicitedTurnSource.Unknown);
     public static readonly UnsolicitedTurn ScheduledCheck = new UnsolicitedTurn(UnsolicitedTurnSource.ScheduledCheck);
+    public static readonly UnsolicitedTurn RemoteMessage = new UnsolicitedTurn(UnsolicitedTurnSource.RemoteMessage);
 }

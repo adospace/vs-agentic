@@ -177,6 +177,12 @@
         <!-- Replaced by the ring the template draws: the dotted system rectangle
              is hard to spot on a row that is two lines tall. -->
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <!-- Press, not the default Release: when VS is not the active window,
+             the first click also activates it, and VS moves the focus into the
+             tool window. That releases the mouse capture the box took on the
+             press, so a Release click never fires and the user has to click
+             a second time. -->
+        <Setter Property="ClickMode" Value="Press"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
@@ -254,6 +260,8 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Margin" Value="0,2,0,2"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <!-- Press: see FluentCheckBoxStyle. -->
+        <Setter Property="ClickMode" Value="Press"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">

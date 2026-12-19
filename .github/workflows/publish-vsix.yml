@@ -72,14 +72,33 @@ jobs:
           echo "asset=$($vsixPath.FullName.Replace('\', '/'))" >> $env:GITHUB_OUTPUT
           Write-Host "Found VSIX: $($vsixPath.Name)"
 
-      # The windows-2025-vs2026 image of 2026-11-11 ships a VsixPublisher.exe.config
-      # without a redirect for Microsoft.Identity.Client, so the publisher, built
-      # against 4.85.2, fails to load the 4.87 in its lib folder (VsixPub0031).
+      # The runner's own VsixPublisher changes with every image update: the
+      # 18.13 one from the 2026-12-13 image is refused by the Marketplace
+      # (VS30063) with a token that signs in fine with 18.10. Publish with a
+      # pinned copy from the Microsoft.VSSDK.BuildTools package instead.
+      - name: Get pinned VsixPublisher
+        id: publisher
+        shell: pwsh
+        run: |
+          $version = "18.12.1606"
+          $package = Join-Path $env:RUNNER_TEMP "vssdk-buildtools.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "vssdk-buildtools"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.vssdk.buildtools/$version/microsoft.vssdk.buildtools.$version.nupkg" -OutFile $package
+          Expand-Archive $package $dir -Force
+          $bin = Join-Path $dir "tools\vssdk\bin"
+          if (-not (Test-Path (Join-Path $bin "VsixPublisher.exe"))) {
+            Write-Error "VsixPublisher.exe not found in Microsoft.VSSDK.BuildTools $version"
+            exit 1
+          }
+          echo "bin=$bin" >> $env:GITHUB_OUTPUT
+
+      # Its VsixPublisher.exe.config has no redirect for Microsoft.Identity.Client,
+      # so the publisher, built against 4.85.2, fails to load the newer one in
+      # its lib folder (VsixPub0031).
       - name: Align VsixPublisher binding redirects with its lib folder
         shell: pwsh
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $bin = Join-Path $vs "VSSDK\VisualStudioIntegration\Tools\Bin"
+          $bin = "${{ steps.publisher.outputs.bin }}"
           $configPath = Join-Path $bin "VsixPublisher.exe.config"
           [xml]$config = Get-Content $configPath
           $asmNs = "urn:schemas-microsoft-com:asm.v1"
@@ -123,18 +142,7 @@ jobs:
         env:
           MARKETPLACE_PAT: ${{ secrets.MARKETPLACE_PAT }}
         run: |
-          # Use VsixPublisher.exe from the Visual Studio installation on the runner
-          $vsInstallPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
-            -latest -property installationPath
-          $vsixPublisher = Join-Path $vsInstallPath "VSSDK\VisualStudioIntegration\Tools\Bin\VsixPublisher.exe"
-
-          if (-not (Test-Path $vsixPublisher)) {
-            Write-Error "VsixPublisher.exe not found at: $vsixPublisher"
-            Write-Host "VS install path: $vsInstallPath"
-            # List what's available for debugging
-            Get-ChildItem -Path $vsInstallPath -Filter "VsixPublisher.exe" -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
-            exit 1
-          }
+          $vsixPublisher = Join-Path "${{ steps.publisher.outputs.bin }}" "VsixPublisher.exe"
           Write-Host "Using VsixPublisher from: $vsixPublisher"
           Write-Host "VsixPublisher version: $((Get-Item $vsixPublisher).VersionInfo.FileVersion)"
 

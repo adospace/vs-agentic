@@ -185,7 +185,12 @@ public sealed class ClaudeCliProcessHost : IDisposable
         var userServers = _options.UseClaudeMcpServers
             ? ReadUserMcpServers()
             : Array.Empty<KeyValuePair<string, string>>();
-        var mcpConfigJson = BuildMcpConfigJson(helperExePath, _pipeServer.PipeName, _pipeServer.Secret, userServers);
+        var plugins = ReadEnabledPlugins();
+        var extraServers = userServers
+            .Concat(plugins.SelectMany(p => p.McpServers)
+                .Select(s => new KeyValuePair<string, string>(s.ConfigName, s.Json)))
+            .ToList();
+        var mcpConfigJson = BuildMcpConfigJson(helperExePath, _pipeServer.PipeName, _pipeServer.Secret, extraServers);
         _mcpConfigTempPath = Path.Combine(Path.GetTempPath(), $"vsagentic-mcp-{Guid.NewGuid():N}.json");
         File.WriteAllText(_mcpConfigTempPath, mcpConfigJson, new UTF8Encoding(false));
         _logger.LogInformation("[ClaudeCli] MCP config written to: {Path}", _mcpConfigTempPath);
@@ -205,7 +210,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
             File.WriteAllText(_settingsTempPath, settingsJson, new UTF8Encoding(false));
         }
 
-        var args = BuildArguments(_mcpConfigTempPath, _settingsTempPath);
+        var args = BuildArguments(_mcpConfigTempPath, _settingsTempPath, plugins.Select(p => p.Folder).ToList());
         _logger.LogInformation("[ClaudeCli] Launching: {Exe} {Args}", _options.ClaudeCliPath, args);
 
         var psi = new ProcessStartInfo
@@ -327,7 +332,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
             _logger.LogWarning("[ClaudeCli] CLI ended on its own (exit code {Code})", exitCode);
     }
 
-    private string BuildArguments(string mcpConfigPath, string? settingsPath)
+    private string BuildArguments(string mcpConfigPath, string? settingsPath, IReadOnlyList<string> pluginDirs)
     {
         var sb = new StringBuilder();
         // -p (print mode) is required for --permission-prompt-tool to take effect.
@@ -407,6 +412,18 @@ public sealed class ClaudeCliProcessHost : IDisposable
         sb.Append(" --strict-mcp-config");
         sb.Append(" --mcp-config ");
         sb.Append(EscapeArgument(mcpConfigPath));
+
+        // The plugins the user turned on (PluginCatalog). The CLI loads their
+        // skills, commands and agents, which show as "<plugin>:<skill>". It
+        // skips their MCP servers because of --strict-mcp-config, so those are
+        // in our config above. One flag per folder: the option takes several
+        // values, and a later value that is not a flag would be read as one
+        // more folder.
+        foreach (var dir in pluginDirs)
+        {
+            sb.Append(" --plugin-dir ");
+            sb.Append(EscapeArgument(dir));
+        }
 
         // --resume must come BEFORE --append-system-prompt.  When the
         // target is a .cmd/.bat file, .NET spawns cmd.exe which can split
@@ -525,6 +542,30 @@ public sealed class ClaudeCliProcessHost : IDisposable
         _logger.LogInformation("[ClaudeCli] User MCP servers: {Servers}",
             servers.Count == 0 ? "(none)" : string.Join(", ", servers.Select(s => s.Key)));
         return servers;
+    }
+
+    /// <summary>
+    /// The plugins the user turned on, read again at every start so that a
+    /// change on the Plugins page applies to the next chat without a restart
+    /// of Visual Studio.
+    /// </summary>
+    private IReadOnlyList<Plugins.InstalledPlugin> ReadEnabledPlugins()
+    {
+        IReadOnlyList<Plugins.InstalledPlugin> plugins;
+        try
+        {
+            plugins = Plugins.PluginCatalog.LoadEnabled(_options.PluginsFolder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "[ClaudeCli] Could not read the plugins in {Folder}", _options.PluginsFolder);
+            return Array.Empty<Plugins.InstalledPlugin>();
+        }
+
+        _logger.LogInformation("[ClaudeCli] Plugins: {Plugins}",
+            plugins.Count == 0 ? "(none)" : string.Join(", ", plugins.Select(p =>
+                $"{p.Name} {p.Version} (servers: {string.Join(" ", p.McpServers.Select(s => s.ConfigName))})")));
+        return plugins;
     }
 
     private static string BuildMcpConfigJson(

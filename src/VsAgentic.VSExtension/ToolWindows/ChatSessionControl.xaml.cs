@@ -66,6 +66,7 @@ public partial class ChatSessionControl : UserControl
         // box's own SizeChanged too.
         UpdateInputHeight();
         RootPanel.SizeChanged += (_, _) => UpdateInputHeight();
+        RootPanel.SizeChanged += (_, _) => UpdateTestPlanHeight();
         InputTextBox.SizeChanged += (_, _) => UpdateInputHeight();
 
         // The model panel opens above its button with their right edges in
@@ -252,6 +253,17 @@ public partial class ChatSessionControl : UserControl
             Dispatcher.BeginInvoke(new Action(OnPinnedQuestionChanged), DispatcherPriority.Loaded);
         };
 
+        // The test plan: a report put in the input box takes the focus there.
+        // From the separate window, Visual Studio and this chat come to the
+        // front first, as the user may have minimised them to test.
+        viewModel.InputFocusRequested += () =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (!IsKeyboardFocusWithin) BringChatToFront();
+                InputTextBox.Focus();
+                InputTextBox.CaretIndex = InputTextBox.Text.Length;
+            }));
+
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
         SetWorkingDots(viewModel.IsWorking);
@@ -325,6 +337,55 @@ public partial class ChatSessionControl : UserControl
         var peer = UIElementAutomationPeer.FromElement(PinnedQuestionText)
                    ?? UIElementAutomationPeer.CreatePeerForElement(PinnedQuestionText);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    /// <summary>
+    /// Shows this chat's tool window frame. Set by the tool window: the
+    /// control does not know its frame.
+    /// </summary>
+    public Action? ShowPane { get; set; }
+
+    // The test plan in a window of its own, while it is open.
+    private Banners.TestPlanWindow? _testPlanWindow;
+
+    private void OnOpenTestPlanWindow(object? sender, EventArgs e)
+    {
+        if (_testPlanWindow is not null)
+        {
+            _testPlanWindow.Reveal();
+            return;
+        }
+        if (DataContext is not ChatSessionViewModel viewModel) return;
+
+        var window = new Banners.TestPlanWindow(viewModel);
+        PlaceBesideChat(window);
+        window.Closed += (_, _) => { if (_testPlanWindow == window) _testPlanWindow = null; };
+        _testPlanWindow = window;
+        window.Show();
+    }
+
+    // Over the top right of the chat, where the card was in view. In device
+    // independent units of the screen, which WPF window positions use.
+    private void PlaceBesideChat(Window window)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget is null || ActualWidth <= 0) return;
+        var toDip = source.CompositionTarget.TransformFromDevice;
+        var topRight = toDip.Transform(PointToScreen(new Point(ActualWidth, 0)));
+        window.Left = Math.Max(0, topRight.X - window.Width - 16);
+        window.Top = Math.Max(0, topRight.Y + 16);
+    }
+
+    // The tab of this chat, then the Visual Studio window it is in, restored
+    // if minimised.
+    private void BringChatToFront()
+    {
+        try { ShowPane?.Invoke(); } catch (Exception ex) { Debug.WriteLine(ex); }
+        if (Window.GetWindow(this) is { } window)
+        {
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
     }
 
     // The dots' ring: seconds per turn, and seconds per turn of the two axes
@@ -467,6 +528,9 @@ public partial class ChatSessionControl : UserControl
         // A popup is its own window and would outlive the pane it belongs to.
         _zoomToastTimer?.Stop();
         ZoomToast.IsOpen = false;
+
+        // So is the test plan's window, which has no owner to close it.
+        _testPlanWindow?.Close();
     }
 
     private void OnThemeChanged(ThemeChangedEventArgs e)
@@ -1026,6 +1090,19 @@ public partial class ChatSessionControl : UserControl
 
         // Half the window holds fewer unscaled pixels at a higher zoom.
         UpdateInputHeight();
+        UpdateTestPlanHeight();
+    }
+
+    /// <summary>
+    /// The steps of the test plan take at most a third of the window and
+    /// scroll past that, so the chat keeps the most room. In unscaled pixels,
+    /// as the card is scaled with the chrome.
+    /// </summary>
+    private void UpdateTestPlanHeight()
+    {
+        var height = RootPanel.ActualHeight;
+        if (height <= 0) return;
+        TestPlanView.StepsMaxHeight = Math.Max(60, height / 3 / ZoomScale);
     }
 
     private void ShowZoomToast(double level)

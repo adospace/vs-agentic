@@ -5,7 +5,7 @@ using Microsoft.VisualStudio.Shell;
 namespace VsAgentic.VSExtension.Commands;
 
 /// <summary>
-/// "Go to VsAgentic Chat" (Ctrl+Shift+Alt+A): from anywhere in Visual Studio
+/// "Go to VsAgentic Chat" (Ctrl+Shift+Alt+G): from anywhere in Visual Studio
 /// to the message box of the chat the user was last in. The user can change
 /// the key in Tools › Options › Environment › Keyboard.
 /// </summary>
@@ -19,7 +19,7 @@ public class GoToChatCommand : Command
 
     public override CommandConfiguration CommandConfiguration => new("Go to VsAgentic Chat")
     {
-        Shortcuts = [new CommandShortcutConfiguration(ModifierKey.ControlShiftLeftAlt, Key.A)],
+        Shortcuts = [new CommandShortcutConfiguration(ModifierKey.ControlShiftLeftAlt, Key.G)],
     };
 
     public override async Task ExecuteCommandAsync(IClientContext context, CancellationToken cancellationToken)

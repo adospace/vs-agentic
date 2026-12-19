@@ -42,6 +42,9 @@
     -->
     <PackageReference Include="Serilog" Version="4.2.0" />
     <PackageReference Include="System.Text.Json" Version="[10.0.0]" />
+    <!-- Visual Studio's copy runs, not this pin. See VsAgentic.VSExtension.csproj. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jhxf-6qff-p2jg" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-mr7c-36pq-2g89" />
     <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
     <!-- The framework's own HttpClient, for the speech services. -->
     <Reference Include="System.Net.Http" />

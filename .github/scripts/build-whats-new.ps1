@@ -11,7 +11,8 @@
 
   Writes the GitHub Release body to -ReleaseNotesPath, and a copy of
   -ReadmePath with a "What's new" section to -OverviewPath for the
-  Marketplace page. Needs `git` with the tags fetched and `gh` signed in
+  Marketplace page, and the section for CHANGELOG.md to
+  -ChangelogSectionPath. Needs `git` with the tags fetched and `gh` signed in
   (GH_TOKEN in a workflow).
 #>
 param(
@@ -20,7 +21,8 @@ param(
   [string] $PreviousTag,
   [string] $ReadmePath = "README.md",
   [string] $OverviewPath = "marketplace-overview.md",
-  [string] $ReleaseNotesPath = "release-notes.md"
+  [string] $ReleaseNotesPath = "release-notes.md",
+  [string] $ChangelogSectionPath = "changelog-section.md"
 )
 
 $ErrorActionPreference = "Stop"
@@ -160,5 +162,11 @@ $overview = if ($headings.Count -ge 2) {
   $readme.TrimEnd() + "`n`n" + $section
 }
 [IO.File]::WriteAllText([IO.Path]::Combine((Get-Location).Path, $OverviewPath),$overview, $utf8)
+
+# The section for CHANGELOG.md, in the shape of the sections already there:
+# "## v3.16.0 — 2026-12-20" (an em dash), dated the day of the release.
+$date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+$changelogSection = "## v$version $([char]0x2014) $date`n`n$whatsNew`n"
+[IO.File]::WriteAllText([IO.Path]::Combine((Get-Location).Path, $ChangelogSectionPath), $changelogSection, $utf8)
 
 Write-Host $releaseNotes

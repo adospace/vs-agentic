@@ -13,7 +13,9 @@ jobs:
       # The "What's new" list reads the merged pull requests and the issues
       # they close.
       issues: read
-      pull-requests: read
+      # Write, for the pull request with the CHANGELOG.md section when branch
+      # protection refuses a push to the default branch.
+      pull-requests: write
       # Trusted publishing: the Marketplace accepts the workflow's OIDC token
       # under the policy on the publisher's page, so no token is stored.
       id-token: write
@@ -152,7 +154,8 @@ jobs:
             -Tag "${{ github.ref_name }}" `
             -ReadmePath README.md `
             -OverviewPath marketplace-overview.md `
-            -ReleaseNotesPath release-notes.md
+            -ReleaseNotesPath release-notes.md `
+            -ChangelogSectionPath changelog-section.md
 
       - name: Publish to VS Marketplace
         shell: pwsh
@@ -197,6 +200,46 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The VSIX and the GitHub Release are out at this point, so a failure
+      # here must not mark the release as failed.
+      - name: Add the version to CHANGELOG.md
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $version = "${{ steps.version.outputs.version }}"
+          $branch = "${{ github.event.repository.default_branch }}"
+
+          # The checkout of the tag has a changed manifest and build output,
+          # so the change is made in a clean worktree of the default branch.
+          $dir = Join-Path $env:RUNNER_TEMP "changelog"
+          git fetch origin $branch
+          git worktree add --detach $dir "origin/$branch"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          $result = ./.github/scripts/add-changelog-section.ps1 `
+            -ChangelogPath (Join-Path $dir "CHANGELOG.md") `
+            -SectionPath changelog-section.md `
+            -Version $version
+          if ($result -ne "changed") { exit 0 }
+
+          git -C $dir config user.name "github-actions[bot]"
+          git -C $dir config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C $dir commit -am "Add v$version to CHANGELOG.md"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git -C $dir push origin "HEAD:$branch"
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+
+          # Branch protection refused the push: propose the change instead.
+          $head = "changelog/v$version"
+          git -C $dir push origin "HEAD:refs/heads/$head"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh pr create --repo "${{ github.repository }}" --base $branch --head $head `
+            --title "Add v$version to CHANGELOG.md" `
+            --body "The release workflow could not push the v$version section of CHANGELOG.md to $branch."
 
       - name: Publish summary
         shell: pwsh

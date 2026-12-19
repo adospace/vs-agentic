@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -10,6 +11,7 @@ using System.Windows.Threading;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Mail;
 using VsAgentic.Services.Services;
 using VsAgentic.UI.Controls;
 using VsAgentic.UI.ViewModels;
@@ -20,9 +22,19 @@ public partial class ChatSessionControl : UserControl
 {
     private const double InputMinHeight = 36;
 
+    /// <summary>
+    /// How many lines the input grows to before it scrolls. About the height
+    /// at which the chat caps a long prompt behind "Show more".
+    /// </summary>
+    private const int InputDefaultLines = 10;
+
     private bool _isResizing;
     private double _resizeStartScreenY;
     private double _resizeStartHeight;
+
+    // The height the user dragged the box to, or null while it fits its text.
+    // The box keeps it until the input is emptied or the grip double-clicked.
+    private double? _inputHeldHeight;
 
     // -1 when no mention is active. Otherwise, the caret position right after
     // the triggering '@' — text from this index up to the caret is the filter.
@@ -43,8 +55,18 @@ public partial class ChatSessionControl : UserControl
 
     public ChatSessionControl()
     {
+        // A WPF control: built by the tool window on the UI thread.
+        ThreadHelper.ThrowIfNotOnUIThread();
         InitializeComponent();
         InitializeDictationInput();
+
+        // The input grows with its text up to a limit, which also never takes
+        // more than half the window, so it follows the window's height. The
+        // line height is read off the box once it is laid out, hence the
+        // box's own SizeChanged too.
+        UpdateInputHeight();
+        RootPanel.SizeChanged += (_, _) => UpdateInputHeight();
+        InputTextBox.SizeChanged += (_, _) => UpdateInputHeight();
 
         // The model panel opens above its button with their right edges in
         // line. The button sits near the right of the status bar, so a panel
@@ -52,8 +74,9 @@ public partial class ChatSessionControl : UserControl
         // there is no room, below.
         ModelPickerPopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
 
-        // The usage panel opens the same way. It only shows values, so the
-        // focus stays on the readings; Escape there closes it.
+        // The usage panel opens the same way. It opens with the focus on its
+        // first row, so a screen reader reads the rows; Tab goes round them
+        // and Escape closes it and gives the focus back to the readings.
         UsagePopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
         UsageToggle.PreviewKeyDown += (_, e) =>
         {
@@ -62,6 +85,19 @@ public partial class ChatSessionControl : UserControl
                 UsageToggle.IsChecked = false;
                 e.Handled = true;
             }
+        };
+        UsagePopup.Opened += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (UsagePopup.IsOpen && UsagePopup.Child is UIElement panel)
+                    panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            }));
+        UsagePopup.Closed += (_, _) =>
+        {
+            // Focus left in the closed panel would sit in a hidden window. A
+            // click elsewhere has already moved it, and keeps it there.
+            if (Keyboard.FocusedElement is not DependencyObject focused || IsInside(focused, UsagePopup.Child))
+                UsageToggle.Focus();
         };
 
         // The panel works from the keyboard: it opens with the focus on the
@@ -119,14 +155,26 @@ public partial class ChatSessionControl : UserControl
             ModelPickerPanel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
-    private bool IsInModelPickerPanel(DependencyObject element)
+    private bool IsInModelPickerPanel(DependencyObject element) => IsInside(element, ModelPickerPanel);
+
+    private static bool IsInside(DependencyObject element, DependencyObject? container)
     {
         for (var node = element; node is not null;
              node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
         {
-            if (ReferenceEquals(node, ModelPickerPanel)) return true;
+            if (ReferenceEquals(node, container)) return true;
         }
         return false;
+    }
+
+    private void UsagePanel_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            UsageToggle.IsChecked = false;
+            UsageToggle.Focus();
+            e.Handled = true;
+        }
     }
 
     private static IEnumerable<T> FindDescendants<T>(DependencyObject root) where T : DependencyObject
@@ -168,7 +216,13 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageFileChangeSet += (id, summary) =>
             _ = ChatWebView.SetFileChangeAsync(id, summary);
 
+        viewModel.TurnFileDiffGone += (cardId, index) =>
+            _ = ChatWebView.DropTurnDiffAsync(cardId, index);
+
         viewModel.FileDiffRequested += OnFileDiffRequested;
+
+        viewModel.MessageProgressSummarySet += (id, summary) =>
+            _ = ChatWebView.SetStepProgressAsync(id, summary);
 
         viewModel.MessageCompleted += (id) =>
             _ = ChatWebView.CompleteMessageAsync(id);
@@ -187,6 +241,16 @@ public partial class ChatSessionControl : UserControl
 
         viewModel.SideQuestionAnswered += (id, answer, error) =>
             _ = ChatWebView.SetSideAnswerAsync(id, answer, error);
+
+        viewModel.MessageRevealRequested += (id) =>
+            _ = ChatWebView.RevealMessageAsync(id);
+
+        // A live region is read when it says it changed, not when it shows.
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ChatSessionViewModel.PinnedQuestion)) return;
+            Dispatcher.BeginInvoke(new Action(OnPinnedQuestionChanged), DispatcherPriority.Loaded);
+        };
 
         // The dots before the status text. While a banner waits for the user,
         // Claude is not working.
@@ -220,6 +284,10 @@ public partial class ChatSessionControl : UserControl
 
         // The "Diff" button on a step that changed a file.
         ChatWebView.DiffRequested += OnDiffRequested;
+        // The same on a file of the card that ends a turn.
+        ChatWebView.TurnDiffRequested += OnTurnDiffRequested;
+        // The setup check's fix buttons.
+        InitializeSetupFixes(viewModel);
 
         // Zoom is one setting across every chat window, so follow it rather
         // than own it. Applied without the toast here: this is the window
@@ -247,6 +315,16 @@ public partial class ChatSessionControl : UserControl
         // the page reports itself.
         IsKeyboardFocusWithinChanged += OnKeyboardFocusWithinChanged;
         ChatWebView.ContentFocusChanged += OnChatContentFocusChanged;
+    }
+
+    // After the layout pass that shows the notice, so the peer reads the new
+    // name. Nothing to say when the notice went away.
+    private void OnPinnedQuestionChanged()
+    {
+        if (PinnedQuestionNotice.Visibility != Visibility.Visible) return;
+        var peer = UIElementAutomationPeer.FromElement(PinnedQuestionText)
+                   ?? UIElementAutomationPeer.CreatePeerForElement(PinnedQuestionText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     // The dots' ring: seconds per turn, and seconds per turn of the two axes
@@ -370,11 +448,16 @@ public partial class ChatSessionControl : UserControl
     /// </summary>
     public void Shutdown()
     {
+        // A git or gh lookup for the @ menu must not outlive the window.
+        try { _gitLoadCts?.Cancel(); } catch (ObjectDisposedException) { }
+
         VSColorTheme.ThemeChanged -= OnThemeChanged;
         ChatZoom.Changed -= OnZoomChanged;
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
+        ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
+        ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;
         ChatWebView.Clicked -= OnChatClicked;
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
         IsKeyboardFocusWithinChanged -= OnKeyboardFocusWithinChanged;
@@ -438,6 +521,19 @@ public partial class ChatSessionControl : UserControl
         colors["--accent"] = ToCssHex(accent);
 
         var toolWindowBackground = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+
+        // Token colors for code blocks: the VS Code Dark+ and Light+ palettes,
+        // picked by the brightness of the tool window background.
+        var light = RelativeLuminance(toolWindowBackground) >= 0.5;
+        colors["--hl-comment"] = light ? "#008000" : "#6a9955";
+        colors["--hl-keyword"] = light ? "#0000ff" : "#569cd6";
+        colors["--hl-string"] = light ? "#a31515" : "#ce9178";
+        colors["--hl-number"] = light ? "#098658" : "#b5cea8";
+        colors["--hl-type"] = light ? "#267f99" : "#4ec9b0";
+        colors["--hl-function"] = light ? "#795e26" : "#dcdcaa";
+        colors["--hl-variable"] = light ? "#001080" : "#9cdcfe";
+        colors["--hl-meta"] = light ? "#af00db" : "#c586c0";
+
         var promptAccent = PromptAccent(accent);
         var promptBorderBase = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBorderColorKey);
         var promptBgBlend = RelativeLuminance(toolWindowBackground) >= 0.5 ? 0.08 : 0.12;
@@ -493,6 +589,16 @@ public partial class ChatSessionControl : UserControl
     public static object PromptBoxFocusBorderKey => CommonControlsColors.TextBoxBorderFocusedBrushKey;
 
     /// <summary>
+    /// The fill of the prompt box.
+    /// </summary>
+    /// <remarks>
+    /// Its own key, apart from the combo box fill, because the popups and
+    /// banners keep that one. The color is set from code, see
+    /// ApplyPromptBoxBackground.
+    /// </remarks>
+    public static object PromptBoxBackgroundKey => CommonControlsColors.TextBoxBackgroundBrushKey;
+
+    /// <summary>
     /// The color that marks the user's own messages.
     /// </summary>
     /// <remarks>
@@ -528,23 +634,164 @@ public partial class ChatSessionControl : UserControl
     };
 
     /// <summary>
-    /// The status row binds a color rather than a brush; it used to animate that
-    /// color for its flash, which now fades a layer over it instead. It has to
-    /// follow the prompt box background above.
-    /// </summary>
-    private static readonly (object Key, string ShellColor)[] ChromeColors =
-    {
-        (VsColors.ComboBoxBackgroundKey, "ControlFillActiveInput"),
-    };
-
-    /// <summary>
-    /// Points the prompt box and the status row at the shell palette, so that a
-    /// theme which defines only the shell colors still reaches them.
+    /// Points the prompt box and the rest of the chrome at the shell palette, so
+    /// that a theme which defines only the shell colors still reaches them. The
+    /// status row has no fill of its own: it shows the prompt box fill.
     /// </summary>
     private void ApplyShellBrushes()
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
-        ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyPromptBoxBackground();
+        ApplyPromptSuggestionBrush();
+        ApplyStatusStripBrushes();
+    }
+
+    /// <summary>
+    /// The suggested prompt is a step dimmer than the placeholder, so it does
+    /// not read as text already typed: the shell's tertiary text against the
+    /// placeholder's secondary. Visual Studio 2022 has no tertiary text, and
+    /// there the suggestion takes the placeholder's color.
+    /// </summary>
+    private void ApplyPromptSuggestionBrush()
+    {
+        if (ShellPalette.TryGetColor("TextFillTertiary") is Color tertiary)
+        {
+            var brush = new SolidColorBrush(tertiary);
+            brush.Freeze();
+            Resources["PromptSuggestionBrush"] = brush;
+        }
+        else
+        {
+            Resources["PromptSuggestionBrush"] = FindResource(VsBrushes.GrayTextKey);
+        }
+    }
+
+    /// <summary>
+    /// Puts the suggested prompt into the empty input box, ready to edit or
+    /// send. False with text in the box or no suggestion.
+    /// </summary>
+    private bool TryAcceptPromptSuggestion()
+    {
+        if (!string.IsNullOrEmpty(InputTextBox.Text) ||
+            DataContext is not ChatSessionViewModel { PromptSuggestion: { } suggestion })
+        {
+            return false;
+        }
+
+        InputTextBox.Text = suggestion;
+        InputTextBox.CaretIndex = suggestion.Length;
+        return true;
+    }
+
+    /// <summary>
+    /// The suggestion lies over the input box. A click on the Tab chip takes
+    /// the suggestion; a click anywhere else on it focuses the box, as a click
+    /// on the box would.
+    /// </summary>
+    private void PromptSuggestion_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (PromptSuggestionChip.IsMouseOver) TryAcceptPromptSuggestion();
+        InputTextBox.Focus();
+        Keyboard.Focus(InputTextBox);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The prompt box fill and shadow. The fill is the chat background with
+    /// some of the text color mixed in on a dark background, white on a light
+    /// one, and then a faint tint of the color that marks the user's messages,
+    /// so the box shows where to click even without the focus. A high contrast
+    /// theme keeps its own text box fill and has no shadow.
+    /// </summary>
+    /// <remarks>
+    /// Taken from the chat background rather than from a palette color,
+    /// because no palette color keeps its distance from it in every theme: the
+    /// Dark theme draws the chat in #282828, and both ControlFillActiveInput
+    /// and SolidBackgroundFillQuaternary come out within 4 steps of it, so the
+    /// box merged into the chat. 8% of the text color is about 17 steps there.
+    /// A light background has no room above it, so there the box is white
+    /// before the tint, and the tint and the shadow set it apart.
+    /// </remarks>
+    private void ApplyPromptBoxBackground()
+    {
+        if (SystemParameters.HighContrast)
+        {
+            Resources.Remove(PromptBoxBackgroundKey);
+            PromptBoxShadow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var light = RelativeLuminance(background) >= 0.5;
+        var raised = light
+            ? System.Drawing.Color.White
+            : Blend(background, ShellPalette.TryGetColor("TextFillPrimary") is Color text
+                ? System.Drawing.Color.FromArgb(text.R, text.G, text.B)
+                : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey), 0.08);
+        var fill = Blend(raised, PromptAccent(ThemeAccent()), light ? 0.06 : 0.08);
+
+        var brush = new SolidColorBrush(Color.FromRgb(fill.R, fill.G, fill.B));
+        brush.Freeze();
+        Resources[PromptBoxBackgroundKey] = brush;
+
+        // Black shows little on a dark background, so it is stronger there.
+        PromptBoxShadow.Visibility = Visibility.Visible;
+        PromptBoxShadowEffect.Opacity = light ? 0.16 : 0.55;
+    }
+
+    /// <summary>
+    /// The strip under the chat that says what Claude is doing. Its background
+    /// is the window background with a little of the text color mixed in, so
+    /// it reads as a separate strip in any theme, also where all text has one
+    /// color. Not the accent tint the user's messages have: the strip must not
+    /// look like a message.
+    ///
+    /// The bar, the text and the dots are orange, the color the Claude apps
+    /// give the line that says Claude is working. A theme accent cannot do
+    /// that job: a theme whose text has the accent color, such as a green
+    /// terminal theme, would show no difference, and the accent also marks the
+    /// user's messages. The orange is darker on a light background, for
+    /// contrast. A high contrast theme keeps its own colors.
+    /// </summary>
+    private void ApplyStatusStripBrushes()
+    {
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var text = ShellPalette.TryGetColor("TextFillPrimary") is Color shellText
+            ? System.Drawing.Color.FromArgb(shellText.R, shellText.G, shellText.B)
+            : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey);
+        var light = RelativeLuminance(background) >= 0.5;
+
+        if (SystemParameters.HighContrast)
+        {
+            Resources[StatusStripBackgroundKey] = FindResource(VsBrushes.ToolWindowBackgroundKey);
+            Resources[StatusStripAccentKey] = FrozenBrush(ThemeAccent());
+            Resources[StatusStripTextKey] = FindResource(VsBrushes.GrayTextKey);
+            return;
+        }
+
+        // A dark background needs more of the text color to show the same step.
+        Resources[StatusStripBackgroundKey] = FrozenBrush(Blend(background, text, light ? 0.05 : 0.10));
+
+        var orange = FrozenBrush(light ? StatusOrangeOnLight : StatusOrangeOnDark);
+        Resources[StatusStripAccentKey] = orange;
+        Resources[StatusStripTextKey] = orange;
+    }
+
+    // At least 4.5:1 against the strip background, as small text needs:
+    // 4.7:1 on the Light theme's #F4F4F4, 4.7:1 on the Dark theme's #353535.
+    private static readonly System.Drawing.Color StatusOrangeOnLight = System.Drawing.Color.FromArgb(0xB0, 0x50, 0x2C);
+    private static readonly System.Drawing.Color StatusOrangeOnDark = System.Drawing.Color.FromArgb(0xE4, 0x89, 0x5F);
+
+    /// <summary>Resource keys the status strip in ChatSessionControl.xaml binds.</summary>
+    public const string StatusStripBackgroundKey = "StatusStripBackgroundBrush";
+    public const string StatusStripAccentKey = "StatusStripAccentBrush";
+    public const string StatusStripTextKey = "StatusStripTextBrush";
+
+    private static SolidColorBrush FrozenBrush(System.Drawing.Color color)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
     }
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)
@@ -720,6 +967,9 @@ public partial class ChatSessionControl : UserControl
     private void OnDiffRequested(string stepId) =>
         (DataContext as ChatSessionViewModel)?.OpenStepDiff(stepId);
 
+    private void OnTurnDiffRequested(string cardId, int index) =>
+        (DataContext as ChatSessionViewModel)?.OpenTurnFileDiff(cardId, index);
+
     private void OnFileDiffRequested(FileDiffContent diff)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
@@ -773,6 +1023,9 @@ public partial class ChatSessionControl : UserControl
             chrome.ScaleX = level;
             chrome.ScaleY = level;
         }
+
+        // Half the window holds fewer unscaled pixels at a higher zoom.
+        UpdateInputHeight();
     }
 
     private void ShowZoomToast(double level)
@@ -836,16 +1089,20 @@ public partial class ChatSessionControl : UserControl
             }
         }
 
-        // Escape empties the input, which Ctrl+Z brings back. The next Escape
-        // removes the attachments, so the text goes first and a second press
-        // is needed for both. An open @ list takes the key first, in
-        // PreviewKeyDown, so the first Escape only closes it. With nothing
-        // left the key goes on to Visual Studio.
+        // Escape empties the input, which Ctrl+Z brings back. In the empty box
+        // the next Escape hides the suggested prompt, and the one after it
+        // removes the attachments, so each press takes one thing away. An open
+        // @ list takes the key first, in PreviewKeyDown, so the first Escape
+        // only closes it. With nothing left the key goes on to Visual Studio.
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             if (!string.IsNullOrEmpty(InputTextBox.Text))
             {
                 InputTextBox.Clear();
+                e.Handled = true;
+            }
+            else if (DataContext is ChatSessionViewModel session && session.DismissPromptSuggestion())
+            {
                 e.Handled = true;
             }
             else if (DataContext is ChatSessionViewModel vm && vm.RemoveAllAttachments())
@@ -883,6 +1140,14 @@ public partial class ChatSessionControl : UserControl
     {
         if (sender is not IInputElement grip) return;
 
+        // A double-click lets the box fit its text again.
+        if (e.ClickCount == 2)
+        {
+            ReleaseInputHeight();
+            e.Handled = true;
+            return;
+        }
+
         _isResizing = true;
         // Use screen-space coordinates so we are not affected by the textbox
         // resizing under us during drag (which would change positions in
@@ -909,25 +1174,140 @@ public partial class ChatSessionControl : UserControl
         var delta = (_resizeStartScreenY - currentScreenY) / zoom;
         var requested = _resizeStartHeight + delta;
 
-        var maxHeight = Math.Max(InputMinHeight, RootPanel.ActualHeight / (2 * zoom));
-        var newHeight = Math.Max(InputMinHeight, Math.Min(requested, maxHeight));
+        var newHeight = SnapToInputLines(requested, InputHalfWindowHeight());
 
-        // Pin the textbox to the dragged height so it neither grows with
-        // content nor shrinks below the user's chosen size.
+        // The box takes the dragged height and keeps it after the release:
+        // what the user drags is what stays. Dragged down to one line, the
+        // box fits its text again.
+        _inputHeldHeight = newHeight > InputMinHeight ? newHeight : null;
         InputTextBox.MinHeight = newHeight;
         InputTextBox.MaxHeight = newHeight;
+    }
+
+    /// <summary>
+    /// Rounds a dragged height to whole lines, so that a box full of text
+    /// does not show half a line at the top, and keeps it within the cap and
+    /// above the minimum. Before the box is laid out there is nothing to
+    /// measure a line by, and the height is only clamped.
+    /// </summary>
+    private double SnapToInputLines(double height, double cap)
+    {
+        var box = InputTextBox;
+        var clamped = Math.Max(InputMinHeight, Math.Min(height, cap));
+        var line = box.GetRectFromCharacterIndex(0).Height;
+        if (box.ActualHeight <= 0 || double.IsNaN(line) || double.IsInfinity(line) || line <= 0)
+            return clamped;
+
+        var chrome = box.ActualHeight - box.ViewportHeight;
+        var lines = Math.Max(1, Math.Round((clamped - chrome) / line));
+        var snapped = chrome + lines * line;
+        if (snapped > cap && lines > 1) snapped -= line;
+        return Math.Max(InputMinHeight, Math.Ceiling(snapped));
     }
 
     private void ResizeGrip_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_isResizing) return;
 
-        _isResizing = false;
+        EndInputResize();
         if (Mouse.Captured is IInputElement captured && ReferenceEquals(captured, sender))
         {
             Mouse.Capture(null);
         }
         e.Handled = true;
+    }
+
+    // The capture can also go without a button release, for example when
+    // another window takes the focus mid-drag. The drag ends there too.
+    private void ResizeGrip_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_isResizing) EndInputResize();
+    }
+
+    private void EndInputResize()
+    {
+        _isResizing = false;
+        UpdateInputHeight();
+    }
+
+    /// <summary>
+    /// Returns the box to fitting its text: after a double-click on the grip,
+    /// and when the input is emptied, which is also what sending does. A
+    /// dragged height is meant for the message being written.
+    /// </summary>
+    private void ReleaseInputHeight()
+    {
+        if (_inputHeldHeight is null) return;
+        _inputHeldHeight = null;
+        UpdateInputHeight();
+    }
+
+    /// <summary>
+    /// Sets the input's height range. The box is at least as high as the user
+    /// dragged it, or one line. It grows with its text up to
+    /// <see cref="InputDefaultLines"/> lines or the dragged height, whichever
+    /// is more, and never past half the window. Above that it scrolls and
+    /// keeps the caret in view.
+    /// </summary>
+    private void UpdateInputHeight()
+    {
+        if (_isResizing) return;
+
+        var cap = InputHalfWindowHeight();
+        var min = Math.Max(InputMinHeight, Math.Min(_inputHeldHeight ?? InputMinHeight, cap));
+        InputTextBox.MinHeight = min;
+
+        var lines = InputDefaultHeight();
+        if (double.IsNaN(lines))
+        {
+            // Not laid out: keep the limit it has, but never below the floor.
+            if (InputTextBox.MaxHeight < min) InputTextBox.MaxHeight = min;
+            return;
+        }
+
+        InputTextBox.MaxHeight = Math.Max(min, Math.Min(lines, cap));
+    }
+
+    /// <summary>
+    /// The height of the first <see cref="InputDefaultLines"/> lines of the
+    /// input: no limit while the text has no more lines than that, and NaN
+    /// while the box is not laid out, which keeps the limit it has.
+    /// </summary>
+    /// <remarks>
+    /// Measured on the text itself, from the top of the first line to the top
+    /// of the line after the last one shown, plus the padding and the edge
+    /// (the box height less the viewport). Worked out from the font, the
+    /// height came out short: Visual Studio draws text in Display mode, which
+    /// rounds each line to whole pixels (Segoe UI at 13 takes 18 px, not
+    /// 17.3). The extent over the line count did not hold either: on a paste
+    /// the line count is already new while the extent is not, so the limit
+    /// came out at a line or two, and a box at its limit never changes size
+    /// again to correct it. With no limit until line 11, a short text cannot
+    /// be held back by a wrong measurement.
+    /// </remarks>
+    private double InputDefaultHeight()
+    {
+        var box = InputTextBox;
+        var lines = box.LineCount;
+        if (lines < 0 || box.ActualHeight <= 0) return double.NaN;
+        if (lines <= InputDefaultLines) return double.PositiveInfinity;
+
+        var first = box.GetRectFromCharacterIndex(0);
+        var next = box.GetRectFromCharacterIndex(box.GetCharacterIndexFromLineIndex(InputDefaultLines));
+        if (first.IsEmpty || next.IsEmpty) return double.NaN;
+
+        var chrome = box.ActualHeight - box.ViewportHeight;
+        return Math.Ceiling(next.Top - first.Top + chrome);
+    }
+
+    /// <summary>
+    /// Half the window's height in the input's own, unscaled units. Before the
+    /// first layout the window has no height yet, so there is no cap.
+    /// </summary>
+    private double InputHalfWindowHeight()
+    {
+        if (RootPanel.ActualHeight <= 0) return double.PositiveInfinity;
+        return Math.Max(InputMinHeight, RootPanel.ActualHeight / (2 * ZoomScale));
     }
 
     // ------------------------------------------------------------------
@@ -984,9 +1364,9 @@ public partial class ChatSessionControl : UserControl
 
     private void PromptBox_PreviewDragOver(object sender, DragEventArgs e)
     {
-        // Anything that is not a file is left alone, so text dragged out of an
-        // editor still drops into the textbox as text.
-        if (!TryGetDroppedPaths(e.Data, out _)) return;
+        // Anything that is not a file or an email is left alone, so text
+        // dragged out of an editor still drops into the textbox as text.
+        if (!OutlookTransfer.CanRead(e.Data) && !TryGetDroppedPaths(e.Data, out _)) return;
 
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
@@ -1010,9 +1390,37 @@ public partial class ChatSessionControl : UserControl
         DropHighlight.Visibility = Visibility.Collapsed;
 
         if (DataContext is not ChatSessionViewModel vm) return;
-        if (!TryGetDroppedPaths(e.Data, out var paths)) return;
 
-        Attach(vm, paths!);
+        if (OutlookTransfer.CanRead(e.Data))
+        {
+            // Read now: the data object is only valid during the drop.
+            // Read catches what the source throws; this runs inside WPF's
+            // drop handling, so nothing else may escape either.
+            OutlookTransfer transfer;
+            try
+            {
+                transfer = OutlookTransfer.Read(e.Data, MailExport.NewFolder(create: false));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                vm.ShowAttachmentNotice($"_What you dropped could not be read: {MarkdownText.Escape(ex.Message)}_");
+                e.Handled = true;
+                return;
+            }
+            if (transfer.Failed && transfer.IsEmpty)
+                vm.ShowAttachmentNotice("_What you dropped could not be read from the program it came from. Save it to a file first, then drag the file in._");
+            else
+                AttachMail(vm, transfer.Files, transfer);
+        }
+        else if (TryGetDroppedPaths(e.Data, out var paths))
+        {
+            Attach(vm, paths!);
+        }
+        else
+        {
+            return;
+        }
+
         // Otherwise the textbox would go on to handle the same drop.
         e.Handled = true;
         InputTextBox.Focus();
@@ -1040,12 +1448,50 @@ public partial class ChatSessionControl : UserControl
 
     private static void Attach(ChatSessionViewModel vm, IEnumerable<string?> paths)
     {
-        foreach (var attachment in AttachmentReader.FromPaths(paths))
+        var list = paths.ToList();
+        if (MailAttachments.HasMailFile(list))
+        {
+            AttachMail(vm, list, null);
+            return;
+        }
+        foreach (var attachment in AttachmentReader.FromPaths(list))
             vm.Attach(attachment);
+    }
+
+    /// <summary>
+    /// Converts emails to Markdown off the UI thread and attaches the result,
+    /// with a notice for each email that could not be read.
+    /// </summary>
+    private static void AttachMail(ChatSessionViewModel vm, IEnumerable<string?> paths, OutlookTransfer? transfer)
+    {
+        _ = AttachMailAsync();
+
+        async Task AttachMailAsync()
+        {
+            MailAttachments.Result result;
+            try
+            {
+                result = await MailAttachments.ConvertAsync(paths, transfer);
+            }
+            catch (Exception ex)
+            {
+                vm.ShowAttachmentNotice($"_The email could not be attached: {MarkdownText.Escape(ex.Message)}_");
+                return;
+            }
+            // The await resumes on the UI thread.
+            foreach (var attachment in AttachmentReader.FromPaths(result.Paths))
+                vm.Attach(attachment);
+            foreach (var notice in result.Notices)
+                vm.ShowAttachmentNotice(notice);
+        }
     }
 
     private void InputTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        // Before the suppression check, so an input emptied from code also
+        // lets go of a dragged height.
+        if (string.IsNullOrEmpty(InputTextBox.Text)) ReleaseInputHeight();
+
         if (_suppressTextChanged) return;
 
         UpdateSlashPopup();
@@ -1134,6 +1580,13 @@ public partial class ChatSessionControl : UserControl
         {
             if (DataContext is ChatSessionViewModel vm)
             {
+                if (ClipboardAttachments.TryReadMail(out var mailPaths, out var transfer))
+                {
+                    AttachMail(vm, mailPaths, transfer);
+                    e.Handled = true;
+                    return;
+                }
+
                 var attachments = ClipboardAttachments.TryRead();
                 if (attachments.Count > 0)
                 {
@@ -1157,6 +1610,16 @@ public partial class ChatSessionControl : UserControl
         }
 
         if (SlashPopup.IsOpen && HandleSlashKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // Tab takes the suggested prompt into the empty box, ready to edit or
+        // send. With text in the box, or no suggestion, Tab moves focus on as
+        // before.
+        if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None &&
+            TryAcceptPromptSuggestion())
         {
             e.Handled = true;
             return;
@@ -1319,19 +1782,27 @@ public partial class ChatSessionControl : UserControl
         var root = (DataContext as ChatSessionViewModel)?.WorkingDirectory;
         if (string.IsNullOrWhiteSpace(root)) return;
 
+        // The lookup of the previous opening is no longer wanted: its git and
+        // gh processes stop instead of running on to their time limit.
+        _gitLoadCts?.Cancel();
+        _gitLoadCts?.Dispose();
+        _gitLoadCts = new CancellationTokenSource();
+
         var generation = ++_gitLoadGeneration;
-        _ = LoadGitEntriesAsync(root!, generation);
+        _ = LoadGitEntriesAsync(root!, generation, _gitLoadCts.Token);
     }
 
-    private async Task LoadGitEntriesAsync(string root, int generation)
+    private CancellationTokenSource? _gitLoadCts;
+
+    private async Task LoadGitEntriesAsync(string root, int generation, CancellationToken ct)
     {
         try
         {
             // Off the UI thread: starting a process is not free, and there are
             // several.
-            var branchTask = Task.Run(() => GitReferences.GetBranchChangesAsync(root));
-            var commitsTask = Task.Run(() => GitReferences.GetRecentCommitsAsync(root, MaxCommitEntries));
-            var pullRequestsTask = Task.Run(() => GitReferences.GetOpenPullRequestsAsync(root, MaxPullRequestEntries));
+            var branchTask = Task.Run(() => GitReferences.GetBranchChangesAsync(root, ct));
+            var commitsTask = Task.Run(() => GitReferences.GetRecentCommitsAsync(root, MaxCommitEntries, ct));
+            var pullRequestsTask = Task.Run(() => GitReferences.GetOpenPullRequestsAsync(root, MaxPullRequestEntries, ct));
 
             var branch = await branchTask;
             var commits = await commitsTask;

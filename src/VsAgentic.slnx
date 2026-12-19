@@ -7,6 +7,9 @@
   <Folder Name="/scripts/">
     <File Path="../scripts/install-local.ps1" />
   </Folder>
+  <Folder Name="/plugins/">
+    <Project Path="../plugins/gmail/VsAgentic.Plugins.Gmail.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="VsAgentic.Services/VsAgentic.Services.csproj" />
     <Project Path="VsAgentic.Services.McpPermissionServer/VsAgentic.Services.McpPermissionServer.csproj" />

@@ -1,0 +1,6 @@
+{
+  "name": "gmail",
+  "version": "0.1.0",
+  "description": "Read and search your Gmail (read-only). Demo VsAgentic plugin.",
+  "author": { "name": "VsAgentic" }
+}

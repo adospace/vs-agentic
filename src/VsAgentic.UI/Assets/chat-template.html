@@ -2691,8 +2691,28 @@ document.addEventListener('click', function(e) {
         e.preventDefault();
         var path = link.dataset.path;
         if (path) requestFileLink('open', path);
+        return;
+    }
+    // A web link opens in the user's default browser, not in a window of the
+    // chat's own browser. A link with its own click handler has dealt with it.
+    var web = webLinkAt(e.target);
+    if (web && !e.defaultPrevented) {
+        e.preventDefault();
+        openWebLink(web.href);
     }
 });
+
+// An http, https or mailto link that is not a file link, or null. The host
+// checks the address again before it hands it to the shell.
+function webLinkAt(target) {
+    var a = target && target.closest ? target.closest('a[href]') : null;
+    if (!a || a.classList.contains('file-link')) return null;
+    return /^(https?|mailto):/i.test(a.href) ? a : null;
+}
+
+function openWebLink(url) {
+    window.chrome.webview.postMessage(JSON.stringify({type:'openUrl', url:url}));
+}
 
 // Clicking in the transcript means the user is looking at this session, which
 // is one of the things that clears its "turn finished" indicator. The host
@@ -3491,6 +3511,20 @@ document.addEventListener('contextmenu', function(e) {
         items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
         items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
         items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+    }
+
+    var web = webLinkAt(e.target);
+    if (web) {
+        var url = web.href;
+        if (/^mailto:/i.test(url)) {
+            var address = url.replace(/^mailto:/i, '').split('?')[0];
+            try { address = decodeURIComponent(address); } catch (err) { /* keep it encoded */ }
+            items.push({ label: 'Open in default mail app', run: function() { openWebLink(url); } });
+            items.push({ label: 'Copy email address', run: function() { copyToClipboard(address); } });
+        } else {
+            items.push({ label: 'Open in default browser', run: function() { openWebLink(url); } });
+            items.push({ label: 'Copy link', run: function() { copyToClipboard(url); } });
+        }
     }
 
     var sel = window.getSelection().toString();

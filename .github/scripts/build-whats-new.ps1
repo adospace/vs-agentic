@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   Takes the pull requests merged between the previous tag and -Tag, and the
-  issues each one closes. Every issue becomes one item: its title in bold,
-  then the text of the "## Release note" section of its body, if it has one.
+  issues each one closes. Every issue becomes one item. An issue with a
+  "## Release note" section gives its title in bold and then that text. An
+  issue without one gives the title of the pull request that closed it.
   Pull requests that close no issue, such as version bumps, are left out.
 
   Writes the GitHub Release body to -ReleaseNotesPath, and a copy of
@@ -47,7 +48,7 @@ $issues = [ordered]@{}
 for ($i = 0; $i -lt $commits.Count; $i += 25) {
   $batch = $commits[$i..([Math]::Min($i + 24, $commits.Count - 1))]
   $fields = for ($j = 0; $j -lt $batch.Count; $j++) {
-    "c${j}: object(oid: `"$($batch[$j])`") { ... on Commit { associatedPullRequests(first: 5) { nodes { number merged baseRefName closingIssuesReferences(first: 20) { nodes { number title body url repository { nameWithOwner } labels(first: 20) { nodes { name } } } } } } } }"
+    "c${j}: object(oid: `"$($batch[$j])`") { ... on Commit { associatedPullRequests(first: 5) { nodes { number title merged baseRefName closingIssuesReferences(first: 20) { nodes { number title body url repository { nameWithOwner } labels(first: 20) { nodes { name } } } } } } } }"
   }
   $query = "query { repository(owner: `"$owner`", name: `"$name`") { defaultBranchRef { name } $($fields -join ' ') } }"
   # The query goes in a file: Windows PowerShell 5.1 breaks the quotes in it
@@ -69,28 +70,43 @@ for ($i = 0; $i -lt $commits.Count; $i += 25) {
         if ($issue.repository.nameWithOwner -ne $Repository) { continue }
         # A string key: an [int] index on an ordered dictionary is a position.
         $key = "#$($issue.number)"
-        if (-not $issues.Contains($key)) { $issues[$key] = $issue }
+        if (-not $issues.Contains($key)) {
+          $issue | Add-Member -NotePropertyName pullRequestTitle -NotePropertyValue $pr.title
+          $issues[$key] = $issue
+        }
       }
     }
   }
 }
 Write-Host "Issues closed in this version: $($issues.Count)"
 
-function Format-Item($issue) {
-  $title = $issue.title.Trim() -replace '[.\s]+$', ''
-  $item = "- **$title.**"
+$usedPullRequestTitles = @{}
 
+function Format-Item($issue) {
   # The section runs to the next heading of the same or a higher level.
+  $note = $null
   $body = ($issue.body -replace "`r`n", "`n")
   if ($body -match '(?ms)^##[ \t]+Release note[ \t]*\n(.*?)(?=^#{1,2}[ \t]|\z)') {
     $note = $Matches[1].Trim()
-    if ($note) {
-      # Indent the lines after the first so they stay inside the list item.
-      $lines = $note -split "`n"
-      $item += " " + $lines[0]
-      if ($lines.Count -gt 1) {
-        $item += "`n" + (($lines[1..($lines.Count - 1)] | ForEach-Object { if ($_.Trim()) { "  $_" } else { "" } }) -join "`n")
-      }
+  }
+
+  # Without a release note, the pull request title says what changed for the
+  # user; a bug's issue title often describes the problem instead. When one
+  # pull request closes several such issues, only the first takes its title.
+  $title = $issue.title
+  if (-not $note -and $issue.pullRequestTitle -and -not $usedPullRequestTitles.ContainsKey($issue.pullRequestTitle)) {
+    $title = $issue.pullRequestTitle
+    $usedPullRequestTitles[$title] = $true
+  }
+  $title = $title.Trim() -replace '[.\s]+$', ''
+  $item = "- **$title.**"
+
+  if ($note) {
+    # Indent the lines after the first so they stay inside the list item.
+    $lines = $note -split "`n"
+    $item += " " + $lines[0]
+    if ($lines.Count -gt 1) {
+      $item += "`n" + (($lines[1..($lines.Count - 1)] | ForEach-Object { if ($_.Trim()) { "  $_" } else { "" } }) -join "`n")
     }
   }
   return "$item ([#$($issue.number)]($($issue.url)))"

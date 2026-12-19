@@ -21,6 +21,14 @@
     --thinking-bg: #252526;
     --code-bg: #3c3c3c;
     --pre-bg: #1e1e1e;
+    --hl-comment: #6a9955;
+    --hl-keyword: #569cd6;
+    --hl-string: #ce9178;
+    --hl-number: #b5cea8;
+    --hl-type: #4ec9b0;
+    --hl-function: #dcdcaa;
+    --hl-variable: #9cdcfe;
+    --hl-meta: #c586c0;
 }
 
 * { box-sizing: border-box; }
@@ -41,11 +49,38 @@ html, body {
     overflow-y: auto;
     overflow-x: hidden;
     height: 100%;
-    padding: 8px 0;
+    /* The bottom space is as tall as the fade below, so the last line clears
+       it when the chat is scrolled to the end. */
+    padding: 8px 0 var(--bottom-fade) 0;
+    /* The scrollbar's room is kept also while there is nothing to scroll, so
+       the messages keep their width and line up with the message box, which
+       leaves that room free on its right. */
+    scrollbar-gutter: stable;
     /* Chromium draws the scrolled content on a layer of its own and keeps
        ClearType only where that layer is opaque; without a background of its
        own, all chat text falls back to grayscale antialiasing. */
     background: var(--bg-primary);
+}
+
+/* The chat fades out above the message box, so the conversation visibly ends
+   before the box starts. A layer of its own over the scrolled content: the
+   content layer stays opaque and keeps ClearType. The scrollbar is left out
+   of it. Under the jump-to-latest button and the side question, over the
+   copy buttons inside the messages. */
+:root { --bottom-fade: 28px; }
+body::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 8px;
+    bottom: 0;
+    height: var(--bottom-fade);
+    background: linear-gradient(to bottom, transparent, var(--bg-primary));
+    pointer-events: none;
+    z-index: 20;
+}
+@media (forced-colors: active) {
+    body::after { display: none; }
 }
 
 /* Custom scrollbar styling */
@@ -358,6 +393,26 @@ html, body {
     margin-bottom: 6px;
     color: var(--text-muted);
 }
+/* The setup check's fixes, under its report. */
+.notice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.notice-actions:empty { display: none; }
+.notice-action {
+    font: inherit;
+    font-size: 12px;
+    padding: 2px 10px;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.notice-action:hover { background: var(--bg-input); }
+.notice-action:disabled { opacity: 0.5; cursor: default; }
 .msg-assistant-inner {
     display: flex;
     gap: 6px;
@@ -396,6 +451,18 @@ html, body {
 .toolstep-bg-Stopped { color: var(--text-muted); }
 @keyframes bg-pulse { 50% { opacity: 0.45; } }
 
+/* What a running subagent is doing now (the CLI's progress summary). Takes the
+   rest of the header and is cut there, so a long one never wraps. */
+.toolstep-progress {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
 /* "Run in background" on a step whose command or subagent still holds the
    turn. Shaped like the mark it turns into. */
 .toolstep-bgbtn {
@@ -430,6 +497,73 @@ html, body {
     color: var(--text-muted);
     flex-shrink: 0;
 }
+
+/* The card below a turn's answer: the files the turn changed. */
+.msg-turn-changes {
+    margin: 6px 12px;
+    padding: 6px 12px 8px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 12px;
+}
+.turn-changes-header {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+}
+.turn-change {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 1px 0;
+}
+.turn-change-name {
+    color: var(--text-primary);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.turn-change-name:hover { text-decoration: underline; }
+.turn-change-folder {
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.turn-change-counts {
+    display: inline-flex;
+    gap: 4px;
+    flex-shrink: 0;
+    font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+    font-size: 11px;
+}
+.turn-change-added { color: var(--success); }
+.turn-change-removed { color: var(--error); }
+.turn-change-created { color: var(--text-muted); font-family: 'Segoe UI', sans-serif; }
+.turn-change .toolstep-diffbtn { margin-left: auto; }
+.msg-turn-changes .turn-change-more { display: none; }
+.msg-turn-changes.expanded .turn-change-more { display: flex; }
+.turn-changes-toggle { display: inline-block; margin-top: 2px; }
+/* The card opens folded: only the heading shows until it is clicked. */
+.turn-changes-header { cursor: pointer; user-select: none; }
+.turn-changes-header::before {
+    content: '\25B6';
+    font-size: 9px;
+    display: inline-block;
+    transition: transform 0.15s;
+}
+.msg-turn-changes:not(.collapsed) .turn-changes-header::before { transform: rotate(90deg); }
+.msg-turn-changes.collapsed .turn-changes-list,
+.msg-turn-changes.collapsed .turn-changes-toggle { display: none; }
+.msg-turn-changes.collapsed .turn-changes-header { margin-bottom: 0; }
+/* One file: its row holds the counts, so the heading shows them only while the row is folded away. */
+.msg-turn-changes:not(.collapsed) .turn-changes-single-counts { display: none; }
 
 /* Notice: a one-line event from the extension, e.g. a background command that
    ended. Indented like a step, in muted text, with a colored outcome icon. */
@@ -772,6 +906,20 @@ html, body {
     font-size: 12px;
     color: var(--text-primary);
 }
+/* Syntax colors. highlight.js marks tokens up; the host sets the --hl-* palette
+   to suit the theme's brightness. */
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-name { color: var(--hl-keyword); }
+.hljs-string, .hljs-regexp, .hljs-meta .hljs-string, .hljs-template-variable { color: var(--hl-string); }
+.hljs-number, .hljs-symbol, .hljs-bullet { color: var(--hl-number); }
+.hljs-type, .hljs-built_in, .hljs-title.class_ { color: var(--hl-type); }
+.hljs-title, .hljs-title.function_, .hljs-section { color: var(--hl-function); }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-params, .hljs-property, .hljs-selector-class, .hljs-selector-id { color: var(--hl-variable); }
+.hljs-meta, .hljs-link, .hljs-addition { color: var(--hl-meta); }
+.hljs-deletion { color: var(--error); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: bold; }
+
 /* Copy button on code blocks. The <pre> is wrapped in .code-block so the
    button stays pinned when the code scrolls horizontally inside the <pre>. */
 .code-block {
@@ -813,6 +961,32 @@ html, body {
     color: var(--success);
     opacity: 1;
 }
+/* A question block: a question Claude waits on. Drawn apart from a quote,
+   which is muted, so the question cannot be read past. */
+.md-content blockquote.question-block {
+    color: var(--text-primary);
+    border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-radius: 0 4px 4px 0;
+    padding: 0.4em 12px;
+}
+.question-heading {
+    font-weight: 600;
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    margin-bottom: 0.2em;
+}
+/* The question "Show in chat" went to, marked for a moment. */
+.question-flash {
+    animation: question-flash 2s ease-out;
+    border-radius: 3px;
+}
+@keyframes question-flash {
+    0%, 40% { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    100% { background-color: transparent; }
+}
 .md-content blockquote {
     border-left: 3px solid var(--accent);
     margin: 0.5em 0;
@@ -829,6 +1003,32 @@ html, body {
     padding-right: 36px;
 }
 .quote-block:hover .quote-copy-btn { opacity: 1; }
+/* Copy button for inline code. One button for the whole page, placed above the
+   end of the code span under the pointer, so the text around the span neither
+   moves nor is covered. */
+.inline-copy-btn {
+    position: fixed;
+    display: none;
+    width: 18px;
+    height: 18px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text-muted);
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    padding: 0;
+    line-height: 1;
+}
+.inline-copy-btn.visible { display: flex; }
+.inline-copy-btn svg { width: 12px; height: 12px; }
+.inline-copy-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-input);
+}
+.inline-copy-btn.copied { color: var(--success); }
 .md-content ul, .md-content ol { margin: 0.4em 0; padding-left: 1.6em; }
 .md-content li { margin: 0.15em 0; }
 .md-content table { border-collapse: collapse; margin: 0.5em 0; width: 100%; }
@@ -841,6 +1041,7 @@ html, body {
 .md-content > *:last-child { margin-bottom: 0; }
 </style>
 <script>{{SHOWDOWN_JS}}</script>
+<script>{{HIGHLIGHT_JS}}</script>
 <script>
 // requireSpaceBeforeHeadingText: a heading needs "# " as in CommonMark.
 // Showdown's default reads "#176" at the start of a line as an <h1> and
@@ -1621,6 +1822,7 @@ function addMessage(id, type, dataJson) {
         linkifyFilePaths(content);
         addBlockCopyButtons(content);
         div.appendChild(content);
+        if (data.Actions) fillNoticeActions(div, id, data.Actions);
     }
     else if (type === 'Assistant') {
         div.classList.add('msg-assistant');
@@ -1747,6 +1949,9 @@ function addMessage(id, type, dataJson) {
         body.style.display = 'none';
         div.appendChild(body);
     }
+    else if (isTurnChanges(type, data)) {
+        renderTurnChanges(div, id, data);
+    }
     else if (type === 'Notice') {
         div.classList.add('msg-notice', 'notice-' + (data.Status || 'Info'));
         if (data.TaskStepId) div.dataset.taskStep = data.TaskStepId;
@@ -1856,6 +2061,12 @@ function placeMessage(div, type, data) {
         _userScrolledUp = false;
         scrollToBottom();
         updateScrollButton();
+    } else if (isTurnChanges(type, data)) {
+        // Below the answer it closes, outside the row: it is the turn's
+        // outcome, not a step toward it.
+        closeActivityGroup();
+        outputHost().appendChild(div);
+        maybeScrollToBottom();
     } else if (type === 'Notice') {
         // Background work ending is a boundary like a prompt: the CLI wakes up
         // after it and starts a turn of its own. Close the row so that turn's
@@ -1958,7 +2169,11 @@ function updateStatus(id, status, expanderTitle) {
     }
     var pt = el.querySelector('.plan-title');
     if (pt) pt.textContent = planTitle(status);
-    if (status !== 'Pending') removeMoveToBackground(id);
+    if (status !== 'Pending') {
+        removeMoveToBackground(id);
+        // A subagent sent to the background goes on after its step is done.
+        if (!el.querySelector('.toolstep-header .toolstep-bg-Running')) removeStepProgress(el);
+    }
 
     if (el._subagentGroup) refreshSubagentGroup(el._subagentGroup);
 
@@ -2015,11 +2230,49 @@ function setBackgroundState(id, state, summary) {
     var badge = header.querySelector('.toolstep-bg');
     if (!badge) {
         badge = document.createElement('span');
-        header.appendChild(badge);
+        header.insertBefore(badge, header.querySelector('.toolstep-progress'));
     }
     badge.className = 'toolstep-bg toolstep-bg-' + state;
     badge.textContent = BG_LABELS[state] || state;
     badge.title = summary || '';
+    if (state !== 'Running') removeStepProgress(el);
+}
+
+// What a running subagent is doing now, from the CLI's summary (about every
+// 30 seconds): on its Agent step, and on the folded row while that step is the
+// latest in it, since the row is all the user sees then. Only while the
+// subagent runs: a done step drops the line, and a late one is ignored.
+function setStepProgress(id, text) {
+    var el = document.getElementById('msg-' + id);
+    if (!el || !text) return;
+    var header = el.querySelector('.toolstep-header');
+    if (!header) return;
+    if (el.dataset.status !== 'Pending' && !header.querySelector('.toolstep-bg-Running')) return;
+
+    var line = header.querySelector('.toolstep-progress');
+    if (!line) {
+        line = document.createElement('span');
+        line.className = 'toolstep-progress';
+        header.appendChild(line);
+    }
+    line.textContent = text;
+    line.title = text;
+
+    var group = el.closest('.activity');
+    if (group && group.classList.contains('running')
+        && group.querySelector('.activity-items').lastElementChild === el)
+        setActivityDetail(group, text);
+}
+
+function removeStepProgress(el) {
+    var line = el.querySelector('.toolstep-header .toolstep-progress');
+    if (!line) return;
+    line.remove();
+
+    // The row may still show it, if nothing came after the step.
+    var group = el.closest('.activity');
+    var detail = group && group.querySelector('.activity-detail');
+    if (detail && detail.textContent === ' · ' + line.textContent) setActivityDetail(group, '');
 }
 
 // Offers "Run in background" on a step whose command or subagent holds the
@@ -2083,6 +2336,168 @@ function addDiffButton(header, id, summary) {
         window.chrome.webview.postMessage(JSON.stringify({type:'diff', id:id}));
     });
     header.appendChild(btn);
+}
+
+// The card below a turn's answer: every file the turn's steps changed, with
+// the lines added and removed, and a diff over all the turn's changes to it.
+function isTurnChanges(type, data) {
+    return type === 'Notice' && data.ToolName === 'TurnChanges';
+}
+
+// Files shown before "Show N more" on a card with many.
+var TURN_CHANGES_SHOWN = 6;
+
+function renderTurnChanges(div, id, data) {
+    div.classList.add('msg-turn-changes', 'collapsed');
+    var card = null;
+    try { card = data.Body ? JSON.parse(data.Body) : null; } catch (e) { card = null; }
+    var files = card && card.files ? card.files : [];
+    // A saved card whose steps are gone: nothing to list.
+    if (!files.length) { div.style.display = 'none'; return; }
+
+    var added = 0, removed = 0, names = {};
+    for (var i = 0; i < files.length; i++) {
+        added += files[i].added || 0;
+        removed += files[i].removed || 0;
+        names[files[i].name] = (names[files[i].name] || 0) + 1;
+    }
+
+    var header = document.createElement('div');
+    header.className = 'turn-changes-header';
+    var title = document.createElement('span');
+    title.className = 'turn-changes-title';
+    title.textContent = data.Content || (files.length === 1 ? 'Edited 1 file' : 'Edited ' + files.length + ' files');
+    header.appendChild(title);
+    var totals = lineCounts(added, removed, files.length === 1 && files[0].created);
+    if (files.length === 1) totals.classList.add('turn-changes-single-counts');
+    header.appendChild(totals);
+    header.addEventListener('click', function() { div.classList.toggle('collapsed'); });
+    div.appendChild(header);
+
+    var list = document.createElement('div');
+    list.className = 'turn-changes-list';
+    for (var j = 0; j < files.length; j++) {
+        var row = turnChangeRow(id, j, files[j], names[files[j].name] > 1);
+        if (j >= TURN_CHANGES_SHOWN && files.length > TURN_CHANGES_SHOWN + 1) row.classList.add('turn-change-more');
+        list.appendChild(row);
+    }
+    div.appendChild(list);
+
+    var hidden = files.length - TURN_CHANGES_SHOWN;
+    if (files.length > TURN_CHANGES_SHOWN + 1) {
+        var more = document.createElement('span');
+        more.className = 'show-more-link turn-changes-toggle';
+        more.textContent = 'Show ' + hidden + ' more';
+        more.addEventListener('click', function() {
+            var open = div.classList.toggle('expanded');
+            more.textContent = open ? 'Show less' : 'Show ' + hidden + ' more';
+        });
+        div.appendChild(more);
+    }
+}
+
+function turnChangeRow(cardId, index, file, showFolder) {
+    var row = document.createElement('div');
+    row.className = 'turn-change';
+    row.dataset.index = index;
+
+    var name = document.createElement('a');
+    name.href = '#';
+    name.className = 'file-link turn-change-name';
+    name.dataset.path = file.path;
+    name.title = file.path;
+    name.textContent = file.name;
+    row.appendChild(name);
+
+    // Two files of the same name on one card: the folder tells them apart.
+    if (showFolder) {
+        var folder = document.createElement('span');
+        folder.className = 'turn-change-folder';
+        folder.textContent = parentFolder(file.path);
+        row.appendChild(folder);
+    }
+
+    var counts = lineCounts(file.added || 0, file.removed || 0, file.created);
+    if (file.edits > 1) counts.title = file.edits + ' edits in this turn';
+    row.appendChild(counts);
+
+    if (file.canDiff) {
+        var btn = document.createElement('button');
+        btn.className = 'toolstep-diffbtn';
+        btn.textContent = 'Diff';
+        btn.title = file.edits > 1
+            ? 'Compare the file before and after this turn\'s ' + file.edits + ' edits'
+            : 'Compare the file before and after this change';
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            window.chrome.webview.postMessage(JSON.stringify({type:'turnDiff', id:cardId, index:index}));
+        });
+        row.appendChild(btn);
+    }
+    return row;
+}
+
+// The text a file's diff needs was dropped to keep memory in bounds: its
+// Diff button would do nothing, so it goes.
+function dropTurnDiff(cardId, index) {
+    var card = messageElement(cardId);
+    if (!card) return;
+    var row = card.querySelector('.turn-change[data-index="' + index + '"]');
+    var btn = row && row.querySelector('.toolstep-diffbtn');
+    if (btn) btn.remove();
+}
+
+// "+12 −3"; a created file reads "+12 Created", as nothing was removed.
+function lineCounts(added, removed, created) {
+    var span = document.createElement('span');
+    span.className = 'turn-change-counts';
+    var plus = document.createElement('span');
+    plus.className = 'turn-change-added';
+    plus.textContent = '+' + added;
+    span.appendChild(plus);
+    var minus = document.createElement('span');
+    if (created) {
+        minus.className = 'turn-change-created';
+        minus.textContent = 'Created';
+    } else {
+        minus.className = 'turn-change-removed';
+        minus.textContent = '−' + removed;
+    }
+    span.appendChild(minus);
+    return span;
+}
+
+function parentFolder(path) {
+    var parts = String(path).split(/[\\/]/);
+    return parts.length > 1 ? parts[parts.length - 2] : '';
+}
+
+// Buttons under a row VsAgentic wrote: the setup check's fixes. A click
+// disables every button of the row until the host sends the next set.
+function fillNoticeActions(div, id, actions) {
+    var bar = div.querySelector('.notice-actions');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'notice-actions';
+        div.appendChild(bar);
+    }
+    bar.innerHTML = '';
+    (actions || []).forEach(function(a) {
+        var btn = document.createElement('button');
+        btn.className = 'notice-action';
+        btn.textContent = a.Label;
+        btn.disabled = a.Enabled === false;
+        btn.addEventListener('click', function() {
+            bar.querySelectorAll('button').forEach(function(b) { b.disabled = true; });
+            window.chrome.webview.postMessage(JSON.stringify({type:'noticeAction', id:id, action:a.Id}));
+        });
+        bar.appendChild(btn);
+    });
+}
+
+function setNoticeActions(id, actions) {
+    var el = document.getElementById('msg-' + id);
+    if (el) fillNoticeActions(el, id, actions);
 }
 
 function moveToBackgroundButton(id) {
@@ -2566,6 +2981,13 @@ function revealMatch(range) {
     if (live && !live.classList.contains('visible')) {
         live.previousElementSibling.click();
     }
+    var changeCard = el.closest('.msg-turn-changes');
+    if (changeCard) changeCard.classList.remove('collapsed');
+    var moreFile = el.closest('.turn-change-more');
+    if (moreFile) {
+        var card = moreFile.closest('.msg-turn-changes');
+        if (card && !card.classList.contains('expanded')) card.querySelector('.turn-changes-toggle').click();
+    }
 
     // After the frame in which an opened block caps its own height, so the
     // cap can be taken off again when the match lies below it.
@@ -2584,6 +3006,30 @@ function revealMatch(range) {
             _container.scrollTop += rect.top - box.top - _container.clientHeight / 3;
         }
     });
+}
+
+// "Show in chat" on the pinned question. Goes to the last paragraph of the
+// answer, where the question is, unfolds what hides it like a find match, and
+// marks it for a moment. The view stays where it is from then on: the user
+// has scrolled away from the bottom.
+function revealMessage(id) {
+    var el = messageElement(id);
+    if (!el) return;
+    var content = el.querySelector('.msg-content');
+    var target = (content && content.lastElementChild) || content || el;
+
+    var range = document.createRange();
+    range.selectNodeContents(target);
+    // Set before the scroll: unfolding a block resizes the chat, and the
+    // resize would otherwise take the view back to the bottom.
+    _userScrolledUp = true;
+    updateScrollButton();
+    revealMatch(range);
+
+    target.classList.remove('question-flash');
+    void target.offsetWidth;
+    target.classList.add('question-flash');
+    setTimeout(function() { target.classList.remove('question-flash'); }, 2000);
 }
 
 window.addEventListener('keydown', function(e) {
@@ -2686,9 +3132,37 @@ function wrapWithCopyButton(el, wrapClass, btnClass, title, getText) {
     });
 }
 
+// Color the tokens of every fenced block that names a language the bundled
+// highlight.js knows. A block without a language stays plain: guessing one
+// would color prose and logs at random. Very long blocks stay plain as well,
+// because a streaming reply is rendered again on every update.
+var HIGHLIGHT_MAX_CHARS = 20000;
+
+function highlightCodeBlocks(container) {
+    if (typeof hljs === 'undefined') return;
+    var codes = container.querySelectorAll('pre > code');
+    for (var i = 0; i < codes.length; i++) {
+        var code = codes[i];
+        if (code.classList.contains('hljs')) continue;
+        var lang = null;
+        for (var c = 0; c < code.classList.length; c++) {
+            var m = /^language-(.+)$/.exec(code.classList[c]);
+            if (m) { lang = m[1]; break; }
+        }
+        if (!lang || !hljs.getLanguage(lang)) continue;
+        var text = code.textContent;
+        if (text.length > HIGHLIGHT_MAX_CHARS) continue;
+        try {
+            code.innerHTML = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+            code.classList.add('hljs');
+        } catch (e) { /* leave the block plain */ }
+    }
+}
+
 // Give every fenced code block and every block quote its own copy button, so a
 // prompt or snippet can be taken without selecting it by hand.
 function addBlockCopyButtons(container) {
+    highlightCodeBlocks(container);
     var pres = container.querySelectorAll('pre');
     for (var i = 0; i < pres.length; i++) {
         var pre = pres[i];
@@ -2700,16 +3174,54 @@ function addBlockCopyButtons(container) {
         });
     }
 
+    markQuestionBlocks(container);
+
     var quotes = container.querySelectorAll('blockquote');
     for (var j = 0; j < quotes.length; j++) {
         var quote = quotes[j];
         if (quote.parentNode && quote.parentNode.classList.contains('quote-block')) continue;
+        // A question to the user, not a prompt to copy.
+        if (quote.classList.contains('question-block')) continue;
 
         // A quote inside another gets its own button as well: the inner quote
         // is usually the line you want, and the outer one still copies both.
         wrapWithCopyButton(quote, 'quote-block', 'quote-copy-btn', 'Copy quote to clipboard', function(target) {
             return target.innerText;
         });
+    }
+}
+
+// A quote that starts with [!QUESTION] is a question Claude waits on (see
+// OpenQuestion in VsAgentic.Services). It is drawn as a callout with its own
+// heading, and the marker itself is taken out. The answers stay a plain list:
+// the buttons for them are on the notice above the input box.
+var QUESTION_MARKER = /^\s*\[!QUESTION\]\s*/i;
+
+function markQuestionBlocks(container) {
+    var quotes = container.querySelectorAll('blockquote');
+    for (var i = 0; i < quotes.length; i++) {
+        var quote = quotes[i];
+        if (quote.classList.contains('question-block')) continue;
+        var first = quote.firstElementChild;
+        if (!first || first.tagName !== 'P') continue;
+
+        var node = first.firstChild;
+        while (node && node.nodeType === Node.TEXT_NODE && !node.nodeValue.trim()) node = node.nextSibling;
+        if (!node || node.nodeType !== Node.TEXT_NODE || !QUESTION_MARKER.test(node.nodeValue)) continue;
+
+        node.nodeValue = node.nodeValue.replace(QUESTION_MARKER, '');
+        // The line break after the marker, so the question starts the paragraph.
+        while (first.firstChild && (first.firstChild.nodeName === 'BR' ||
+               (first.firstChild.nodeType === Node.TEXT_NODE && !first.firstChild.nodeValue.trim()))) {
+            first.removeChild(first.firstChild);
+        }
+        if (!first.textContent.trim()) quote.removeChild(first);
+
+        quote.classList.add('question-block');
+        var heading = document.createElement('div');
+        heading.className = 'question-heading';
+        heading.textContent = 'Question';
+        quote.insertBefore(heading, quote.firstChild);
     }
 }
 
@@ -2747,6 +3259,103 @@ loadMessages = function(jsonArray) {
         }
     }
 };
+
+// --- Inline code copy ---
+// A reply names a path, a command or a prompt as inline code. Pointing at one
+// shows a copy button after it, so the value can be taken without selecting it
+// by hand. One shared button follows the pointer; nothing is added to the
+// rendered markdown, so a streaming reply that is rendered again keeps working.
+var _inlineCopyBtn = null;
+var _inlineCopyCode = null;
+var _inlineCopyHideTimer = null;
+
+function inlineCodeAt(target) {
+    if (!target || !target.closest) return null;
+    var code = target.closest('.md-content code');
+    if (!code || code.closest('pre')) return null;
+    return code.textContent.trim() ? code : null;
+}
+
+function inlineCodeText(code) {
+    return code.textContent.replace(/\n$/, '');
+}
+
+function ensureInlineCopyButton() {
+    if (_inlineCopyBtn) return _inlineCopyBtn;
+    var btn = document.createElement('button');
+    btn.className = 'inline-copy-btn';
+    btn.title = 'Copy to clipboard';
+    btn.innerHTML = ICON_COPY;
+    btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        e.preventDefault();
+        if (!_inlineCopyCode) return;
+        copyToClipboard(inlineCodeText(_inlineCopyCode));
+        flashCopied(btn);
+    });
+    btn.addEventListener('mouseenter', cancelInlineCopyHide);
+    btn.addEventListener('mouseleave', scheduleInlineCopyHide);
+    document.body.appendChild(btn);
+    _inlineCopyBtn = btn;
+    return btn;
+}
+
+function showInlineCopy(code) {
+    cancelInlineCopyHide();
+    var btn = ensureInlineCopyButton();
+    if (_inlineCopyCode !== code) {
+        // A check mark left from the previous span would say this one is copied.
+        btn.innerHTML = ICON_COPY;
+        btn.classList.remove('copied');
+    }
+    _inlineCopyCode = code;
+    // A span that wraps has one box per line; the button goes over the end of
+    // the last. Above the line, not after the span: after it, the button would
+    // cover the words that follow, which the user is reading. Below the line
+    // when there is no room above.
+    var rects = code.getClientRects();
+    if (!rects.length) return;
+    var r = rects[rects.length - 1];
+    var size = 18;
+    var left = Math.min(Math.max(2, r.right - size), window.innerWidth - size - 2);
+    var top = r.top - size - 2;
+    if (top < 2) top = r.bottom + 2;
+    btn.style.left = Math.round(left) + 'px';
+    btn.style.top = Math.round(top) + 'px';
+    btn.classList.add('visible');
+}
+
+function hideInlineCopy() {
+    cancelInlineCopyHide();
+    _inlineCopyCode = null;
+    if (_inlineCopyBtn) _inlineCopyBtn.classList.remove('visible');
+}
+
+function cancelInlineCopyHide() {
+    if (_inlineCopyHideTimer) {
+        clearTimeout(_inlineCopyHideTimer);
+        _inlineCopyHideTimer = null;
+    }
+}
+
+// The pointer crosses a small gap between the span and the button, so leaving
+// the span waits a moment before the button goes away.
+function scheduleInlineCopyHide() {
+    cancelInlineCopyHide();
+    _inlineCopyHideTimer = setTimeout(hideInlineCopy, 300);
+}
+
+document.addEventListener('mouseover', function(e) {
+    if (_inlineCopyBtn && _inlineCopyBtn.contains(e.target)) return;
+    var code = inlineCodeAt(e.target);
+    if (code) showInlineCopy(code);
+    else if (_inlineCopyCode) scheduleInlineCopyHide();
+});
+
+// The button is fixed to the window, so it would stay behind when the chat
+// scrolls under it.
+document.addEventListener('scroll', hideInlineCopy, true);
+window.addEventListener('resize', hideInlineCopy);
 
 // --- Context menu ---
 // One menu, refilled on every right-click with what fits the target: a file
@@ -2887,6 +3496,14 @@ document.addEventListener('contextmenu', function(e) {
     var sel = window.getSelection().toString();
     if (sel) {
         items.push({ label: 'Copy', run: function() { copyToClipboard(sel); } });
+    } else {
+        // Inline code is copied whole without a selection. A path link already
+        // has Copy path; Copy here takes the text exactly as written.
+        var code = inlineCodeAt(e.target);
+        if (code) {
+            var codeText = inlineCodeText(code);
+            items.push({ label: 'Copy', run: function() { copyToClipboard(codeText); } });
+        }
     }
 
     if (items.length) {

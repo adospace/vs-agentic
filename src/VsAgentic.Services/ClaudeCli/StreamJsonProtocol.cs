@@ -182,12 +182,24 @@ internal static class StreamJsonProtocol
     /// background task on its own (the Stop button on the background tasks
     /// strip). Without it, an interrupt also kills the background subagents,
     /// because the CLI assumes nothing else could stop them.
+    ///
+    /// <c>promptSuggestions</c> asks for a predicted next prompt after each
+    /// turn, sent as a <c>prompt_suggestion</c> message. The CLI still decides
+    /// whether to make one: not after the first answer, not in plan mode, and
+    /// not at all when the user turned suggestions off in its settings.
+    ///
+    /// <c>agentProgressSummaries</c> asks for a one-line summary of what each
+    /// running subagent is doing, about every 30 seconds, in the
+    /// <c>summary</c> field of <c>system/task_progress</c>. Without it the CLI
+    /// sends none (measured on 2.1.316).
     /// </summary>
     public static string BuildInitialize(string requestId) =>
         BuildControlRequest(requestId, "initialize", w =>
         {
             w.WriteBoolean("forwardSubagentText", true);
             w.WriteBoolean("perTaskStopAffordance", true);
+            w.WriteBoolean("promptSuggestions", true);
+            w.WriteBoolean("agentProgressSummaries", true);
         });
 
     /// <summary>
@@ -308,6 +320,21 @@ internal static class StreamJsonProtocol
         {
             w.WriteStartObject("settings");
             w.WriteBoolean("fastMode", on);
+            w.WriteEndObject();
+        });
+
+    /// <summary>
+    /// Build the request that sets the advisor for the running process:
+    /// <c>apply_flag_settings {advisorModel}</c>. A model alias turns it on,
+    /// <see cref="Configuration.ClaudeAdvisor.Off"/> turns it off, and null
+    /// removes the override so the user's settings files decide again. Nothing
+    /// is written to those files.
+    /// </summary>
+    public static string BuildAdvisor(string requestId, string? model) =>
+        BuildControlRequest(requestId, "apply_flag_settings", w =>
+        {
+            w.WriteStartObject("settings");
+            WriteStringOrNull(w, "advisorModel", model);
             w.WriteEndObject();
         });
 

@@ -38,21 +38,8 @@ public partial class SessionListControl : UserControl
         (VsBrushes.CommandBarMouseOverBackgroundGradientKey, "SubtleFillSecondary"),
         (VsBrushes.CommandBarMouseDownBackgroundGradientKey, "SubtleFillTertiary"),
         (VsBrushes.CommandBarSelectedKey, "SubtleFillTertiary"),
-        // A context menu sits on top of the window, so it takes the raised
-        // surface and the flyout edge rather than the window's own.
-        (VsBrushes.CommandBarMenuBackgroundGradientKey, "CardBackgroundFillTertiary"),
-        (VsBrushes.CommandBarMenuBorderKey, "SurfaceStrokeFlyout"),
         (VsBrushes.CommandBarTextActiveKey, "TextFillPrimary"),
         (VsBrushes.CommandBarTextHoverKey, "TextFillPrimary"),
-    };
-
-    /// <summary>
-    /// The icon gutter of the context menu is themed against this color, so it
-    /// has to follow the menu background above.
-    /// </summary>
-    private static readonly (object Key, string ShellColor)[] ChromeColors =
-    {
-        (VsColors.CommandBarMenuBackgroundGradientBeginKey, "CardBackgroundFillTertiary"),
     };
 
     public SessionListControl()
@@ -81,7 +68,49 @@ public partial class SessionListControl : UserControl
     private void ApplyShellBrushes()
     {
         ShellPalette.OverrideBrushes(this, ChromeBrushes);
-        ShellPalette.OverrideColors(this, ChromeColors);
+        ApplyMenuBrushes();
+    }
+
+    /// <summary>
+    /// The context menu takes the raised surface and the flyout edge of the
+    /// palette. Both are partly transparent, meant to lie over the window,
+    /// but the menu opens in a popup of its own, where whatever is under it
+    /// would show through. They are laid over the window background instead.
+    /// The icons are themed against the same color.
+    /// </summary>
+    private void ApplyMenuBrushes()
+    {
+        if (ShellPalette.TryGetColor("CardBackgroundFillTertiary") is not Color surface)
+        {
+            Resources.Remove(VsBrushes.CommandBarMenuBackgroundGradientKey);
+            Resources.Remove(VsBrushes.CommandBarMenuBorderKey);
+            Resources.Remove(VsColors.CommandBarMenuBackgroundGradientBeginKey);
+            return;
+        }
+
+        var window = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var background = Over(surface, Color.FromRgb(window.R, window.G, window.B));
+        Resources[VsBrushes.CommandBarMenuBackgroundGradientKey] = Frozen(background);
+        Resources[VsColors.CommandBarMenuBackgroundGradientBeginKey] = background;
+
+        if (ShellPalette.TryGetColor("SurfaceStrokeFlyout") is Color edge)
+            Resources[VsBrushes.CommandBarMenuBorderKey] = Frozen(Over(edge, background));
+        else
+            Resources.Remove(VsBrushes.CommandBarMenuBorderKey);
+
+        static Color Over(Color top, Color bottom)
+        {
+            var a = top.A / 255.0;
+            byte Mix(byte t, byte b) => (byte)Math.Round(t * a + b * (1 - a));
+            return Color.FromRgb(Mix(top.R, bottom.R), Mix(top.G, bottom.G), Mix(top.B, bottom.B));
+        }
+
+        static SolidColorBrush Frozen(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

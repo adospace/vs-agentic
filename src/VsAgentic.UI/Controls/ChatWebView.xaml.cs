@@ -33,6 +33,25 @@ public partial class ChatWebView : UserControl
     public static ILogger Logger { get; set; } = NullLogger.Instance;
 
     /// <summary>
+    /// Set by the host. Takes file names without a folder, as the model wrote
+    /// them in code spans, and returns the full path found for each; a name
+    /// that is not found is left out. The page links a name only once it has
+    /// a path, so a word that merely looks like a file name stays plain code.
+    /// </summary>
+    public static Func<IReadOnlyList<string>, Task<IReadOnlyDictionary<string, string>>>? FileNameResolver { get; set; }
+
+    /// <summary>
+    /// The page asks once per rendered message. A message rarely names more
+    /// than a few files; the cap keeps a list of names from turning into a
+    /// long search.
+    /// </summary>
+    private const int MaxFileNamesPerLookup = 50;
+
+    // Names the page asked for that wait for the search; see ResolveFileNamesAsync.
+    private readonly HashSet<string> _fileNamesToFind = new(StringComparer.OrdinalIgnoreCase);
+    private bool _findingFileNames;
+
+    /// <summary>
     /// How long a user data folder survives once its owner can no longer be
     /// confirmed. See <see cref="IsTooOld"/> and
     /// <see cref="PurgeLegacySharedFolder"/>.
@@ -581,12 +600,25 @@ public partial class ChatWebView : UserControl
                 var action = root.GetProperty("action").GetString() switch
                 {
                     "open" => FileLinkAction.Open,
+                    "openWithDefaultApp" => FileLinkAction.OpenWithDefaultApp,
                     "copyPath" => FileLinkAction.CopyPath,
                     "showInExplorer" => FileLinkAction.ShowInExplorer,
                     _ => (FileLinkAction?)null,
                 };
                 if (!string.IsNullOrEmpty(path) && action.HasValue)
                     FileLinkRequested?.Invoke(path!, action.Value);
+            }
+            else if (type == "resolveFileNames")
+            {
+                foreach (var name in root.GetProperty("names").EnumerateArray()
+                    .Select(n => n.GetString())
+                    .Where(n => !string.IsNullOrEmpty(n) && n!.Length <= 255)
+                    .Take(MaxFileNamesPerLookup))
+                {
+                    _fileNamesToFind.Add(name!);
+                }
+                if (!_findingFileNames && _fileNamesToFind.Count > 0)
+                    _ = ResolveFileNamesAsync();
             }
             else if (type == "zoom")
             {
@@ -629,6 +661,47 @@ public partial class ChatWebView : UserControl
         catch
         {
             // Ignore malformed messages
+        }
+    }
+
+    /// <summary>
+    /// Looks the waiting names up and hands the answer back to the page. Every
+    /// name gets an answer, found or not, so the page stops waiting for it.
+    /// Only one search runs at a time: names the page asks for meanwhile wait,
+    /// and the next search takes them together. The page asks for each name
+    /// once, so the names waiting are no more than the chat holds.
+    /// </summary>
+    private async Task ResolveFileNamesAsync()
+    {
+        _findingFileNames = true;
+        try
+        {
+            while (_fileNamesToFind.Count > 0)
+            {
+                var names = _fileNamesToFind.Take(MaxFileNamesPerLookup).ToList();
+                foreach (var name in names) _fileNamesToFind.Remove(name);
+
+                IReadOnlyDictionary<string, string> found = new Dictionary<string, string>();
+                try
+                {
+                    if (FileNameResolver is { } resolver)
+                        found = await resolver(names);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[ChatWebView] File name lookup failed.");
+                }
+
+                var answer = names.ToDictionary(
+                    n => n,
+                    n => found.TryGetValue(n, out var path) ? path : null,
+                    StringComparer.OrdinalIgnoreCase);
+                await ExecuteOrQueueAsync($"fileNamesResolved({JsonSerializer.Serialize(answer)})");
+            }
+        }
+        finally
+        {
+            _findingFileNames = false;
         }
     }
 

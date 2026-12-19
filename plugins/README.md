@@ -1,7 +1,8 @@
 # VsAgentic plugins
 
 A plugin gives the chat more tools and know-how: a Gmail reader, a ticket
-system, a company wiki. This folder holds the design of plugins in VsAgentic.
+system, a company wiki. This folder holds the design of plugins in VsAgentic
+and a demo plugin ([gmail](gmail/README.md)).
 
 ## What a plugin is
 

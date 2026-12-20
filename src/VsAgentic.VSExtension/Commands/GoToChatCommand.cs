@@ -20,6 +20,7 @@ public class GoToChatCommand : Command
     public override CommandConfiguration CommandConfiguration => new("Go to VsAgentic Chat")
     {
         Shortcuts = [new CommandShortcutConfiguration(ModifierKey.ControlShiftLeftAlt, Key.G)],
+        Placements = [CommandPlacement.VsctParent(ShellMenuGroups.MainMenu, ShellMenuGroups.EditGoTo, 0xFF00)],
     };
 
     public override async Task ExecuteCommandAsync(IClientContext context, CancellationToken cancellationToken)

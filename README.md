@@ -290,7 +290,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **↓**, **Enter** | Sessions search box | Go to the list, open the selected or first session |
 | **F2** | Sessions panel | Rename the selected session |
 
-The same commands are in **Extensions → VsAgentic**. To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`.
+The first three commands are also in **Edit → Go To**. To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`.
 
 ### Example prompts
 

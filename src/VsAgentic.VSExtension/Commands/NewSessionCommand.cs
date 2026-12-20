@@ -20,6 +20,7 @@ public class NewSessionCommand : Command
     public override CommandConfiguration CommandConfiguration => new("New VsAgentic Session")
     {
         Shortcuts = [new CommandShortcutConfiguration(ModifierKey.ControlShiftLeftAlt, Key.N)],
+        Placements = [CommandPlacement.VsctParent(ShellMenuGroups.MainMenu, ShellMenuGroups.EditGoTo, 0xFF01)],
     };
 
     public override async Task ExecuteCommandAsync(IClientContext context, CancellationToken cancellationToken)

@@ -1,17 +1,20 @@
 using Microsoft.VisualStudio.Extensibility;
 using Microsoft.VisualStudio.Extensibility.Commands;
 using Microsoft.VisualStudio.Shell;
-using VsAgentic.VSExtension.ToolWindows;
 
 namespace VsAgentic.VSExtension.Commands;
 
 /// <summary>
-/// "Next VsAgentic Prompt" (Alt+Down in a chat): scrolls the transcript to the
-/// user's next message. The key is bound in the chat window's scope, so
-/// Alt+Down keeps its meaning in the code editor and in Solution Explorer.
-/// Keys pressed in the transcript page do not reach Visual Studio; the page
-/// answers Alt+Up and Alt+Down itself.
+/// "Next VsAgentic Prompt": scrolls the transcript to the user's next message.
 /// </summary>
+/// <remarks>
+/// The command has no default shortcut. A shortcut declared through
+/// <see cref="CommandShortcutConfiguration"/> is global even when it names a
+/// UI context, so Alt+Down would leave the code editor and every other window.
+/// The chat window answers Alt+Up and Alt+Down itself instead: the input box
+/// in WPF, the transcript in the page. A user can bind another key to this
+/// command in Tools › Options › Keyboard, under the "VsAgentic Chat" scope.
+/// </remarks>
 [VisualStudioContribution]
 public class NextPromptCommand : Command
 {
@@ -22,7 +25,6 @@ public class NextPromptCommand : Command
 
     public override CommandConfiguration CommandConfiguration => new("Next VsAgentic Prompt")
     {
-        Shortcuts = [new CommandShortcutConfiguration(ModifierKey.LeftAlt, Key.Down, ChatKeyBindingScope.Guid)],
         Placements = [CommandPlacement.VsctParent(ShellMenuGroups.MainMenu, ShellMenuGroups.ViewNavigate, 0xFF02)],
     };
 
@@ -35,8 +37,8 @@ public class NextPromptCommand : Command
 }
 
 /// <summary>
-/// "Previous VsAgentic Prompt" (Alt+Up in a chat): scrolls the transcript to
-/// the user's previous message.
+/// "Previous VsAgentic Prompt": scrolls the transcript to the user's previous
+/// message. See <see cref="NextPromptCommand"/> for why it has no shortcut.
 /// </summary>
 [VisualStudioContribution]
 public class PreviousPromptCommand : Command
@@ -48,7 +50,6 @@ public class PreviousPromptCommand : Command
 
     public override CommandConfiguration CommandConfiguration => new("Previous VsAgentic Prompt")
     {
-        Shortcuts = [new CommandShortcutConfiguration(ModifierKey.LeftAlt, Key.Up, ChatKeyBindingScope.Guid)],
         Placements = [CommandPlacement.VsctParent(ShellMenuGroups.MainMenu, ShellMenuGroups.ViewNavigate, 0xFF03)],
     };
 

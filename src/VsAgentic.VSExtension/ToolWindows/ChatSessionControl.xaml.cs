@@ -928,6 +928,8 @@ public partial class ChatSessionControl : UserControl
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (TryJumpToPrompt(e)) return;
+
         if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control) return;
 
         // Numpad and main-row alike, as a browser does. Marking the key handled
@@ -963,6 +965,39 @@ public partial class ChatSessionControl : UserControl
     /// message. For Next/Previous VsAgentic Prompt.
     /// </summary>
     public void JumpToPrompt(int direction) => _ = ChatWebView.JumpToPromptAsync(direction);
+
+    /// <summary>
+    /// Alt+Up and Alt+Down anywhere in the chat window jump between prompts.
+    /// The window handles the keys itself because a Visual Studio shortcut
+    /// from the extensibility SDK is global and would take Alt+Up from the
+    /// code editor. A combo box keeps Alt+Up/Down for its drop-down. Keys
+    /// pressed in the transcript page are answered by the page.
+    /// </summary>
+    private bool TryJumpToPrompt(KeyEventArgs e)
+    {
+        if (e.Key != Key.System || Keyboard.Modifiers != ModifierKeys.Alt) return false;
+
+        int direction = e.SystemKey switch
+        {
+            Key.Down => 1,
+            Key.Up => -1,
+            _ => 0,
+        };
+        if (direction == 0) return false;
+
+        // The drop-down is a popup: its visual tree ends at the popup root,
+        // so the walk falls back to the logical parent to reach the combo box.
+        for (var node = e.OriginalSource as DependencyObject; node != null && node != this;
+             node = (node is Visual ? VisualTreeHelper.GetParent(node) : null)
+                 ?? LogicalTreeHelper.GetParent(node))
+        {
+            if (node is ComboBox) return false;
+        }
+
+        JumpToPrompt(direction);
+        e.Handled = true;
+        return true;
+    }
 
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
 

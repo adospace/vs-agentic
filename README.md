@@ -292,7 +292,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **↓**, **Enter** | Sessions search box | Go to the list, open the selected or first session |
 | **F2** | Sessions panel | Rename the selected session |
 
-Go to, new session and search are also in **Edit → Go To**; next and previous chat and prompt are in **View**. To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`. Alt+↑ and Alt+↓ are bound in the **VsAgentic Chat** scope, so they work only in a chat.
+Go to, new session and search are also in **Edit → Go To**; next and previous chat and prompt are in **View**. To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`. Alt+↑ and Alt+↓ belong to the chat window and cannot be changed there. To jump between prompts with other keys, search for `VsAgentic Prompt`, pick the command and choose **VsAgentic Chat** in **Use new shortcut in**, so the key works only in a chat.
 
 ### Example prompts
 

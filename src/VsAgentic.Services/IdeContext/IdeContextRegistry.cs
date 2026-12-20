@@ -33,6 +33,9 @@ public sealed class IdeContextRegistry
         IdeToolGroups.DebuggerValues,
     };
 
+    // The most that finding out the copy may add to an answer.
+    private static readonly TimeSpan CopyNoteCap = TimeSpan.FromSeconds(2);
+
     private readonly OpenSolutionCopyChecker? _copyChecker;
 
     public IdeContextRegistry(
@@ -160,13 +163,22 @@ public sealed class IdeContextRegistry
         if (_copyChecker is null || Find(name) is not { DescribesOpenSolution: true } || IsDisabled(name))
             return result;
 
+        // The note is a courtesy: it may not hold the answer back (the helper
+        // gives up after 35 s). Git lookups that outlast the cap go on and
+        // serve the next call.
+        using var cap = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cap.CancelAfter(CopyNoteCap);
         try
         {
             // The agent's folder, and the file it asked about: an agent that
             // keeps its start folder may still work in a worktree by path.
             var note = await _copyChecker.GetNoteAsync(
-                new[] { workingDirectory, FilePath(arguments) }, cancellationToken).ConfigureAwait(false);
+                new[] { workingDirectory, FilePath(arguments) }, cap.Token).ConfigureAwait(false);
             return note is null ? result : result.WithNote(note);
+        }
+        catch (OperationCanceledException)
+        {
+            return result;
         }
         catch (Exception ex)
         {

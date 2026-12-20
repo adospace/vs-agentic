@@ -16,20 +16,26 @@ namespace VsAgentic.Services.Tests;
 public sealed class OpenSolutionCopyTests
 {
     private const string Main = @"C:\src\app";
+    private const string MainRepo = @"C:\src\app\.git";
     private const string Worktree = @"C:\wt\app-feature";
+
+    private static GitPlace MainPlace => GitPlace.Known(Main, MainRepo);
+
+    // A worktree of the main repository: its own top-level, the repository's .git.
+    private static GitPlace WorktreeOf(string top) => GitPlace.Known(top, MainRepo);
 
     [Fact]
     public void The_same_worktree_has_no_note()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", Main, Main, Main));
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, Main, MainPlace));
 
     [Fact]
     public void A_subfolder_of_the_solutions_worktree_has_no_note()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", Main, @"C:\src\app\src\Core", Main));
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"C:\src\app\src\Core", MainPlace));
 
     [Fact]
     public void Another_worktree_of_the_same_repository_gets_a_note()
     {
-        var note = OpenSolutionCopy.Compare(@"C:\src\app\src", Main, Worktree, Worktree);
+        var note = OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, Worktree, WorktreeOf(Worktree));
 
         Assert.Equal(@"Visual Studio has C:\src\app open; these results describe that copy, not C:\wt\app-feature.", note);
     }
@@ -39,52 +45,106 @@ public sealed class OpenSolutionCopyTests
     {
         var inside = @"C:\src\app\.claude\worktrees\x";
 
-        Assert.NotNull(OpenSolutionCopy.Compare(@"C:\src\app\src", Main, inside, inside));
+        Assert.NotNull(OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, inside, WorktreeOf(inside)));
     }
 
     [Fact]
-    public void An_unrelated_folder_gets_a_note()
+    public void A_submodule_under_the_open_folder_has_no_note()
     {
-        var note = OpenSolutionCopy.Compare(@"C:\src\app\src", Main, @"D:\other", null);
+        // Its repository lives in the superproject's .git\modules.
+        var submodule = GitPlace.Known(@"C:\src\app\src\lib", @"C:\src\app\.git\modules\lib");
+
+        Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"C:\src\app\src\lib\sub", submodule));
+    }
+
+    [Fact]
+    public void A_clone_under_the_open_folder_has_no_note()
+    {
+        var clone = GitPlace.Known(@"C:\src\app\src\other", @"C:\src\app\src\other\.git");
+
+        Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"C:\src\app\src\other", clone));
+    }
+
+    [Fact]
+    public void Another_repository_elsewhere_gets_a_note()
+    {
+        var other = GitPlace.Known(@"D:\other", @"D:\other\.git");
+
+        var note = OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"D:\other\src", other);
+
+        Assert.Equal(@"Visual Studio has C:\src\app open; these results describe that copy, not D:\other.", note);
+    }
+
+    [Fact]
+    public void An_unrelated_folder_outside_git_gets_a_note()
+    {
+        var note = OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"D:\other", GitPlace.NotGit);
 
         Assert.Equal(@"Visual Studio has C:\src\app open; these results describe that copy, not D:\other.", note);
     }
 
     [Fact]
     public void Without_git_a_folder_under_the_solution_has_no_note()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", null, @"C:\sol\sub\deeper", null));
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", GitPlace.NotGit, @"C:\sol\sub\deeper", GitPlace.NotGit));
 
     [Fact]
     public void Without_git_the_solution_folder_itself_has_no_note()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", null, @"C:\sol", null));
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", GitPlace.NotGit, @"C:\sol", GitPlace.NotGit));
 
     [Fact]
     public void Without_git_a_sibling_with_the_same_prefix_gets_a_note()
-        => Assert.NotNull(OpenSolutionCopy.Compare(@"C:\sol", null, @"C:\sol2", null));
+        => Assert.NotNull(OpenSolutionCopy.Compare(@"C:\sol", GitPlace.NotGit, @"C:\sol2", GitPlace.NotGit));
 
     [Fact]
     public void Without_git_the_note_names_the_folders()
     {
-        var note = OpenSolutionCopy.Compare(@"C:\sol", null, @"D:\x", null);
+        var note = OpenSolutionCopy.Compare(@"C:\sol", GitPlace.NotGit, @"D:\x", GitPlace.NotGit);
 
         Assert.Equal(@"Visual Studio has C:\sol open; these results describe that copy, not D:\x.", note);
     }
 
     [Fact]
-    public void Git_in_the_solution_only_makes_a_folder_outside_it_another_copy()
-        => Assert.NotNull(OpenSolutionCopy.Compare(@"C:\src\app\src", Main, @"D:\plain", null));
+    public void A_folder_under_a_solution_outside_git_has_no_note_whatever_git_says_of_it()
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", GitPlace.NotGit, @"C:\sol\sub", MainPlace));
+
+    // Git gave no answer (missing, too slow): only folders with nothing in
+    // common are surely other copies.
+
+    [Fact]
+    public void When_git_did_not_answer_a_folder_under_the_solution_has_no_note()
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", MainPlace, @"C:\sol\sub", GitPlace.Unknown));
+
+    [Fact]
+    public void When_git_did_not_answer_a_folder_above_the_solution_has_no_note()
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol\app", GitPlace.Unknown, @"C:\sol", GitPlace.Unknown));
+
+    [Fact]
+    public void When_git_did_not_answer_for_the_solution_an_ancestor_has_no_note()
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src", GitPlace.Unknown, Main, MainPlace));
+
+    [Fact]
+    public void When_git_did_not_answer_a_disjoint_folder_gets_a_note()
+        => Assert.Equal(
+            @"Visual Studio has C:\sol open; these results describe that copy, not D:\x.",
+            OpenSolutionCopy.Compare(@"C:\sol", GitPlace.Unknown, @"D:\x", GitPlace.Unknown));
+
+    [Fact]
+    public void When_git_did_not_answer_for_a_disjoint_folder_the_note_names_the_folder_and_the_open_top_level()
+        => Assert.Equal(
+            @"Visual Studio has C:\src\app open; these results describe that copy, not C:\wt\app-feature\src.",
+            OpenSolutionCopy.Compare(@"C:\src\app\src", MainPlace, @"C:\wt\app-feature\src", GitPlace.Unknown));
 
     [Fact]
     public void Paths_differ_by_case_only_on_Windows()
-        => Assert.Null(OpenSolutionCopy.Compare(@"c:\SRC\App\src", "c:/src/APP", @"C:\Src\app", "C:/SRC/app"));
+        => Assert.Null(OpenSolutionCopy.Compare(
+            @"c:\SRC\App\src", GitPlace.Known("c:/src/APP", "c:/src/APP/.git"),
+            @"C:\Src\app", GitPlace.Known("C:/SRC/app", "C:/SRC/app/.GIT")));
 
     [Fact]
     public void Trailing_separators_and_slashes_do_not_make_a_copy()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app\src\", Main + @"\", Main + "/", Main));
-
-    [Fact]
-    public void Git_top_levels_with_forward_slashes_are_compared_as_paths()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\src\app", "C:/src/app", @"C:\src\app", "C:/src/app"));
+        => Assert.Null(OpenSolutionCopy.Compare(
+            @"C:\src\app\src\", GitPlace.Known(Main + @"\", MainRepo + @"\"),
+            Main + "/", GitPlace.Known(Main, MainRepo)));
 
     [Fact]
     public void A_drive_root_keeps_its_separator()
@@ -92,7 +152,28 @@ public sealed class OpenSolutionCopyTests
 
     [Fact]
     public void An_empty_path_is_not_compared()
-        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", Main, "  ", null));
+        => Assert.Null(OpenSolutionCopy.Compare(@"C:\sol", MainPlace, "  ", GitPlace.Unknown));
+
+    // No solution open: the package holds the profile folder as a placeholder.
+
+    [Fact]
+    public void The_placeholder_folder_is_no_open_solution()
+    {
+        Assert.Null(OpenSolutionCopy.OpenFolderOrNull(@"C:\Users\me", @"C:\Users\me"));
+        Assert.Null(OpenSolutionCopy.OpenFolderOrNull(@"c:/users/ME/", @"C:\Users\me"));
+    }
+
+    [Fact]
+    public void An_empty_folder_is_no_open_solution()
+    {
+        Assert.Null(OpenSolutionCopy.OpenFolderOrNull(null, @"C:\Users\me"));
+        Assert.Null(OpenSolutionCopy.OpenFolderOrNull("", @"C:\Users\me"));
+        Assert.Null(OpenSolutionCopy.OpenFolderOrNull("  ", @"C:\Users\me"));
+    }
+
+    [Fact]
+    public void Another_folder_is_the_open_solution()
+        => Assert.Equal(@"C:\src\app\src\", OpenSolutionCopy.OpenFolderOrNull(@"C:\src\app\src\", @"C:\Users\me"));
 
     // The registry puts the note in front of the result, once.
 
@@ -128,7 +209,7 @@ public sealed class OpenSolutionCopyTests
         return registry.InvokeAsync("probe", doc.RootElement.Clone(), CancellationToken.None, cwd);
     }
 
-    // These folders do not exist, so git is not asked and folders decide.
+    // These folders do not exist, so git cannot answer and folders decide.
     private const string NoSuchSolution = @"Z:\vsagentic-test-nowhere\solution";
 
     [Fact]
@@ -185,5 +266,26 @@ public sealed class OpenSolutionCopyTests
         var result = await Call(true, NoSuchSolution, NoSuchSolution, args);
 
         Assert.Equal("{\"ok\":true}", result.Text);
+    }
+
+    [Fact]
+    public async Task The_cache_runs_one_lookup_for_concurrent_callers_and_a_cancelled_wait_ends_early()
+    {
+        var cache = new GitPlaceCache();
+        var folder = System.IO.Path.GetTempPath();
+
+        var all = await Task.WhenAll(
+            cache.GetAsync(folder, CancellationToken.None),
+            cache.GetAsync(folder, CancellationToken.None),
+            cache.GetAsync(folder + "file.txt", CancellationToken.None));
+
+        // The file shares its folder's entry, so all three see the same answer.
+        Assert.Same(all[0], all[1]);
+        Assert.Same(all[0], all[2]);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        // An answer already there is returned even to a cancelled caller.
+        Assert.Same(all[0], await cache.GetAsync(folder, cancelled.Token));
     }
 }

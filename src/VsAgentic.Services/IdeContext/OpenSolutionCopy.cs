@@ -1,6 +1,6 @@
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using VsAgentic.Services.Services;
@@ -17,10 +17,51 @@ public interface IOpenSolutionSource
     string? OpenSolutionDirectory { get; }
 }
 
+/// <summary>What is known about a folder's git repository.</summary>
+public enum GitState
+{
+    /// <summary>Git answered: the folder is in no repository.</summary>
+    NotGit,
+
+    /// <summary>Git did not answer (missing, too slow, folder not there). Says nothing about the folder.</summary>
+    Unknown,
+
+    /// <summary>The folder is in a working tree of a repository.</summary>
+    Known,
+}
+
+/// <summary>The git working tree and repository of a folder.</summary>
+public sealed class GitPlace
+{
+    private GitPlace(GitState state, string? topLevel, string? commonDir)
+    {
+        State = state;
+        TopLevel = topLevel;
+        CommonDir = commonDir;
+    }
+
+    public GitState State { get; }
+
+    /// <summary>The root of the working tree (<c>git rev-parse --show-toplevel</c>); set when known.</summary>
+    public string? TopLevel { get; }
+
+    /// <summary>
+    /// The repository's own folder (<c>--git-common-dir</c>). Worktrees of one
+    /// repository share it; a submodule or a separate clone has its own.
+    /// </summary>
+    public string? CommonDir { get; }
+
+    public static GitPlace NotGit { get; } = new(GitState.NotGit, null, null);
+    public static GitPlace Unknown { get; } = new(GitState.Unknown, null, null);
+
+    public static GitPlace Known(string topLevel, string commonDir)
+        => new(GitState.Known, OpenSolutionCopy.Normalize(topLevel), OpenSolutionCopy.Normalize(commonDir));
+}
+
 /// <summary>
 /// Tells whether the agent works in the same copy of the code that Visual
-/// Studio has open. Two git worktrees of one repository are two copies, so
-/// the comparison is by git top-level, not by repository.
+/// Studio has open. Two git worktrees of one repository are two copies; a
+/// submodule or a clone inside the open folder is part of the open copy.
 /// </summary>
 public static class OpenSolutionCopy
 {
@@ -29,28 +70,55 @@ public static class OpenSolutionCopy
     /// open solution's copy.
     /// </summary>
     /// <param name="solutionDirectory">The open solution's folder.</param>
-    /// <param name="solutionTopLevel">Its git top-level, or null outside git.</param>
+    /// <param name="solutionGit">What is known of its repository.</param>
     /// <param name="path">The folder the agent works in, or a file it asked about.</param>
-    /// <param name="pathTopLevel">Its git top-level, or null outside git.</param>
-    public static string? Compare(
-        string solutionDirectory, string? solutionTopLevel, string path, string? pathTopLevel)
+    /// <param name="pathGit">What is known of its repository.</param>
+    public static string? Compare(string solutionDirectory, GitPlace solutionGit, string path, GitPlace pathGit)
     {
         var solution = Normalize(solutionDirectory);
         var other = Normalize(path);
         if (solution.Length == 0 || other.Length == 0) return null;
 
-        if (solutionTopLevel is { Length: > 0 } && pathTopLevel is { Length: > 0 })
+        var solutionName = solutionGit.State == GitState.Known ? solutionGit.TopLevel! : solution;
+        var otherName = pathGit.State == GitState.Known ? pathGit.TopLevel! : other;
+
+        if (solutionGit.State == GitState.Known && pathGit.State == GitState.Known)
         {
-            var a = Normalize(solutionTopLevel);
-            var b = Normalize(pathTopLevel);
-            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ? null : Note(a, b);
+            if (Same(solutionGit.TopLevel, pathGit.TopLevel)) return null;
+
+            // Another working tree of the repository: another copy, even one
+            // inside the open folder (a worktree under .claude\worktrees).
+            if (Same(solutionGit.CommonDir, pathGit.CommonDir)) return Note(solutionName, otherName);
+
+            // A separate repository: a submodule or a clone under the open
+            // folder belongs to the open copy, one elsewhere does not.
+            return IsSameOrUnder(other, solution) ? null : Note(solutionName, otherName);
         }
 
-        // Without git on one side only the folders are left. A worktree can
-        // sit inside the main copy, so this is the fallback, not the first test.
-        if (IsSameOrUnder(other, solution)) return null;
-        return Note(solutionTopLevel is { Length: > 0 } ? Normalize(solutionTopLevel) : solution,
-                    pathTopLevel is { Length: > 0 } ? Normalize(pathTopLevel) : other);
+        // Git did not answer for one of them: only folders that have nothing
+        // to do with each other are surely different copies.
+        if (solutionGit.State == GitState.Unknown || pathGit.State == GitState.Unknown)
+        {
+            return IsSameOrUnder(other, solution) || IsSameOrUnder(solution, other)
+                ? null
+                : Note(solutionName, otherName);
+        }
+
+        // Without git on one side only the folders are left.
+        return IsSameOrUnder(other, solution) ? null : Note(solutionName, otherName);
+    }
+
+    /// <summary>
+    /// The folder of the open solution, or null when none is open: the folder
+    /// is empty or is the placeholder the package uses while no solution is open.
+    /// </summary>
+    public static string? OpenFolderOrNull(string? folder, string noSolutionPlaceholder)
+    {
+        var normalized = Normalize(folder);
+        if (normalized.Length == 0) return null;
+        return string.Equals(normalized, Normalize(noSolutionPlaceholder), StringComparison.OrdinalIgnoreCase)
+            ? null
+            : folder;
     }
 
     public static string Note(string openCopy, string otherCopy)
@@ -76,6 +144,9 @@ public static class OpenSolutionCopy
         }
     }
 
+    private static bool Same(string? a, string? b)
+        => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     private static bool IsSameOrUnder(string path, string folder)
     {
         if (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)) return true;
@@ -85,39 +156,99 @@ public static class OpenSolutionCopy
 }
 
 /// <summary>
-/// Finds the git top-level of a folder. Asking git takes a process start, so
-/// the answers are kept for a while.
+/// Finds the git working tree and repository of a folder. Asking git takes a
+/// process start, so answers are kept; a failure only for a short time, since
+/// it may be a slow moment and says nothing about the folder. One lookup runs
+/// at a time per folder, however many calls ask.
 /// </summary>
-public sealed class GitTopLevelCache
+public sealed class GitPlaceCache
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly ConcurrentDictionary<string, (string? TopLevel, DateTime At)> _cache
-        = new(StringComparer.OrdinalIgnoreCase);
+    private sealed class Entry
+    {
+        public Task<GitPlace> Task = null!;
+        public DateTime ExpiresAt = DateTime.MaxValue;
+    }
 
-    /// <summary>The top-level of the repository or worktree holding the path, or null outside git.</summary>
-    public async Task<string?> GetAsync(string path, CancellationToken ct)
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _lock = new();
+
+    /// <summary>
+    /// The place of a folder, or of the folder of a file. The caller's token
+    /// ends the wait only; the lookup goes on for the next caller.
+    /// </summary>
+    public async Task<GitPlace> GetAsync(string path, CancellationToken ct)
     {
         var key = OpenSolutionCopy.Normalize(path);
-        if (key.Length == 0) return null;
-        if (_cache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < Lifetime)
-            return hit.TopLevel;
+        if (key.Length == 0) return GitPlace.Unknown;
+        if (!Directory.Exists(key))
+            key = Path.GetDirectoryName(key) is { Length: > 0 } parent ? parent : key;
 
-        // A file: ask from its folder.
-        var folder = key;
-        if (!Directory.Exists(folder))
-            folder = Path.GetDirectoryName(key) ?? key;
+        Task<GitPlace> task;
+        lock (_lock)
+        {
+            var now = DateTime.UtcNow;
+            if (!_entries.TryGetValue(key, out var entry) || entry.ExpiresAt <= now)
+            {
+                foreach (var stale in _entries.Where(e => e.Value.ExpiresAt <= now).Select(e => e.Key).ToList())
+                    _entries.Remove(stale);
 
-        var output = await GitReferences.RunAsync(
-            "git", folder, GitTimeout, ct, "rev-parse", "--show-toplevel").ConfigureAwait(false);
-        var top = output?.Trim();
-        if (string.IsNullOrEmpty(top)) top = null;
+                var created = new Entry();
+                var folder = key;
+                created.Task = Task.Run(() => LookUpAsync(folder));
+                _ = created.Task.ContinueWith(t =>
+                {
+                    var place = t.Status == TaskStatus.RanToCompletion ? t.Result : GitPlace.Unknown;
+                    lock (_lock)
+                        created.ExpiresAt = DateTime.UtcNow + (place.State == GitState.Unknown ? FailureLifetime : Lifetime);
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                _entries[key] = created;
+                entry = created;
+            }
+            task = entry.Task;
+        }
 
-        // A cancelled lookup says nothing about the folder.
-        if (!ct.IsCancellationRequested)
-            _cache[key] = (top, DateTime.UtcNow);
-        return top;
+        return await WithCancellation(task, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<GitPlace> LookUpAsync(string folder)
+    {
+        try
+        {
+            var run = await GitReferences.RunDetailedAsync(
+                "git", folder, GitTimeout, CancellationToken.None,
+                "rev-parse", "--show-toplevel", "--git-common-dir").ConfigureAwait(false);
+
+            if (!run.Completed) return GitPlace.Unknown;
+            if (run.ExitCode == GitReferences.NotARepositoryExitCode) return GitPlace.NotGit;
+            if (run.ExitCode != 0) return GitPlace.Unknown;
+
+            var lines = run.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length < 2) return GitPlace.Unknown;
+
+            // The common dir comes relative to the folder git ran in.
+            return GitPlace.Known(lines[0], Path.Combine(folder, lines[1].Replace('/', '\\')));
+        }
+        catch (Exception)
+        {
+            return GitPlace.Unknown;
+        }
+    }
+
+    private static async Task<T> WithCancellation<T>(Task<T> task, CancellationToken ct)
+    {
+        if (task.IsCompleted || !ct.CanBeCanceled) return await task.ConfigureAwait(false);
+
+        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (ct.Register(() => cancelled.TrySetResult(true)))
+        {
+            if (await Task.WhenAny(task, cancelled.Task).ConfigureAwait(false) != task)
+                throw new OperationCanceledException(ct);
+        }
+        return await task.ConfigureAwait(false);
     }
 }
 
@@ -128,7 +259,7 @@ public sealed class GitTopLevelCache
 internal sealed class OpenSolutionCopyChecker
 {
     private readonly IOpenSolutionSource _source;
-    private readonly GitTopLevelCache _git = new();
+    private readonly GitPlaceCache _git = new();
 
     public OpenSolutionCopyChecker(IOpenSolutionSource source) => _source = source;
 
@@ -137,18 +268,15 @@ internal sealed class OpenSolutionCopyChecker
     {
         if (_source.OpenSolutionDirectory is not { Length: > 0 } solution) return null;
 
-        string? solutionTop = null;
-        var solutionAsked = false;
-        foreach (var path in paths)
+        var candidates = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToList();
+        if (candidates.Count == 0) return null;
+
+        var solutionTask = _git.GetAsync(solution, ct);
+        foreach (var path in candidates)
         {
-            if (string.IsNullOrWhiteSpace(path)) continue;
-            if (!solutionAsked)
-            {
-                solutionTop = await _git.GetAsync(solution, ct).ConfigureAwait(false);
-                solutionAsked = true;
-            }
-            var top = await _git.GetAsync(path!, ct).ConfigureAwait(false);
-            if (OpenSolutionCopy.Compare(solution, solutionTop, path!, top) is { } note)
+            var place = await _git.GetAsync(path, ct).ConfigureAwait(false);
+            var solutionPlace = await solutionTask.ConfigureAwait(false);
+            if (OpenSolutionCopy.Compare(solution, solutionPlace, path, place) is { } note)
                 return note;
         }
         return null;

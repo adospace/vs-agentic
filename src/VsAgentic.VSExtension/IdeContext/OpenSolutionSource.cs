@@ -9,5 +9,8 @@ internal sealed class OpenSolutionSource : IOpenSolutionSource
 
     public OpenSolutionSource(Func<string?> directory) => _directory = directory;
 
-    public string? OpenSolutionDirectory => _directory();
+    // With no solution open the package holds the user's profile folder
+    // instead, which is no solution.
+    public string? OpenSolutionDirectory => OpenSolutionCopy.OpenFolderOrNull(
+        _directory(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 }

@@ -623,6 +623,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _options = options.Value;
         WorkingDirectory = _options.WorkingDirectory;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _largeContext.Threshold = _options.LargeContextWarningTokens;
 
         outputListener.StepStarted += OnStepStarted;
         outputListener.StepUpdated += OnStepUpdated;
@@ -800,6 +801,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             AddTurnChangesCard();
             PinQuestionOfLastAnswer();
             TurnEnded?.Invoke();
+            EvaluateLargeContext();
             RequestScroll();
         });
     }
@@ -1469,6 +1471,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (prompt is IQueuedPrompt fresh && _sinceLastAnswer?.Elapsed < PromptHold)
             fresh.HoldInput(PromptHold);
         ActiveBanner = prompt;
+        // A prompt has the place; the large context strip comes back when it closes.
+        LargeContextBanner = null;
     }
 
     /// <summary>Takes the answered or dismissed prompt down and shows the next
@@ -1476,7 +1480,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private void ShowNextPrompt()
     {
         ActiveBanner = null;
-        if (_waitingPrompts.Count == 0) return;
+        if (_waitingPrompts.Count == 0)
+        {
+            EvaluateLargeContext();
+            return;
+        }
 
         var next = _waitingPrompts[0];
         _waitingPrompts.RemoveAt(0);
@@ -1594,6 +1602,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         var sessionId = ActiveSessionId;
 
         if (store is null || folder is null || !sessionId.HasValue) return;
+
+        await RestoreLargeContextStateAsync();
 
         try
         {
@@ -2099,6 +2109,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     AddTurnChangesCard();
                     PinQuestionOfLastAnswer();
                     TurnEnded?.Invoke();
+                    EvaluateLargeContext();
                 }
             }
             RequestScroll();

@@ -119,12 +119,33 @@ public static class ChatHandoff
              + note.Trim();
     }
 
+    /// <summary>
+    /// The title of the new chat: "Continued: " and the old title as one short
+    /// line. Set as the chat's own title, so it is not generated from the long
+    /// first message.
+    /// </summary>
+    public static string ContinuedTitle(string? sourceTitle)
+    {
+        var line = OneLine(sourceTitle);
+        return line.Length == 0 ? "Continued chat" : "Continued: " + line;
+    }
+
     // The title as one short line in quotes; a chat that has none is "the previous chat".
     private static string Quote(string? title)
     {
-        var line = Regex.Replace(title ?? "", @"\s+", " ").Trim().Replace("\"", "'");
-        if (line.Length == 0) return "the previous chat";
-        if (line.Length > 80) line = line.Substring(0, 79).TrimEnd() + "\u2026";
-        return "\"" + line + "\"";
+        var line = OneLine(title);
+        return line.Length == 0 ? "the previous chat" : "\"" + line.Replace("\"", "'") + "\"";
+    }
+
+    // One line of at most 80 characters, cut with an ellipsis. The cut never
+    // falls inside a surrogate pair.
+    private static string OneLine(string? text)
+    {
+        var line = Regex.Replace(text ?? "", @"\s+", " ").Trim();
+        if (line.Length <= 80) return line;
+
+        var cut = 79;
+        if (char.IsHighSurrogate(line[cut - 1])) cut--;
+        return line.Substring(0, cut).TrimEnd() + "\u2026";
     }
 }

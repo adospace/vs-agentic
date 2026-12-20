@@ -870,11 +870,12 @@ public partial class ChatSessionControl : UserControl
     /// The new chat of a handoff: takes the old chat's model and sends the
     /// handoff note as its first message.
     /// </summary>
-    public void StartFromHandoff(HandoffChatRequest request)
+    public Task StartFromHandoffAsync(HandoffChatRequest request)
     {
-        if (DataContext is not ChatSessionViewModel vm) return;
+        if (DataContext is not ChatSessionViewModel vm)
+            throw new InvalidOperationException("The new chat is not ready.");
 
-        _ = vm.StartFromHandoffAsync(request);
+        return vm.StartFromHandoffAsync(request);
     }
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)

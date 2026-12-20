@@ -101,6 +101,30 @@ public class ChatHandoffTests
         Assert.StartsWith("This chat continues the previous chat,", ChatHandoff.FirstMessage("n", title));
 
     [Fact]
+    public void ContinuedTitle_PrefixesTheOldTitleOnOneLine() =>
+        Assert.Equal("Continued: Fix the login bug", ChatHandoff.ContinuedTitle("  Fix the\nlogin   bug "));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public void ContinuedTitle_WithoutATitle_IsPlain(string? title) =>
+        Assert.Equal("Continued chat", ChatHandoff.ContinuedTitle(title));
+
+    [Fact]
+    public void LongTitle_IsNeverCutInsideASurrogatePair()
+    {
+        // 78 letters, then a pair that would straddle the cut at 79.
+        var title = new string('a', 78) + "\U0001F600\U0001F600 tail";
+        foreach (var text in new[] { ChatHandoff.ContinuedTitle(title), ChatHandoff.FirstMessage("n", title) })
+        {
+            for (var i = 0; i < text.Length; i++)
+                if (char.IsHighSurrogate(text[i]))
+                    Assert.True(i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]));
+            Assert.DoesNotContain("tail", text.Split('\n')[0]);
+        }
+    }
+
+    [Fact]
     public void FirstMessage_LongTitle_IsCutToOneLine()
     {
         var message = ChatHandoff.FirstMessage("n", new string('a', 200) + "\nsecond line");

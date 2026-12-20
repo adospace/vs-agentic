@@ -64,6 +64,7 @@ internal sealed class HandoffNoteDialog : DialogWindow
         _hint.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
 
         _start = MakeButton("_Start", (_, _) => Accept());
+        _start.ToolTip = "Start (Ctrl+Enter)";
         _start.IsDefault = false;
         var cancel = MakeButton("Cancel", (_, _) => Close());
         cancel.IsCancel = true;
@@ -84,6 +85,18 @@ internal sealed class HandoffNoteDialog : DialogWindow
         root.Children.Add(bar);
         root.Children.Add(_text);
         Content = root;
+
+        // Enter in the text adds a line, so Start has its own shortcut.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter
+                && (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0
+                && _start.IsEnabled)
+            {
+                e.Handled = true;
+                Accept();
+            }
+        };
 
         Refresh();
         Loaded += (_, _) =>
@@ -106,6 +119,9 @@ internal sealed class HandoffNoteDialog : DialogWindow
             Margin = new Thickness(8, 0, 0, 0),
             Padding = new Thickness(10, 0, 10, 0),
         };
+        // The Visual Studio button style, which follows the theme; a plain
+        // WPF button stays light in the dark theme.
+        button.SetResourceReference(FrameworkElement.StyleProperty, Microsoft.VisualStudio.Shell.VsResourceKeys.ButtonStyleKey);
         button.Click += click;
         return button;
     }

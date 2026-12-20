@@ -68,7 +68,6 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     // still being opened.
     private readonly Dictionary<string, ChatSessionToolWindow> _chatWindows = new();
     private string? _lastActiveSessionId;
-    private Action<ChatSessionControl>? _pendingDelivery;
 
     public static bool IsLoaded => _instance is not null;
 
@@ -887,21 +886,50 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (_instance is null) return;
 
         await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
-        _instance._pendingDelivery = delivery;
 
         var sessions = _instance._sessionListViewModel;
         if (_instance._lastActiveSessionId is { } id &&
             _instance._chatWindows.ContainsKey(id) &&
             sessions?.Sessions.FirstOrDefault(s => s.Id == id) is { } session)
         {
+            _instance._pendingDeliveries[session.Id] = new PendingDelivery(chat => { delivery(chat); return Task.CompletedTask; });
             await OpenOrActivateSessionAsync(session);
         }
         else if (sessions is not null)
         {
-            // Opens through SessionOpenRequested, which delivers the context
-            // once the window is up.
-            await sessions.NewSessionAsync();
+            // A session of its own, so the delivery waits for this window and
+            // no other. It is opened here, and the delivery runs once the
+            // window is up.
+            var created = await sessions.CreateSessionAsync();
+            _instance._pendingDeliveries[created.Id] = new PendingDelivery(chat => { delivery(chat); return Task.CompletedTask; });
+            await OpenOrActivateSessionAsync(created, waitForGate: true);
         }
+    }
+
+    /// <summary>
+    /// Work to do in one chat window as soon as it is up, with the answer to
+    /// whoever waits for it. Kept per session id: a window that opens for
+    /// something else never takes it.
+    /// </summary>
+    private sealed class PendingDelivery
+    {
+        public PendingDelivery(Func<ChatSessionControl, Task> deliver) => Deliver = deliver;
+
+        public Func<ChatSessionControl, Task> Deliver { get; }
+
+        public TaskCompletionSource<bool> Done { get; } =
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private readonly Dictionary<string, PendingDelivery> _pendingDeliveries = new();
+
+    /// <summary>The window will not come up: whoever waits for the delivery is told, and it is dropped.</summary>
+    private void FailPendingDelivery(string sessionId, string reason)
+    {
+        if (!_pendingDeliveries.TryGetValue(sessionId, out var pending)) return;
+
+        _pendingDeliveries.Remove(sessionId);
+        pending.Done.TrySetException(new InvalidOperationException(reason));
     }
 
     /// <summary>
@@ -928,22 +956,55 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (_sessionListViewModel is not { } sessions)
             throw new InvalidOperationException("The session list is not ready.");
 
-        _pendingDelivery = chat => chat.StartFromHandoff(request);
-        await sessions.NewSessionAsync();
+        // The delivery is tied to this session's id, so no other window takes it
+        // and it is not lost when another chat is opening.
+        var session = await sessions.CreateSessionAsync();
+        var pending = new PendingDelivery(chat => chat.StartFromHandoffAsync(request));
+        _pendingDeliveries[session.Id] = pending;
+        try
+        {
+            await OpenOrActivateSessionAsync(session, waitForGate: true);
+
+            var finished = await Task.WhenAny(pending.Done.Task, Task.Delay(HandoffStartTimeout));
+            if (finished != pending.Done.Task)
+                throw new TimeoutException("The new chat did not start in time.");
+
+            await pending.Done.Task;
+        }
+        finally
+        {
+            if (_pendingDeliveries.TryGetValue(session.Id, out var left) && ReferenceEquals(left, pending))
+                _pendingDeliveries.Remove(session.Id);
+        }
     }
+
+    private static readonly TimeSpan HandoffStartTimeout = TimeSpan.FromSeconds(30);
 
     private void DeliverPendingEditorContext(string sessionId)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
 
-        if (_pendingDelivery is not { } delivery ||
+        if (!_pendingDeliveries.TryGetValue(sessionId, out var pending) ||
             !_chatWindows.TryGetValue(sessionId, out var window))
         {
             return;
         }
 
-        _pendingDelivery = null;
-        delivery(window.ChatControl);
+        _pendingDeliveries.Remove(sessionId);
+        _ = RunDeliveryAsync(pending, window.ChatControl);
+    }
+
+    private static async Task RunDeliveryAsync(PendingDelivery pending, ChatSessionControl chat)
+    {
+        try
+        {
+            await pending.Deliver(chat);
+            pending.Done.TrySetResult(true);
+        }
+        catch (Exception ex)
+        {
+            pending.Done.TrySetException(ex);
+        }
     }
 
     private const int MaxLineTextLength = 2000;
@@ -1001,7 +1062,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private static string? Usable(string? text) =>
         string.IsNullOrWhiteSpace(text) || text!.Length > MaxLineTextLength ? null : text;
 
-    private static async Task OpenOrActivateSessionAsync(SessionInfo session)
+    // waitForGate: the open carries work that must not be lost, so it waits for
+    // the window that is opening now instead of being dropped as a repeated click.
+    private static async Task OpenOrActivateSessionAsync(SessionInfo session, bool waitForGate = false)
     {
         if (_instance is null) return;
 
@@ -1035,8 +1098,15 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // Serialize with a gate so we never create multiple windows concurrently
         // (concurrent WebView2 init deadlocks the UI thread).
         // Use WaitAsync(0) to drop rapid clicks rather than queue them up.
-        if (!await _openSessionGate.WaitAsync(0))
+        if (waitForGate)
+        {
+            await _openSessionGate.WaitAsync();
+        }
+        else if (!await _openSessionGate.WaitAsync(0))
+        {
+            _instance.FailPendingDelivery(session.Id, "Another chat window was opening.");
             return;
+        }
 
         try
         {
@@ -1143,6 +1213,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     // remove from the session map so re-opening creates a fresh one.
                     chatWindow.Closed += () =>
                     {
+                        _instance?.FailPendingDelivery(session.Id, "The new chat was closed before it started.");
                         _instance?._sessionWindowMap.Remove(session.Id);
                         _instance?._chatWindows.Remove(session.Id);
                         if (_instance?._lastActiveSessionId == session.Id)
@@ -1169,6 +1240,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         finally
         {
             _openSessionGate.Release();
+
+            // Nothing is left to deliver when the window came up; this is for
+            // an open that failed on the way.
+            _instance.FailPendingDelivery(session.Id, "The new chat window did not open.");
         }
     }
 

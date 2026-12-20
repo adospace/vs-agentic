@@ -1483,8 +1483,14 @@ function absorbPendingText() {
     if (!_pendingText) return;
     var text = _pendingText;
     _pendingText = null;
-    if (!_activityGroup) _activityGroup = _turnRow = createActivityGroup(text);
+    if (!_activityGroup) _activityGroup = rememberTurnRow(createActivityGroup(text));
     _activityGroup.querySelector('.activity-items').appendChild(text);
+}
+
+// A row of the prompt's, unless it is a check's: those keep to their block.
+function rememberTurnRow(row) {
+    if (!_checkBlock) _turnRow = row;
+    return row;
 }
 
 // Text is standing in the open if it is not in a row yet.
@@ -1497,16 +1503,19 @@ function isStanding(el) {
 function foldReply() {
     var text = _replyToFold;
     _replyToFold = null;
-    if (!isStanding(text)) return;
-    if (_pendingText === text) _pendingText = null;
-    if (_turnReply === text) _turnReply = null;
     var row = _activityGroup || _turnRow;
-    if (!row) row = _turnRow = createActivityGroup(text);
-    var items = row.querySelector('.activity-items');
-    var waiting = items.querySelector(':scope > .msg-notice.after-reply');
-    items.insertBefore(text, waiting);
-    var notices = items.querySelectorAll(':scope > .msg-notice.after-reply');
-    for (var i = 0; i < notices.length; i++) notices[i].classList.remove('after-reply');
+    var items = row ? row.querySelector('.activity-items') : null;
+    var waiting = items ? items.querySelectorAll(':scope > .msg-notice.after-reply') : [];
+    if (isStanding(text)) {
+        if (_pendingText === text) _pendingText = null;
+        if (_turnReply === text) _turnReply = null;
+        if (!row) {
+            row = _turnRow = createActivityGroup(text);
+            items = row.querySelector('.activity-items');
+        }
+        items.insertBefore(text, waiting[0] || null);
+    }
+    for (var i = 0; i < waiting.length; i++) waiting[i].classList.remove('after-reply');
 }
 
 // The end of a subagent or command that ran in the background. The line for
@@ -1521,6 +1530,9 @@ function isTaskEndNotice(type, data) {
 // tools; the header counts it among the tasks that ended. False when there is
 // no row to put it in.
 function addTaskEndToRow(div, data) {
+    // A check keeps its block; the line stands, and the turn after it opens a
+    // block of its own as before.
+    if (_checkBlock) return false;
     var running = !!_activityGroup;
     // Text of the turn that is still open, or, once it closed, its reply. A
     // restored session closes no turns, so both cases come here.
@@ -1562,17 +1574,26 @@ function addTaskEndToRow(div, data) {
 // The turn a background task's end starts goes on in the row of the prompt.
 // Whichever comes first, the mark or the line for the end, the turn shows
 // that the reply before it was not the last word.
+// False when there is nothing of the prompt's to go on in: the caller then
+// opens a block for the turn, as for any other task.
 function resumeTurnRow() {
+    if (_checkBlock) return false;
     if (!_replyToFold) _replyToFold = _pendingText || (isStanding(_turnReply) ? _turnReply : null);
+    if (!_activityGroup && !_turnRow && !isStanding(_replyToFold)) {
+        _replyToFold = null;
+        return false;
+    }
     foldReply();
-    if (_activityGroup || !_turnRow) return;
-    _activityGroup = _turnRow;
-    _activityGroup.classList.add('running');
+    if (!_activityGroup) {
+        _activityGroup = _turnRow;
+        _activityGroup.classList.add('running');
+    }
+    return true;
 }
 
 function addToActivityGroup(div, type, data, group) {
     if (!group) {
-        if (!_activityGroup) _activityGroup = _turnRow = createActivityGroup();
+        if (!_activityGroup) _activityGroup = rememberTurnRow(createActivityGroup());
         group = _activityGroup;
     }
 
@@ -1709,7 +1730,8 @@ function closeActivityGroup() {
     // Whatever text is standing outside at this point is the reply the turn
     // ended on, and stays where the user can read it. Called again at the end
     // of a turn already closed, so only text that stands replaces it.
-    if (_pendingText) _turnReply = _pendingText;
+    // A check's reply is the check's.
+    if (_pendingText && !_checkBlock) _turnReply = _pendingText;
     _pendingText = null;
     if (!_activityGroup) return;
     var group = _activityGroup;
@@ -2179,10 +2201,9 @@ function placeMessage(div, type, data) {
     if (data.ParentId) {
         addSubagentStep(div, type, data);
         maybeScrollToBottom();
-    } else if (isCheckMark(type, data) && data.TaskStepId) {
+    } else if (isCheckMark(type, data) && data.TaskStepId && resumeTurnRow()) {
         // A turn the end of a background task started: it goes on in the
         // prompt's row. The mark is not shown; the line for the end is there.
-        resumeTurnRow();
     } else if (isCheckMark(type, data)) {
         // The notice is not shown; the check's block says it all.
         closeActivityGroup();
@@ -2213,6 +2234,7 @@ function placeMessage(div, type, data) {
         // boundary like a prompt. Close the row so that what follows does not
         // fold into it, and leave the notice standing.
         closeActivityGroup();
+        forgetTurn();
         endCheck();
         _container.appendChild(div);
         maybeScrollToBottom();

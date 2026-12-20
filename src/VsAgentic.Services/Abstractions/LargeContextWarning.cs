@@ -49,6 +49,16 @@ public sealed class LargeContextWarning
         return _dismissedAt is not { } at || context >= at + ReappearStep;
     }
 
+    /// <summary>
+    /// The conversation starts over (/clear): the first turn's context and an
+    /// earlier "Not now" no longer apply. "Don't ask again" stays.
+    /// </summary>
+    public void Reset()
+    {
+        FirstTurnContext = null;
+        _dismissedAt = null;
+    }
+
     /// <summary>"Not now": hide the strip until the context grows by <see cref="ReappearStep"/>.</summary>
     public void Dismiss(long context) => _dismissedAt = context;
 

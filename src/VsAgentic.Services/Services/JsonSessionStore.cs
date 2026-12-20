@@ -146,6 +146,31 @@ public class JsonSessionStore : ISessionStore
         }
     }
 
+    public async Task ModifySessionAsync(string folderPath, int sessionId, Action<SessionEntry> change)
+    {
+        var semaphore = GetLock(folderPath);
+        await semaphore.WaitAsync();
+        try
+        {
+            var indexPath = GetSessionIndexPath(folderPath);
+            var index = await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
+
+            var entry = index.Find(s => s.Id == sessionId);
+            if (entry is null) return;
+
+            change(entry);
+            await WriteJsonAsync(indexPath, index);
+
+            var sessionPath = Path.Combine(GetSessionDir(folderPath, sessionId), "session.json");
+            if (File.Exists(sessionPath))
+                await WriteJsonAsync(sessionPath, entry);
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+    }
+
     public async Task DeleteSessionAsync(string folderPath, int sessionId)
     {
         var semaphore = GetLock(folderPath);

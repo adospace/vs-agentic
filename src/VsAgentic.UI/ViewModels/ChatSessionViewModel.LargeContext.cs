@@ -43,7 +43,29 @@ public partial class ChatSessionViewModel
     {
         _largeContext.Threshold = tokens;
         NotifyContextLargeChanged();
-        if (!_largeContext.IsLarge(Usage.ContextTokens)) LargeContextBanner = null;
+        // A lowered threshold may put an idle chat above it: look once now
+        // rather than at the next turn end.
+        EvaluateLargeContext();
+    }
+
+    // The context reading changes after the turn that caused it ends (the CLI
+    // reports the size after a compaction late, and /clear resets it), so the
+    // strip goes as soon as the context is no longer large. Hiding is always
+    // safe; showing happens only in EvaluateLargeContext.
+    partial void OnUsageChanged(SessionUsage value)
+    {
+        if (LargeContextBanner is not null && !IsContextLarge) LargeContextBanner = null;
+    }
+
+    // A compaction ran in the running turn. The context shrinks after the
+    // turn ends, so the turn's own end must not show the strip on the old size.
+    private bool _compactedInTurn;
+
+    /// <summary>The turn starts: the strip goes and does not stay up through it.</summary>
+    private void OnLargeContextTurnStarted()
+    {
+        _compactedInTurn = false;
+        LargeContextBanner = null;
     }
 
     private void NotifyContextLargeChanged()
@@ -59,7 +81,24 @@ public partial class ChatSessionViewModel
     /// </summary>
     private void EvaluateLargeContext()
     {
+        // Never while a turn runs.
+        if (IsBusy || _inUnsolicitedTurn)
+        {
+            LargeContextBanner = null;
+            return;
+        }
+
         var context = Usage.ContextTokens;
+
+        // This turn compacted: the reading still shows the size before. The
+        // next turn end looks at the real one.
+        if (_compactedInTurn)
+        {
+            _compactedInTurn = false;
+            LargeContextBanner = null;
+            return;
+        }
+
         RecordFirstTurnContext(context);
 
         var promptOpen = ActiveBanner is PermissionBannerViewModel or QuestionCardViewModel
@@ -101,9 +140,22 @@ public partial class ChatSessionViewModel
     private void RecordFirstTurnContext(long context)
     {
         if (_largeContext.FirstTurnContext is not null || context <= 0) return;
-        if (Items.Count(i => i.Type == ChatItemType.User) != 1) return;
+        if (!_measureNextTurn && Items.Count(i => i.Type == ChatItemType.User) != 1) return;
 
+        _measureNextTurn = false;
         _largeContext.FirstTurnContext = context;
+        PersistLargeContextState();
+    }
+
+    // After /clear the conversation starts over, so the next turn is the new
+    // first one.
+    private bool _measureNextTurn;
+
+    private void ResetLargeContextStart()
+    {
+        _largeContext.Reset();
+        _measureNextTurn = true;
+        LargeContextBanner = null;
         PersistLargeContextState();
     }
 
@@ -134,12 +186,13 @@ public partial class ChatSessionViewModel
         {
             try
             {
-                var index = await store.GetSessionIndexAsync(folder);
-                var entry = index.FirstOrDefault(e => e.Id == sessionId.Value);
-                if (entry is null) return;
-                entry.LargeContextWarningOff = off;
-                entry.FirstTurnContextTokens = first;
-                await store.UpdateSessionAsync(folder, entry);
+                // Changes only its own fields, under the store's lock: the
+                // history and title writers run at the same time.
+                await store.ModifySessionAsync(folder, sessionId.Value, entry =>
+                {
+                    entry.LargeContextWarningOff = off;
+                    entry.FirstTurnContextTokens = first;
+                });
             }
             catch { /* best effort */ }
         });

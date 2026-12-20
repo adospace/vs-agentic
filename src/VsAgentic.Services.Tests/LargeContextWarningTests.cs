@@ -1,3 +1,6 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
 using VsAgentic.Services.Abstractions;
 using Xunit;
 
@@ -85,6 +88,47 @@ public class LargeContextWarningTests
         var w = new LargeContextWarning { Threshold = 150_000 };
         Assert.Null(w.Factor(182_000));
         Assert.Equal("This chat is large (182k). Every step now re-reads all of it.", w.Message(182_000));
+    }
+
+    [Fact]
+    public void Reset_ForgetsFirstTurnAndNotNow_KeepsDisabledForChat()
+    {
+        var w = Make();
+        w.DisabledForChat = true;
+        w.Dismiss(160_000);
+        w.Reset();
+        Assert.Null(w.FirstTurnContext);
+        Assert.Null(w.Factor(182_000));
+        Assert.True(w.DisabledForChat);
+
+        w.DisabledForChat = false;
+        Assert.True(Show(w, 160_000));
+    }
+
+    [Fact]
+    public async Task ModifySession_ChangesOnlyItsFields_ConcurrentWritersDoNotUndoEachOther()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "vsagentic-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new VsAgentic.Services.Services.JsonSessionStore(dir);
+            var created = await store.CreateSessionAsync("C:\\work", "Chat");
+
+            await Task.WhenAll(
+                store.ModifySessionAsync("C:\\work", created.Id, e => e.FirstTurnContextTokens = 20_000),
+                store.ModifySessionAsync("C:\\work", created.Id, e => e.LargeContextWarningOff = true),
+                store.ModifySessionAsync("C:\\work", created.Id, e => e.Title = "Renamed"));
+            await store.ModifySessionAsync("C:\\work", created.Id + 99, e => e.Title = "Missing");
+
+            var entry = Assert.Single(await store.GetSessionIndexAsync("C:\\work"));
+            Assert.Equal(20_000, entry.FirstTurnContextTokens);
+            Assert.True(entry.LargeContextWarningOff);
+            Assert.Equal("Renamed", entry.Title);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

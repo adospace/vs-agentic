@@ -14,6 +14,7 @@
     --accent: #569cd6;
     --success: #4ec9b0;
     --error: #f44747;
+    --warning: #e5a50a;
     --info: #808080;
     --prompt-bg: #202830;
     --prompt-border: #3d4b59;
@@ -462,6 +463,16 @@ body::after {
     color: var(--text-muted);
     font-style: italic;
 }
+
+/* The running subagent's context, before its summary. Amber from the large
+   context threshold. */
+.toolstep-context {
+    flex: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.toolstep-context.large { color: var(--warning); }
 
 /* "Run in background" on a step whose command or subagent still holds the
    turn. Shaped like the mark it turns into. */
@@ -2264,7 +2275,30 @@ function setStepProgress(id, text) {
         setActivityDetail(group, text);
 }
 
+// The context of a running subagent, after each of its steps. Dropped with the
+// progress line; the step's title carries the peak from then on.
+function setStepContext(id, text, large) {
+    var el = document.getElementById('msg-' + id);
+    if (!el || !text) return;
+    var header = el.querySelector('.toolstep-header');
+    if (!header) return;
+    if (el.dataset.status !== 'Pending' && !header.querySelector('.toolstep-bg-Running')) return;
+
+    var ctx = header.querySelector('.toolstep-context');
+    if (!ctx) {
+        ctx = document.createElement('span');
+        ctx.className = 'toolstep-context';
+        header.insertBefore(ctx, header.querySelector('.toolstep-progress'));
+    }
+    ctx.textContent = 'Context ' + text;
+    ctx.title = large ? 'The subagent\u2019s context is large: each of its steps re-reads all of it'
+                      : 'The subagent\u2019s current context';
+    ctx.classList.toggle('large', !!large);
+}
+
 function removeStepProgress(el) {
+    var ctx = el.querySelector('.toolstep-header .toolstep-context');
+    if (ctx) ctx.remove();
     var line = el.querySelector('.toolstep-header .toolstep-progress');
     if (!line) return;
     line.remove();

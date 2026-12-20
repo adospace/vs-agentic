@@ -655,6 +655,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
         chatService.PromptSuggested += OnChatServicePromptSuggested;
         chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
+        chatService.SubagentContextChanged += OnChatServiceSubagentContextChanged;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
 
@@ -867,6 +868,19 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             foreach (var row in BackgroundTaskItems)
                 if (row.Id == taskId) row.Summary = summary;
         });
+    }
+
+    /// <summary>
+    /// A running subagent's context on its Agent step. Arguments: the step id,
+    /// the context as text ("182k") and whether it is at or above the large
+    /// context threshold. Not saved: the step's title keeps the peak.
+    /// </summary>
+    public event Action<string, string, bool>? MessageContextSet;
+
+    private void OnChatServiceSubagentContextChanged(string stepId, long tokens)
+    {
+        Dispatch(() =>
+            MessageContextSet?.Invoke(stepId, UsagePanelText.Tokens(tokens), _largeContext.IsLarge(tokens)));
     }
 
     /// <summary>
@@ -2615,6 +2629,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
                 _chatService.PromptSuggested -= OnChatServicePromptSuggested;
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
+                _chatService.SubagentContextChanged -= OnChatServiceSubagentContextChanged;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
             }

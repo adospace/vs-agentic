@@ -709,6 +709,17 @@ public partial class ChatWebView : UserControl
             $"setStepProgress({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(summary)})");
     }
 
+    /// <summary>
+    /// Shows the context of the subagent of an Agent step ("Context 182k"),
+    /// amber when <paramref name="large"/>. The page drops it when the
+    /// subagent ends; the step's title keeps the peak.
+    /// </summary>
+    public Task SetStepContextAsync(string id, string context, bool large)
+    {
+        return ExecuteOrQueueAsync(
+            $"setStepContext({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(context)}, {(large ? "true" : "false")})");
+    }
+
     public Task SetBodyAsync(string id, string body, OutputBodyMode bodyMode)
     {
         return ExecuteOrQueueAsync(

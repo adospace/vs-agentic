@@ -1602,6 +1602,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     }
 
     public event Action<string, string, string>? TaskProgressSummary;
+    public event Action<string, long>? SubagentContextChanged;
 
     // A running subagent reports progress after each tool call it makes, and
     // about every 30 seconds with a summary as well (asked for in
@@ -1612,6 +1613,17 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         var summary = CliProcessInfo.ReadString(evt, "summary");
         var taskId = CliProcessInfo.ReadString(evt, "task_id");
         var toolUseId = CliProcessInfo.ReadString(evt, "tool_use_id");
+
+        // Each report carries the subagent's context (usage.total_tokens);
+        // the summary only every 30 seconds.
+        if (toolUseId is not null && SubagentLabel.ReadContext(evt) is { } context)
+        {
+            var label = _subagents.TryGetValue(toolUseId, out var subagent) ? subagent.AgentLabel : null;
+            label?.NoteContext(context);
+            try { SubagentContextChanged?.Invoke(toolUseId, context); }
+            catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] SubagentContextChanged handler threw"); }
+        }
+
         if (string.IsNullOrWhiteSpace(summary) || taskId is null || toolUseId is null) return;
 
         _logger.LogInformation("[ClaudeCli] Task {Id} progress: {Summary}", taskId, summary);

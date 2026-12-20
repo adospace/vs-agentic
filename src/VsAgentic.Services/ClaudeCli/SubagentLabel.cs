@@ -33,6 +33,43 @@ internal sealed class SubagentLabel
     public long? Tokens { get; private set; }
     public long? DurationMs { get; private set; }
 
+    /// <summary>The subagent's context at its latest step; falls after it compacts.</summary>
+    public long? Context { get; private set; }
+
+    /// <summary>
+    /// The largest context the subagent reached. Every model call re-reads the
+    /// context, so this is what drove the cost, not the size at the end.
+    /// </summary>
+    public long? PeakContext { get; private set; }
+
+    /// <summary>
+    /// Takes the subagent's context from a progress report. Returns true when
+    /// it changed. A report without a context (null or not above zero) is
+    /// ignored, so a missing <c>usage</c> never zeroes what was seen.
+    /// </summary>
+    public bool NoteContext(long? tokens)
+    {
+        if (tokens is not > 0) return false;
+        var changed = Context != tokens;
+        Context = tokens;
+        if (PeakContext is null || tokens > PeakContext) PeakContext = tokens;
+        return changed;
+    }
+
+    /// <summary>
+    /// The subagent's context out of a <c>system/task_progress</c> event:
+    /// <c>usage.total_tokens</c> (CLI 2.1.353). Null when the event has none.
+    /// </summary>
+    public static long? ReadContext(JsonElement taskProgress)
+    {
+        if (taskProgress.ValueKind != JsonValueKind.Object
+            || !taskProgress.TryGetProperty("usage", out var usage)
+            || usage.ValueKind != JsonValueKind.Object)
+            return null;
+        var tokens = ReadLong(usage, "total_tokens");
+        return tokens > 0 ? tokens : null;
+    }
+
     /// <summary>
     /// Takes the model from a message of the subagent. Returns true when that
     /// changed the header. Only the first model counts: a later message on a
@@ -73,6 +110,10 @@ internal sealed class SubagentLabel
         if (AgentType is not null) sb.Append(Separator).Append(AgentType);
         if (Model is not null) sb.Append(Separator).Append(ClaudeModelCatalog.DisplayNameFor(Model));
         if (Tokens is not null) sb.Append(Separator).Append(FormatTokens(Tokens.Value)).Append(" tokens");
+        // With the totals, so only once the subagent has ended: while it runs
+        // the step shows the current context beside the header.
+        if (Tokens is not null && PeakContext is not null)
+            sb.Append(Separator).Append("peak context ").Append(FormatTokens(PeakContext.Value));
         if (DurationMs is not null) sb.Append(Separator).Append(FormatDuration(DurationMs.Value));
         return sb.ToString();
     }

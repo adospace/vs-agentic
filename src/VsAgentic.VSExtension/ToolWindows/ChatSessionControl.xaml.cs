@@ -279,6 +279,9 @@ public partial class ChatSessionControl : UserControl
         // not by WPF; the page relays them.
         ChatWebView.ZoomChangeRequested += OnZoomChangeRequested;
 
+        // The same for the default keys of the extension's keyboard commands.
+        ChatWebView.ShortcutRequested += OnShortcutRequested;
+
         // The "Run in background" button on a running step.
         ChatWebView.MoveToBackgroundRequested += OnMoveToBackgroundRequested;
 
@@ -454,6 +457,7 @@ public partial class ChatSessionControl : UserControl
         VSColorTheme.ThemeChanged -= OnThemeChanged;
         ChatZoom.Changed -= OnZoomChanged;
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
+        ChatWebView.ShortcutRequested -= OnShortcutRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
@@ -955,6 +959,24 @@ public partial class ChatSessionControl : UserControl
     public void FindNext(int direction) => _ = ChatWebView.FindNextAsync(direction);
 
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
+
+    /// <summary>
+    /// Runs a keyboard command whose default key was pressed in the transcript,
+    /// where Visual Studio does not see it.
+    /// </summary>
+    private void OnShortcutRequested(string name)
+    {
+        Func<Task>? command = name switch
+        {
+            "goToChat" => VsAgenticPackage.GoToChatAsync,
+            "newSession" => VsAgenticPackage.NewSessionAsync,
+            "findSession" => VsAgenticPackage.FindSessionAsync,
+            _ => null,
+        };
+
+        if (command is not null)
+            VsAgenticPackage.Start(command);
+    }
 
     // The Debugger switch: a click opens the three levels.
     private void OnDebuggerAccessClick(object sender, RoutedEventArgs e) =>

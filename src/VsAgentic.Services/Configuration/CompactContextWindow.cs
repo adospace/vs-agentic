@@ -58,7 +58,7 @@ public static class CompactContextWindow
     public static Result Resolve(int option, string? inherited)
     {
         string? warning = null;
-        if (option > 0)
+        if (option != 0)
         {
             if (option >= Minimum && option <= Maximum)
                 return new Result(option.ToString(System.Globalization.CultureInfo.InvariantCulture), CompactContextSource.Option, null);
@@ -71,16 +71,36 @@ public static class CompactContextWindow
             : new Result(null, CompactContextSource.Environment, warning);
     }
 
-    /// <summary>The line for the setup check.</summary>
+    /// <summary>
+    /// The line for the setup check. It describes chats started from now on:
+    /// a chat that is already open keeps the value its CLI process started with.
+    /// </summary>
     public static string Describe(int option, string? inherited)
     {
         var r = Resolve(option, inherited);
         var text = r.Source switch
         {
-            CompactContextSource.Option => $"Window of {r.Value} tokens, from Compact context at in Tools → Options; Claude Code compacts a little below it.",
-            CompactContextSource.Environment => $"Window of {inherited!.Trim()} tokens, inherited from the environment Visual Studio started with (Compact context at does not set one).",
-            _ => "CLI default (about 367k on models with a 1M window). Set Compact context at in Tools → Options to compact earlier.",
+            CompactContextSource.Option => $"New chats: window of {r.Value} tokens, from Compact context at in Tools → Options; Claude Code compacts a little below it.",
+            CompactContextSource.Environment => $"New chats: window of {inherited!.Trim()} tokens, inherited from the environment Visual Studio started with (Compact context at does not set one)."
+                + (IsUsableWindow(inherited) ? "" : $" This is not a token count of {Minimum} or more, so Claude Code may ignore it or raise it to {Minimum}."),
+            _ => "New chats: CLI default (about 367k on models with a 1M window). Set Compact context at in Tools → Options to compact earlier.",
         };
         return r.Warning is null ? text : r.Warning + ". " + text;
+    }
+
+    /// <summary>
+    /// Whether an inherited value reads as a window the CLI accepts: a whole
+    /// number of tokens, optionally with the k or M suffix (CLI 2.1.304 and
+    /// later), of at least <see cref="Minimum"/>.
+    /// </summary>
+    public static bool IsUsableWindow(string? value)
+    {
+        var text = value?.Trim() ?? "";
+        long factor = 1;
+        if (text.EndsWith("k", System.StringComparison.OrdinalIgnoreCase)) { factor = 1_000; text = text.Substring(0, text.Length - 1); }
+        else if (text.EndsWith("m", System.StringComparison.OrdinalIgnoreCase)) { factor = 1_000_000; text = text.Substring(0, text.Length - 1); }
+
+        return long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            && n * factor >= Minimum;
     }
 }

@@ -9,15 +9,42 @@ namespace VsAgentic.Services.Tests;
 /// </summary>
 public class CompactContextWindowTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    public void Empty_option_sets_nothing(int option)
+    [Fact]
+    public void Empty_option_sets_nothing()
     {
-        var r = CompactContextWindow.Resolve(option, null);
+        var r = CompactContextWindow.Resolve(0, null);
         Assert.Null(r.Value);
         Assert.Null(r.Warning);
         Assert.Equal(CompactContextSource.CliDefault, r.Source);
+    }
+
+    [Fact]
+    public void Negative_option_sets_nothing_and_warns()
+    {
+        var r = CompactContextWindow.Resolve(-5, null);
+        Assert.Null(r.Value);
+        Assert.NotNull(r.Warning);
+        Assert.Equal(CompactContextSource.CliDefault, r.Source);
+    }
+
+    [Theory]
+    [InlineData("170000", true)]
+    [InlineData(" 200k ", true)]
+    [InlineData("1M", true)]
+    [InlineData("100000", true)]
+    [InlineData("99999", false)]
+    [InlineData("50k", false)]
+    [InlineData("abc", false)]
+    [InlineData("-200000", false)]
+    [InlineData("", false)]
+    public void Inherited_value_is_checked(string value, bool usable) =>
+        Assert.Equal(usable, CompactContextWindow.IsUsableWindow(value));
+
+    [Fact]
+    public void Describe_flags_an_unusable_inherited_value()
+    {
+        Assert.Contains("may ignore it", CompactContextWindow.Describe(0, "abc"));
+        Assert.DoesNotContain("may ignore it", CompactContextWindow.Describe(0, "170000"));
     }
 
     [Theory]

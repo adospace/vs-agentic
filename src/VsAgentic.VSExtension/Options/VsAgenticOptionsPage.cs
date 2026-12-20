@@ -112,6 +112,12 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(BackgroundCommandLimit.CliDefault)]
     public BackgroundCommandLimit BackgroundCommandLimit { get; set; } = BackgroundCommandLimit.CliDefault;
 
+    [Category("Claude CLI")]
+    [DisplayName("Compact context at")]
+    [Description("Size of the auto-compact window in tokens, in the main chat and in subagents (CLAUDE_CODE_AUTO_COMPACT_WINDOW). Claude Code compacts a little below it (170000 compacts at about 150k). A smaller value means fewer tokens read at every step, but compaction comes more often and Claude forgets detail sooner. Minimum 100000, maximum 1000000; a value outside that range is ignored. 0 (default) keeps the CLI default, about 367000 on models with a 1M window. A value already set in the environment Visual Studio started with is used when this is 0. The Context reading in the chat still counts against the model's full window. Applies to chats started after the change.")]
+    [DefaultValue(0)]
+    public int CompactContextAt { get; set; }
+
     [Category("Commits and pull requests")]
     [DisplayName("Attribution")]
     [Description("The line Claude adds at the end of a commit message (Co-Authored-By: Claude …) and of a pull request description (Generated with Claude Code). CliSetting (default): VsAgentic sends nothing, so the attribution setting from your Claude Code settings applies, and Claude Code's own lines without one. Off: no line in either. Custom: the two texts below; an empty text leaves that line out. Off and Custom also override an attribution setting in a repository's .claude/settings.json. Applies to sessions started after the change.")]

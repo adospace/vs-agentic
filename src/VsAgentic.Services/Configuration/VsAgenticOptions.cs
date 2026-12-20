@@ -74,6 +74,14 @@ public class VsAgenticOptions
     public BackgroundCommandLimit BackgroundCommandLimit { get; set; } = BackgroundCommandLimit.CliDefault;
 
     /// <summary>
+    /// Size of the CLI auto-compact window in tokens (the CLI compacts a
+    /// little below it); 0 keeps the CLI default. Passed as
+    /// <c>CLAUDE_CODE_AUTO_COMPACT_WINDOW</c>; see
+    /// <see cref="CompactContextWindow"/>.
+    /// </summary>
+    public int CompactContextAt { get; set; }
+
+    /// <summary>
     /// The line Claude ends commit messages and pull request descriptions
     /// with; see <see cref="Configuration.CommitAttribution"/>.
     /// </summary>

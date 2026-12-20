@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.Configuration;
 
 namespace VsAgentic.Services.ClaudeCli;
@@ -9,7 +10,7 @@ namespace VsAgentic.Services.ClaudeCli;
 /// <summary>
 /// The header of a subagent's step: what it was asked to do, then what runs it
 /// and what it took, as the CLI reports each part —
-/// "List directory files · Explore · Haiku 5.5 · 20.4k tokens · 5 s".
+/// "List directory files · Explore · Haiku 5.5 · 20k tokens · 5 s".
 /// The agent type comes with the Agent call, the model with the subagent's
 /// first message, the totals with the call's result. Parts not reported yet
 /// are left out.
@@ -41,6 +42,9 @@ internal sealed class SubagentLabel
     /// context, so this is what drove the cost, not the size at the end.
     /// </summary>
     public long? PeakContext { get; private set; }
+
+    /// <summary>Set when the subagent has ended, so the peak is part of the header.</summary>
+    public bool Finished { get; set; }
 
     /// <summary>
     /// Takes the subagent's context from a progress report. Returns true when
@@ -110,18 +114,16 @@ internal sealed class SubagentLabel
         if (AgentType is not null) sb.Append(Separator).Append(AgentType);
         if (Model is not null) sb.Append(Separator).Append(ClaudeModelCatalog.DisplayNameFor(Model));
         if (Tokens is not null) sb.Append(Separator).Append(FormatTokens(Tokens.Value)).Append(" tokens");
-        // With the totals, so only once the subagent has ended: while it runs
-        // the step shows the current context beside the header.
-        if (Tokens is not null && PeakContext is not null)
+        // Once the subagent has ended: while it runs the step shows the
+        // current context beside the header.
+        if ((Tokens is not null || Finished) && PeakContext is not null)
             sb.Append(Separator).Append("peak context ").Append(FormatTokens(PeakContext.Value));
         if (DurationMs is not null) sb.Append(Separator).Append(FormatDuration(DurationMs.Value));
         return sb.ToString();
     }
 
-    internal static string FormatTokens(long tokens) =>
-        tokens >= 1000
-            ? (tokens / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + "k"
-            : tokens.ToString(CultureInfo.InvariantCulture);
+    // One format for the totals, the context and the status bar: "20k", "182k".
+    internal static string FormatTokens(long tokens) => UsagePanelText.Tokens(tokens);
 
     internal static string FormatDuration(long ms)
     {

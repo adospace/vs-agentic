@@ -322,13 +322,6 @@ public interface IChatService
     /// </summary>
     event Action<string, string, string>? TaskProgressSummary;
 
-    /// <summary>
-    /// Raised with the size of a running subagent's context in tokens, after
-    /// each step it takes. Arguments: the id of the Agent step that started it
-    /// and the context. The context falls when the subagent compacts. Raised
-    /// on a background thread; hosts must marshal to the UI thread.
-    /// </summary>
-    event Action<string, long>? SubagentContextChanged;
 
     /// <summary>
     /// Moves the command or subagent of a running step to the background. The

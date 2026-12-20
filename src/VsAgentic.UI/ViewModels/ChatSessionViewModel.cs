@@ -655,7 +655,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
         chatService.PromptSuggested += OnChatServicePromptSuggested;
         chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
-        chatService.SubagentContextChanged += OnChatServiceSubagentContextChanged;
+        if (chatService is ISubagentContext subagentContext)
+            subagentContext.SubagentContextChanged += OnChatServiceSubagentContextChanged;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
 
@@ -837,6 +838,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         Dispatch(() =>
         {
             MessageBackgroundStateSet?.Invoke(stepId, state, summary);
+            if (state != BackgroundStepState.Running) _subagentContext.TryRemove(stepId, out _);
             if (state != BackgroundStepState.Running)
                 AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile, stepId);
         });
@@ -877,10 +879,17 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// </summary>
     public event Action<string, string, bool>? MessageContextSet;
 
+    // The latest reading of each running subagent, by Agent step id, to show
+    // again when the threshold changes. Dropped with the step.
+    private readonly ConcurrentDictionary<string, long> _subagentContext = new();
+
     private void OnChatServiceSubagentContextChanged(string stepId, long tokens)
     {
         Dispatch(() =>
-            MessageContextSet?.Invoke(stepId, UsagePanelText.Tokens(tokens), _largeContext.IsLarge(tokens)));
+        {
+            _subagentContext[stepId] = tokens;
+            MessageContextSet?.Invoke(stepId, UsagePanelText.Tokens(tokens), _largeContext.IsLarge(tokens));
+        });
     }
 
     /// <summary>
@@ -2232,6 +2241,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _chatService?.ClearHistory();
         Items.Clear();
         _activeItems.Clear();
+        _subagentContext.Clear();
         _stepParents.Clear();
         _agentTitles.Clear();
         _fileChanges.Clear();
@@ -2428,6 +2438,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 }
 
                 _activeItems.TryRemove(item.Id, out _);
+                _subagentContext.TryRemove(item.Id, out _);
                 RequestScroll();
 
                 // Persist completed step
@@ -2629,7 +2640,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
                 _chatService.PromptSuggested -= OnChatServicePromptSuggested;
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
-                _chatService.SubagentContextChanged -= OnChatServiceSubagentContextChanged;
+                if (_chatService is ISubagentContext subagentContext)
+                    subagentContext.SubagentContextChanged -= OnChatServiceSubagentContextChanged;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
             }

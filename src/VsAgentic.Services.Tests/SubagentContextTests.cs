@@ -1,6 +1,12 @@
+using System.Collections.Generic;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.ClaudeCli;
+using VsAgentic.Services.ClaudeCli.Permissions;
+using VsAgentic.Services.ClaudeCli.Questions;
+using VsAgentic.Services.Configuration;
 using Xunit;
 
 namespace VsAgentic.Services.Tests;
@@ -75,7 +81,17 @@ public class SubagentContextTests
         Assert.Equal("Fix it · implementer", label.ToString());
 
         label.NoteResult(result.RootElement);
-        Assert.Equal("Fix it · implementer · 20.4k tokens · peak context 367k · 5 s", label.ToString());
+        Assert.Equal("Fix it · implementer · 20k tokens · peak context 367k · 5 s", label.ToString());
+    }
+
+    [Fact]
+    public void A_subagent_that_ended_in_the_background_shows_the_peak_without_totals()
+    {
+        var label = new SubagentLabel("Fix it", "implementer");
+        label.NoteContext(367_000);
+        label.Finished = true;
+
+        Assert.Equal("Fix it · implementer · peak context 367k", label.ToString());
     }
 
     [Fact]
@@ -85,7 +101,63 @@ public class SubagentContextTests
         var label = new SubagentLabel("Fix it", "Explore");
         label.NoteResult(result.RootElement);
 
-        Assert.Equal("Fix it · Explore · 20.4k tokens · 5 s", label.ToString());
+        Assert.Equal("Fix it · Explore · 20k tokens · 5 s", label.ToString());
+    }
+
+    // ---- the event
+
+    private static ClaudeCliChatService NewService()
+    {
+        var options = Options.Create(new VsAgenticOptions());
+        var host = new ClaudeCliProcessHost(
+            options,
+            new PermissionBroker(NullLogger<PermissionBroker>.Instance),
+            new UserQuestionBroker(NullLogger<UserQuestionBroker>.Instance),
+            NullLogger<ClaudeCliProcessHost>.Instance);
+        return new ClaudeCliChatService(options, new NullListener(), host, NullLogger<ClaudeCliChatService>.Instance);
+    }
+
+    private static void Report(ClaudeCliChatService service, string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        service.HandleTaskProgress(doc.RootElement);
+    }
+
+    [Fact]
+    public void A_report_for_an_unknown_task_raises_no_event()
+    {
+        using var service = NewService();
+        var raised = new List<(string, long)>();
+        service.SubagentContextChanged += (id, tokens) => raised.Add((id, tokens));
+
+        Report(service, Progress("{\"total_tokens\":70000}"));
+
+        Assert.Empty(raised);
+    }
+
+    [Fact]
+    public void A_known_subagent_raises_the_event_only_when_the_context_changes()
+    {
+        using var service = NewService();
+        var label = new SubagentLabel("Fix it", "implementer");
+        service.TrackSubagent("toolu_1", label);
+        var raised = new List<(string, long)>();
+        service.SubagentContextChanged += (id, tokens) => raised.Add((id, tokens));
+
+        Report(service, Progress("{\"total_tokens\":70000}"));
+        Report(service, Progress("{\"total_tokens\":70000}"));
+        Report(service, Progress("{\"total_tokens\":46700}"));
+        Report(service, Progress(""));
+
+        Assert.Equal(new[] { ("toolu_1", 70_000L), ("toolu_1", 46_700L) }, raised);
+        Assert.Equal(70_000, label.PeakContext);
+    }
+
+    private sealed class NullListener : IOutputListener
+    {
+        public void OnStepStarted(OutputItem item) { }
+        public void OnStepUpdated(OutputItem item) { }
+        public void OnStepCompleted(OutputItem item) { }
     }
 
     // ---- amber

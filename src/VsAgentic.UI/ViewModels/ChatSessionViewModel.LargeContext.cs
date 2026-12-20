@@ -43,6 +43,9 @@ public partial class ChatSessionViewModel
     {
         _largeContext.Threshold = tokens;
         NotifyContextLargeChanged();
+        // A subagent's reading on screen takes the new threshold too.
+        foreach (var reading in _subagentContext)
+            MessageContextSet?.Invoke(reading.Key, UsagePanelText.Tokens(reading.Value), _largeContext.IsLarge(reading.Value));
         // A lowered threshold may put an idle chat above it: look once now
         // rather than at the next turn end.
         EvaluateLargeContext();

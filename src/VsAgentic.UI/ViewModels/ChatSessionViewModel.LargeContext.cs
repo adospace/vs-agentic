@@ -131,7 +131,8 @@ public partial class ChatSessionViewModel
                 LargeContextBanner = null;
                 NotifyContextLargeChanged();
                 LargeContextWarningTurnedOff?.Invoke();
-            });
+            },
+            onContinueInNewChat: CanStartHandoff ? () => _ = StartHandoffAsync() : null);
     }
 
     // The context after the chat's first turn is what "N times more" compares

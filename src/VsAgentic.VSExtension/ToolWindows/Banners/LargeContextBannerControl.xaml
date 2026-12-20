@@ -26,6 +26,11 @@
                         Style="{StaticResource PrimaryButtonStyle}"
                         Command="{Binding CompactCommand}"
                         ToolTip="Send /compact: Claude summarizes the chat and the context shrinks"/>
+                <Button Content="Continue in new chat"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding ContinueInNewChatCommand}"
+                        Visibility="{Binding CanContinueInNewChat, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Claude writes a handoff note. You edit it, then a new chat starts with it. This chat stays in the list."/>
                 <Button Content="Not now"
                         Style="{StaticResource SecondaryButtonStyle}"
                         Command="{Binding NotNowCommand}"

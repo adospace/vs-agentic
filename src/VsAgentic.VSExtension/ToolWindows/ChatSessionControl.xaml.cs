@@ -866,6 +866,17 @@ public partial class ChatSessionControl : UserControl
         }));
     }
 
+    /// <summary>
+    /// The new chat of a handoff: takes the old chat's model and sends the
+    /// handoff note as its first message.
+    /// </summary>
+    public void StartFromHandoff(HandoffChatRequest request)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        _ = vm.StartFromHandoffAsync(request);
+    }
+
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is ChatSessionViewModel vm &&

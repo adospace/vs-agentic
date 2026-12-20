@@ -651,6 +651,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         vm.DebuggerModeSource = _debuggerState;
         vm.RunSetupCheck = session => SetupCheckHost.RunAsync(this, workingDir, session, vmLogger, DisposalToken);
         vm.ApplySetupFix = fix => SetupFixHost.ApplyAsync(this, fix, DisposalToken);
+        vm.EnableHandoff(EditHandoffNoteAsync, OpenHandoffChatAsync);
         _chatOptions.Add(new WeakReference<VsAgenticOptions>(optionsAccessor.Value));
 
         // The status bar pickers only change this session; persisting the choice so
@@ -901,6 +902,34 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             // once the window is up.
             await sessions.NewSessionAsync();
         }
+    }
+
+    /// <summary>
+    /// Shows the handoff note for editing. Returns the edited note, or null
+    /// when the user cancels.
+    /// </summary>
+    private async Task<string?> EditHandoffNoteAsync(string note, string sourceTitle)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        var dialog = new HandoffNoteDialog(note, sourceTitle);
+        return dialog.ShowModal() == true ? dialog.Note : null;
+    }
+
+    /// <summary>
+    /// Opens a new chat in the same folder, as the session list's New Session
+    /// does, and hands it the request once its window is up. The new chat reads
+    /// the model from the request, so it matches the chat it continues.
+    /// </summary>
+    private async Task OpenHandoffChatAsync(HandoffChatRequest request)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        if (_sessionListViewModel is not { } sessions)
+            throw new InvalidOperationException("The session list is not ready.");
+
+        _pendingDelivery = chat => chat.StartFromHandoff(request);
+        await sessions.NewSessionAsync();
     }
 
     private void DeliverPendingEditorContext(string sessionId)

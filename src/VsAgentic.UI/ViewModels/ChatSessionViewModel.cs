@@ -1844,7 +1844,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         // "/doctor" is VsAgentic's setup check, which does not go to the CLI.
         // "/model", "/effort" and "/fast" change the panel, not go to the CLI.
-        if (PendingAttachments.Count == 0 && (TryStartSetupCheck(typed) || TryRunPanelCommand(typed)))
+        // "/handoff" writes a note for a new chat; the CLI never sees it.
+        if (PendingAttachments.Count == 0
+            && (TryStartSetupCheck(typed) || TryRunPanelCommand(typed) || TryStartHandoff(typed)))
         {
             InputText = "";
             return;
@@ -2624,6 +2626,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
         catch { }
         DisposeSideQuestions();
+        DisposeHandoff();
         try { (_chatService as IDisposable)?.Dispose(); } catch { }
         try { _serviceScope?.Dispose(); } catch { }
     }

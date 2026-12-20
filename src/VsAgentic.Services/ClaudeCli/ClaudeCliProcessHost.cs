@@ -166,7 +166,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         // Start the in-process pipe server before launching the CLI so the
         // MCP helper can connect immediately.
-        _pipeServer = new PermissionPipeServer(_ideContext, _logger);
+        _pipeServer = new PermissionPipeServer(_ideContext, _logger, _options.WorkingDirectory);
         _pipeServer.Start();
 
         var helperExePath = ResolveHelperExePath(_logger);

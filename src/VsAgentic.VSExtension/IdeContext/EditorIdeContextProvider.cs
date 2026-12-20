@@ -38,7 +38,8 @@ internal sealed class EditorIdeContextProvider : IIdeContextProvider
                 GetEditorContextAsync,
                 // The open file and its selection: Claude can read the same
                 // file itself, so no banner.
-                isReadOnly: true),
+                isReadOnly: true,
+                describesOpenSolution: true),
         };
     }
 

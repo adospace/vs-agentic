@@ -596,6 +596,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         services.AddSingleton<IOutputListener>(outputListener);
         foreach (var ideContextProvider in _ideContextProviders)
             services.AddSingleton(ideContextProvider);
+        // Read when a tool answers, so a solution opened later is the one compared.
+        services.AddSingleton<IOpenSolutionSource>(new OpenSolutionSource(() => _solutionDirectory));
         // From a factory, so the chat's service provider disposes it when the
         // chat closes, and the chat's findings leave the Error List with it.
         if (_reviewFindings is { } reviewFindings)

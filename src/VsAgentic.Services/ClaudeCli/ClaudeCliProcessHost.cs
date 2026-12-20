@@ -224,6 +224,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         ClaudeCliChatService.UseSubscriptionAuth(psi);
         ApplyBackgroundCommandLimit(psi);
+        ApplyCompactContextWindow(psi);
 
         // Without this, a CLI that refuses to start (bad proxy URL, missing
         // shell, a session held elsewhere ...) explains itself on stderr only.
@@ -455,6 +456,23 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
 
         psi.EnvironmentVariables[name] = value;
+    }
+
+    /// <summary>
+    /// Makes the CLI and its subagents compact earlier; see
+    /// <see cref="CompactContextWindow"/>. Only this process gets the value.
+    /// With the option empty, a value inherited from Visual Studio stays.
+    /// </summary>
+    private void ApplyCompactContextWindow(ProcessStartInfo psi)
+    {
+        var inherited = psi.EnvironmentVariables[CompactContextWindow.Variable];
+        var result = CompactContextWindow.Resolve(_options.CompactContextAt, inherited);
+        if (result.Warning is not null)
+            _logger.LogWarning("[ClaudeCli] {Warning}", result.Warning);
+        if (result.Value is null) return;
+
+        psi.EnvironmentVariables[CompactContextWindow.Variable] = result.Value;
+        _logger.LogInformation("[ClaudeCli] {Name} set to {Value}", CompactContextWindow.Variable, result.Value);
     }
 
     private const string AskUserQuestionPromptNudge =

@@ -37,6 +37,7 @@ namespace VsAgentic.VSExtension;
 [ProvideOptionPage(typeof(DictationOptionsPage), "VsAgentic", "Dictation", 0, 0, true)]
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]
+[ProvideKeyBindingTable(ChatKeyBindingScope.GuidString, ChatKeyBindingScope.NameResourceId, AllowNavKeyBinding = true)]
 [Guid("c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f")]
 public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 {
@@ -796,6 +797,35 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         _instance._pendingDelivery = chat => chat.FocusInput();
         await OpenOrActivateSessionAsync(target);
+    }
+
+    /// <summary>
+    /// "Next VsAgentic Prompt" and "Previous VsAgentic Prompt": scroll the
+    /// chat the user is in to their next or previous message. The keys are
+    /// bound in the chat window's scope, so that chat has the focus; from the
+    /// View menu it is the chat used last, which comes forward first.
+    /// </summary>
+    public static async Task JumpToPromptAsync(int step)
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        if (_instance.CurrentChatSession() is not { } session ||
+            !_instance._chatWindows.TryGetValue(session.Id, out var window))
+        {
+            _instance.SetStatusBarText("VsAgentic: No chat is open.");
+            return;
+        }
+
+        if (window.ChatControl.IsKeyboardFocusWithin)
+        {
+            window.ChatControl.JumpToPrompt(step);
+            return;
+        }
+
+        _instance._pendingDelivery = chat => chat.JumpToPrompt(step);
+        await OpenOrActivateSessionAsync(session);
     }
 
     /// <summary>

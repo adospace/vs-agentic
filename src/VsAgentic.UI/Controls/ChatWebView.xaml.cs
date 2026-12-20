@@ -804,6 +804,16 @@ public partial class ChatWebView : UserControl
     }
 
     /// <summary>
+    /// Scrolls to the user's next (+1) or previous (-1) message and marks it.
+    /// For Alt+Up and Alt+Down pressed outside the page; the page answers the
+    /// keys itself while it has the focus.
+    /// </summary>
+    public Task JumpToPromptAsync(int direction)
+    {
+        return ExecuteOrQueueAsync($"jumpToPrompt({(direction < 0 ? -1 : 1)})");
+    }
+
+    /// <summary>
     /// Scrolls to a message, opens what folds it away and marks its last
     /// paragraph for a moment. For "Show in chat" on the pinned question.
     /// </summary>

@@ -3048,7 +3048,60 @@ function revealMessage(id) {
     setTimeout(function() { target.classList.remove('question-flash'); }, 2000);
 }
 
+// --- Jump between prompts ---
+// Alt+Up and Alt+Down, from the page or from the host's commands. The user's
+// message goes to the top of the view, below the find bar when it is open,
+// and is marked for a moment.
+
+var _lastPrompt = null;
+
+function jumpToPrompt(direction) {
+    if (!_container) return;
+    var box = _container.getBoundingClientRect();
+    var line = box.top + (isFindOpen() ? 44 : 8);
+
+    // The prompt jumped to last counts as the current one while it is in
+    // view. Near the end of the chat it cannot reach the top, and the next
+    // jump has to go on from it, not back to it.
+    var from = line;
+    if (_lastPrompt && _lastPrompt.isConnected) {
+        var last = _lastPrompt.getBoundingClientRect().top;
+        if (last >= box.top && last < box.bottom) from = last;
+    }
+
+    var prompts = _container.querySelectorAll('.msg-user');
+    var target = null;
+    for (var i = 0; i < prompts.length; i++) {
+        if (!prompts[i].offsetParent) continue;   // hidden
+        var top = prompts[i].getBoundingClientRect().top;
+        if (direction > 0 && top > from + 2) { target = prompts[i]; break; }
+        if (direction < 0 && top < from - 2) target = prompts[i];
+    }
+    if (!target) return;
+
+    _lastPrompt = target;
+    // Set before the scroll, as for "Show in chat"; the scroll listener
+    // clears it again when the view ends at the bottom.
+    _userScrolledUp = true;
+    _container.scrollTop += target.getBoundingClientRect().top - line;
+    updateScrollButton();
+
+    var mark = target.querySelector('.msg-content') || target;
+    mark.classList.remove('question-flash');
+    void mark.offsetWidth;
+    mark.classList.add('question-flash');
+    setTimeout(function() { mark.classList.remove('question-flash'); }, 2000);
+}
+
 window.addEventListener('keydown', function(e) {
+    // Visual Studio does not see keys pressed in the page, so its command
+    // for these keys does not run here; the page answers them itself.
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        jumpToPrompt(e.key === 'ArrowUp' ? -1 : 1);
+        return;
+    }
     if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
         openFind();

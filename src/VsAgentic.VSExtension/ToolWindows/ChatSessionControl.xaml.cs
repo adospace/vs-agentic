@@ -958,6 +958,12 @@ public partial class ChatSessionControl : UserControl
     /// </summary>
     public void FindNext(int direction) => _ = ChatWebView.FindNextAsync(direction);
 
+    /// <summary>
+    /// Scrolls the transcript to the user's next (+1) or previous (-1)
+    /// message. For Next/Previous VsAgentic Prompt.
+    /// </summary>
+    public void JumpToPrompt(int direction) => _ = ChatWebView.JumpToPromptAsync(direction);
+
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
 
     /// <summary>

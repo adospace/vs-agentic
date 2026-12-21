@@ -224,6 +224,9 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageProgressSummarySet += (id, summary) =>
             _ = ChatWebView.SetStepProgressAsync(id, summary);
 
+        viewModel.MessageContextSet += (id, context, large) =>
+            _ = ChatWebView.SetStepContextAsync(id, context, large);
+
         viewModel.MessageCompleted += (id) =>
             _ = ChatWebView.CompleteMessageAsync(id);
 
@@ -533,6 +536,7 @@ public partial class ChatSessionControl : UserControl
         colors["--hl-function"] = light ? "#795e26" : "#dcdcaa";
         colors["--hl-variable"] = light ? "#001080" : "#9cdcfe";
         colors["--hl-meta"] = light ? "#af00db" : "#c586c0";
+        colors["--warning"] = light ? "#b45f06" : "#e5a50a";
 
         var promptAccent = PromptAccent(accent);
         var promptBorderBase = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBorderColorKey);

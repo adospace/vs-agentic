@@ -27,6 +27,7 @@ public partial class ChatSessionViewModel
     [NotifyPropertyChangedFor(nameof(ContextDisplay))]
     [NotifyPropertyChangedFor(nameof(ContextFraction))]
     [NotifyPropertyChangedFor(nameof(ContextLevel))]
+    [NotifyPropertyChangedFor(nameof(IsContextLarge))]
     [NotifyPropertyChangedFor(nameof(ContextRow))]
     [NotifyPropertyChangedFor(nameof(SessionTokensDisplay))]
     [NotifyPropertyChangedFor(nameof(ShortWindowDisplay))]
@@ -606,7 +607,16 @@ public partial class ChatSessionViewModel
 
     public double ContextFraction => SessionUsage.Fraction(Usage.ContextTokens, ContextWindowTokens);
 
-    public UsageLevel ContextLevel => SessionUsage.LevelOf(ContextFraction);
+    // Above the large context threshold the reading is amber, as the 5h and
+    // 7d readings are from 75 %, whatever the share of the window.
+    public UsageLevel ContextLevel
+    {
+        get
+        {
+            var level = SessionUsage.LevelOf(ContextFraction);
+            return IsContextLarge && level < UsageLevel.Warning ? UsageLevel.Warning : level;
+        }
+    }
 
     public string ContextDisplay =>
         $"{FormatTokens(Usage.ContextTokens)} / {FormatTokens(ContextWindowTokens)}";

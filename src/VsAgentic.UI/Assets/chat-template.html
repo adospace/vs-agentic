@@ -14,6 +14,7 @@
     --accent: #569cd6;
     --success: #4ec9b0;
     --error: #f44747;
+    --warning: #e5a50a;
     --info: #808080;
     --prompt-bg: #202830;
     --prompt-border: #3d4b59;
@@ -463,6 +464,16 @@ body::after {
     font-style: italic;
 }
 
+/* The running subagent's context, before its summary. Amber from the large
+   context threshold. */
+.toolstep-context {
+    flex: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.toolstep-context.large { color: var(--warning); }
+
 /* "Run in background" on a step whose command or subagent still holds the
    turn. Shaped like the mark it turns into. */
 .toolstep-bgbtn {
@@ -806,6 +817,7 @@ body::after {
     font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
     font-size: 11px;
 }
+.activity-detail .activity-context.large { color: var(--warning); }
 .activity-count {
     flex-shrink: 0;
     font-size: 11px;
@@ -2242,6 +2254,8 @@ function setBackgroundState(id, state, summary) {
 // 30 seconds): on its Agent step, and on the folded row while that step is the
 // latest in it, since the row is all the user sees then. Only while the
 // subagent runs: a done step drops the line, and a late one is ignored.
+// For an Agent step, el.closest('.activity') is the row of the turn (or of the
+// outer subagent), never the step's own row of inner steps, which sits inside it.
 function setStepProgress(id, text) {
     var el = document.getElementById('msg-' + id);
     if (!el || !text) return;
@@ -2258,23 +2272,80 @@ function setStepProgress(id, text) {
     line.textContent = text;
     line.title = text;
 
+    el.dataset.progressText = text;
+    mirrorStepToRow(el);
+}
+
+// The context of a running subagent, after each of its steps. On the step and,
+// like the summary, on the folded row. Dropped with the progress line; the
+// step's title carries the peak from then on.
+function setStepContext(id, text, large) {
+    var el = document.getElementById('msg-' + id);
+    if (!el || !text || el.dataset.tool !== 'Agent') return;
+    var header = el.querySelector('.toolstep-header');
+    if (!header) return;
+    if (el.dataset.status !== 'Pending' && !header.querySelector('.toolstep-bg-Running')) return;
+
+    var ctx = header.querySelector('.toolstep-context');
+    if (!ctx) {
+        ctx = document.createElement('span');
+        ctx.className = 'toolstep-context';
+        header.insertBefore(ctx, header.querySelector('.toolstep-progress'));
+    }
+    ctx.textContent = 'Context ' + text;
+    ctx.title = large ? 'The subagent\u2019s context is large: each of its steps re-reads all of it'
+                      : 'The subagent\u2019s current context';
+    ctx.classList.toggle('large', !!large);
+
+    el.dataset.contextText = ctx.textContent;
+    if (large) el.dataset.contextLarge = '1'; else delete el.dataset.contextLarge;
+    mirrorStepToRow(el);
+}
+
+function stepRowText(el) {
+    return [el.dataset.contextText, el.dataset.progressText].filter(Boolean).join(' · ');
+}
+
+// Puts the step's context and summary on the folded row it sits in, while it is
+// the latest in a running row. The context is amber when large.
+function mirrorStepToRow(el) {
     var group = el.closest('.activity');
-    if (group && group.classList.contains('running')
-        && group.querySelector('.activity-items').lastElementChild === el)
-        setActivityDetail(group, text);
+    if (!group || !group.classList.contains('running')
+        || group.querySelector('.activity-items').lastElementChild !== el) return;
+    var detail = group.querySelector('.activity-detail');
+    if (!detail) return;
+
+    detail.textContent = '';
+    var parts = 0;
+    if (el.dataset.contextText) {
+        detail.appendChild(document.createTextNode(' · '));
+        var ctx = document.createElement('span');
+        ctx.className = 'activity-context' + (el.dataset.contextLarge ? ' large' : '');
+        ctx.textContent = el.dataset.contextText;
+        detail.appendChild(ctx);
+        parts++;
+    }
+    if (el.dataset.progressText)
+        detail.appendChild(document.createTextNode(' · ' + el.dataset.progressText));
 }
 
 function removeStepProgress(el) {
-    var line = el.querySelector('.toolstep-header .toolstep-progress');
-    if (!line) return;
-    line.remove();
+    var combined = stepRowText(el);
+    var header = el.querySelector(':scope > .toolstep-header');
+    var ctx = header && header.querySelector('.toolstep-context');
+    if (ctx) ctx.remove();
+    var line = header && header.querySelector('.toolstep-progress');
+    if (line) line.remove();
+    delete el.dataset.contextText;
+    delete el.dataset.contextLarge;
+    delete el.dataset.progressText;
+    if (!combined) return;
 
     // The row may still show it, if nothing came after the step.
     var group = el.closest('.activity');
     var detail = group && group.querySelector('.activity-detail');
-    if (detail && detail.textContent === ' · ' + line.textContent) setActivityDetail(group, '');
+    if (detail && detail.textContent === ' · ' + combined) setActivityDetail(group, '');
 }
-
 // Offers "Run in background" on a step whose command or subagent holds the
 // turn. The CLI makes that possible a few seconds into the step. While the
 // step runs it is usually folded into the activity row, so the button goes on

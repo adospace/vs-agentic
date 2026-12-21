@@ -86,6 +86,12 @@ public class VsAgenticOptions
     public string PullRequestAttributionText { get; set; } = "";
 
     /// <summary>
+    /// Context size in tokens from which the chat warns that every step now
+    /// re-reads a large context. Zero turns the warning off.
+    /// </summary>
+    public long LargeContextWarningTokens { get; set; } = 150_000;
+
+    /// <summary>
     /// Subscription the rolling usage meters are sized against. Display only —
     /// nothing here reaches the CLI.
     /// </summary>

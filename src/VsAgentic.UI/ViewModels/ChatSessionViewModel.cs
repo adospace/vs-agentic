@@ -623,6 +623,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _options = options.Value;
         WorkingDirectory = _options.WorkingDirectory;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _largeContext.Threshold = _options.LargeContextWarningTokens;
 
         outputListener.StepStarted += OnStepStarted;
         outputListener.StepUpdated += OnStepUpdated;
@@ -654,6 +655,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.StepFileChanged += OnChatServiceStepFileChanged;
         chatService.PromptSuggested += OnChatServicePromptSuggested;
         chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
+        if (chatService is ISubagentContext subagentContext)
+            subagentContext.SubagentContextChanged += OnChatServiceSubagentContextChanged;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
 
@@ -699,6 +702,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         Dispatch(() =>
         {
             _inUnsolicitedTurn = true;
+            OnLargeContextTurnStarted();
             var quiet = turn.TaskRuns && _chatService?.CanQueueMessages == true;
             if (!quiet) IsBusy = true;
 
@@ -800,6 +804,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             AddTurnChangesCard();
             PinQuestionOfLastAnswer();
             TurnEnded?.Invoke();
+            EvaluateLargeContext();
             RequestScroll();
         });
     }
@@ -833,6 +838,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         Dispatch(() =>
         {
             MessageBackgroundStateSet?.Invoke(stepId, state, summary);
+            if (state != BackgroundStepState.Running) _subagentContext.TryRemove(stepId, out _);
             if (state != BackgroundStepState.Running)
                 AddNotice(state, string.IsNullOrWhiteSpace(summary) ? $"Background command {state.ToString().ToLowerInvariant()}." : summary!, outputFile, stepId);
         });
@@ -863,6 +869,26 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             MessageProgressSummarySet?.Invoke(stepId, summary);
             foreach (var row in BackgroundTaskItems)
                 if (row.Id == taskId) row.Summary = summary;
+        });
+    }
+
+    /// <summary>
+    /// A running subagent's context on its Agent step. Arguments: the step id,
+    /// the context as text ("182k") and whether it is at or above the large
+    /// context threshold. Not saved: the step's title keeps the peak.
+    /// </summary>
+    public event Action<string, string, bool>? MessageContextSet;
+
+    // The latest reading of each running subagent, by Agent step id, to show
+    // again when the threshold changes. Dropped with the step.
+    private readonly ConcurrentDictionary<string, long> _subagentContext = new();
+
+    private void OnChatServiceSubagentContextChanged(string stepId, long tokens)
+    {
+        Dispatch(() =>
+        {
+            _subagentContext[stepId] = tokens;
+            MessageContextSet?.Invoke(stepId, UsagePanelText.Tokens(tokens), _largeContext.IsLarge(tokens));
         });
     }
 
@@ -1469,6 +1495,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (prompt is IQueuedPrompt fresh && _sinceLastAnswer?.Elapsed < PromptHold)
             fresh.HoldInput(PromptHold);
         ActiveBanner = prompt;
+        // A prompt has the place; the large context strip comes back when it closes.
+        LargeContextBanner = null;
     }
 
     /// <summary>Takes the answered or dismissed prompt down and shows the next
@@ -1476,7 +1504,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private void ShowNextPrompt()
     {
         ActiveBanner = null;
-        if (_waitingPrompts.Count == 0) return;
+        if (_waitingPrompts.Count == 0)
+        {
+            EvaluateLargeContext();
+            return;
+        }
 
         var next = _waitingPrompts[0];
         _waitingPrompts.RemoveAt(0);
@@ -1594,6 +1626,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         var sessionId = ActiveSessionId;
 
         if (store is null || folder is null || !sessionId.HasValue) return;
+
+        await RestoreLargeContextStateAsync();
 
         try
         {
@@ -1844,7 +1878,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // "/clear" goes to the CLI, which starts a new conversation in this
         // window. What Visual Studio shows of the old one goes with it.
         if (IsClearCommand(typed))
+        {
             IdeContext?.ConversationCleared();
+            ResetLargeContextStart();
+        }
 
         var attachments = PendingAttachments.ToList();
         var images = attachments.OfType<ChatImageAttachment>().ToList();
@@ -2012,6 +2049,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _sendCts = new CancellationTokenSource();
             _stopNoticeShown = false;
             IsBusy = true;
+            OnLargeContextTurnStarted();
             TurnStarted?.Invoke();
         }
         var token = _sendCts!.Token;
@@ -2099,6 +2137,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     AddTurnChangesCard();
                     PinQuestionOfLastAnswer();
                     TurnEnded?.Invoke();
+                    EvaluateLargeContext();
                 }
             }
             RequestScroll();
@@ -2202,6 +2241,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         _chatService?.ClearHistory();
         Items.Clear();
         _activeItems.Clear();
+        _subagentContext.Clear();
         _stepParents.Clear();
         _agentTitles.Clear();
         _fileChanges.Clear();
@@ -2228,6 +2268,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             var isAi = item.ToolName == "AI";
             var isThinking = item.ToolName == "Thinking";
             var isAgent = item.ToolName == "Agent";
+
+            if (item.ToolName == SessionLineSteps.Compact) _compactedInTurn = true;
 
             var type = isAi ? ChatItemType.Assistant
                      : isThinking ? ChatItemType.Thinking
@@ -2396,6 +2438,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 }
 
                 _activeItems.TryRemove(item.Id, out _);
+                _subagentContext.TryRemove(item.Id, out _);
                 RequestScroll();
 
                 // Persist completed step
@@ -2503,13 +2546,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             {
                 await store.SaveConversationHistoryAsync(folder, sessionId.Value, historyJson);
 
-                var index = await store.GetSessionIndexAsync(folder);
-                var entry = index.FirstOrDefault(e => e.Id == sessionId.Value);
-                if (entry is not null)
-                {
-                    entry.LastActivityUtc = DateTime.UtcNow;
-                    await store.UpdateSessionAsync(folder, entry);
-                }
+                await store.ModifySessionAsync(folder, sessionId.Value,
+                    entry => entry.LastActivityUtc = DateTime.UtcNow);
             }
             catch { /* best effort */ }
         });
@@ -2526,14 +2564,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             try
             {
-                var index = await store.GetSessionIndexAsync(folder);
-                var entry = index.FirstOrDefault(e => e.Id == sessionId.Value);
-                if (entry is not null)
+                await store.ModifySessionAsync(folder, sessionId.Value, entry =>
                 {
                     entry.Title = title;
                     entry.LastActivityUtc = DateTime.UtcNow;
-                    await store.UpdateSessionAsync(folder, entry);
-                }
+                });
             }
             catch { /* best effort */ }
         });
@@ -2605,6 +2640,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.StepFileChanged -= OnChatServiceStepFileChanged;
                 _chatService.PromptSuggested -= OnChatServicePromptSuggested;
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
+                if (_chatService is ISubagentContext subagentContext)
+                    subagentContext.SubagentContextChanged -= OnChatServiceSubagentContextChanged;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
             }

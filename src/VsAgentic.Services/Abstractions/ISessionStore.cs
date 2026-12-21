@@ -16,6 +16,14 @@ public interface ISessionStore
     Task DeleteSessionAsync(string folderPath, int sessionId);
 
     /// <summary>
+    /// Applies <paramref name="change"/> to the stored entry of the session
+    /// while the store holds its lock, so two writers changing different
+    /// fields at the same time do not undo each other. Does nothing when no
+    /// such session exists.
+    /// </summary>
+    Task ModifySessionAsync(string folderPath, int sessionId, Action<SessionEntry> change);
+
+    /// <summary>
     /// Marks a session as archived, or clears that mark when
     /// <paramref name="archived"/> is false. Nothing on disk moves. Clearing
     /// the mark also sets the last activity to now, so the startup clean-up

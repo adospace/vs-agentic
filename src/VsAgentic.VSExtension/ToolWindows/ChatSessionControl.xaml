@@ -36,6 +36,16 @@
                              To="0.4" Duration="0:0:0.75"/>
         </Storyboard>
 
+        <!-- The permission modes as icons on a 16 px grid, drawn as strokes:
+             a shield asks, a pencil edits, a list plans, a checked shield
+             decides, a warning sign never asks, a prompt follows the CLI. -->
+        <Geometry x:Key="ModeIconManual">M8,1.5 L13.5,3.5 V8 C13.5,11 11,13.5 8,14.5 C5,13.5 2.5,11 2.5,8 V3.5 Z</Geometry>
+        <Geometry x:Key="ModeIconAcceptEdits">M10.5,2.5 L13.5,5.5 L5.5,13.5 H2.5 V10.5 Z M9,4 L12,7</Geometry>
+        <Geometry x:Key="ModeIconPlan">M5.5,4 H13.5 M5.5,8 H13.5 M5.5,12 H13.5 M2.5,4 H3 M2.5,8 H3 M2.5,12 H3</Geometry>
+        <Geometry x:Key="ModeIconAuto">M8,1.5 L13.5,3.5 V8 C13.5,11 11,13.5 8,14.5 C5,13.5 2.5,11 2.5,8 V3.5 Z M5.5,8 L7.3,9.8 L10.5,6.3</Geometry>
+        <Geometry x:Key="ModeIconBypass">M8,1.8 L14.5,13.5 H1.5 Z M8,6 V9.3 M8,11.4 V11.6</Geometry>
+        <Geometry x:Key="ModeIconCliSetting">M2.5,4.5 L6,8 L2.5,11.5 M8,11.5 H13.5</Geometry>
+
         <!-- Status bar pickers. Fully retemplated rather than merely unbordered:
              the stock ComboBox chrome draws its own border, background and
              focus ring, none of which BorderThickness="0" removes. What is left
@@ -362,11 +372,47 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <ContentPresenter Grid.Column="0"
-                                                                  Margin="6,0,2,0"
-                                                                  VerticalAlignment="Center"
-                                                                  Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                                  ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                                                <!-- The mode in force as an icon. Bypass is
+                                                     drawn in the error colour: it is the one
+                                                     mode that never asks. -->
+                                                <Viewbox Grid.Column="0"
+                                                         Width="13" Height="13"
+                                                         Margin="6,0,3,0"
+                                                         VerticalAlignment="Center">
+                                                    <Canvas Width="16" Height="16">
+                                                        <Path StrokeThickness="1.4"
+                                                              StrokeLineJoin="Round"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round">
+                                                            <Path.Style>
+                                                                <Style TargetType="Path">
+                                                                    <Setter Property="Data" Value="{StaticResource ModeIconManual}"/>
+                                                                    <Setter Property="Stroke"
+                                                                            Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="AcceptEdits">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconAcceptEdits}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="Plan">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconPlan}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="Auto">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconAuto}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="CliSetting">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconCliSetting}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="BypassPermissions">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconBypass}"/>
+                                                                            <Setter Property="Stroke"
+                                                                                    Value="{DynamicResource {x:Static platform:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Path.Style>
+                                                        </Path>
+                                                    </Canvas>
+                                                </Viewbox>
                                                 <TextBlock Grid.Column="1"
                                                            Margin="0,0,3,0"
                                                            VerticalAlignment="Center"
@@ -431,6 +477,32 @@
                                                 </ToggleButton.ToolTip>
                                             </ToggleButton>
                                         </Grid>
+
+                                        <!-- What else Claude may do in this chat. The
+                                             debugger row opens the debugger switch; it
+                                             is here also while the chip in the row is
+                                             hidden, so access can be set before a debug
+                                             session starts. -->
+                                        <StackPanel Visibility="{Binding HasDebuggerAccess, Converter={StaticResource BoolToVis}}">
+                                            <Border Style="{StaticResource PickerDividerStyle}" Margin="0,3"/>
+                                            <TextBlock Text="THIS CHAT" Style="{StaticResource PickerSectionStyle}" Margin="8,2,8,2"/>
+                                            <Button Style="{StaticResource PickerRowStyle}"
+                                                    Click="OnPermissionMenuDebuggerClick"
+                                                    AutomationProperties.Name="Debugger access"
+                                                    AutomationProperties.HelpText="{Binding DebuggerAccessTooltip}">
+                                                <Grid Margin="8,0,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Debugger"/>
+                                                    <TextBlock Grid.Column="1"
+                                                               Margin="16,0,0,0"
+                                                               Text="{Binding DebuggerAccessLabel}"
+                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                </Grid>
+                                            </Button>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
                             </Popup>
@@ -1338,61 +1410,6 @@
                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
                                     </Button>
 
-                                    <!-- What Claude may read from the debugger in this
-                                         chat: off, the stack, or the stack and values
-                                         on request. Shown whenever access is on, so
-                                         the user sees it before debugging, and while
-                                         debugging, so it can be turned on. A click
-                                         opens the three levels. On = a border in the
-                                         colour the VS status bar takes while
-                                         debugging; grey text while nothing is stopped;
-                                         no border and struck through when off. -->
-                                    <Button x:Name="DebuggerAccessButton"
-                                            Margin="2,0,0,0"
-                                            Height="22"
-                                            FontSize="11"
-                                            Cursor="Hand"
-                                            Focusable="False"
-                                            Click="OnDebuggerAccessClick"
-                                            Visibility="{Binding ShowDebuggerAccess, Converter={StaticResource BoolToVis}}"
-                                            AutomationProperties.Name="Debugger access">
-                                        <Button.ToolTip>
-                                            <TextBlock Text="{Binding DebuggerAccessTooltip}"/>
-                                        </Button.ToolTip>
-                                        <Button.Template>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Chrome"
-                                                        Background="Transparent"
-                                                        BorderThickness="1"
-                                                        BorderBrush="{DynamicResource {x:Static platform:EnvironmentColors.StatusBarDebuggingBrushKey}}"
-                                                        CornerRadius="3"
-                                                        Padding="6,0"
-                                                        SnapsToDevicePixels="True">
-                                                    <TextBlock x:Name="Label"
-                                                               Text="{Binding DebuggerAccessLabel}"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Chrome" Property="Background"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
-                                                    </Trigger>
-                                                    <DataTrigger Binding="{Binding IsDebuggerStopped}" Value="False">
-                                                        <Setter TargetName="Label" Property="Foreground"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsDebuggerAccessOn}" Value="False">
-                                                        <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
-                                                        <Setter TargetName="Label" Property="Foreground"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                        <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
-                                                    </DataTrigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Button.Template>
-                                    </Button>
-
                                     <!-- The three levels, upwards like the model picker.
                                          Applies to this chat only. -->
                                     <Popup x:Name="DebuggerAccessPopup"
@@ -1469,16 +1486,18 @@
                                     </Popup>
                                 </StackPanel>
 
-                                <!-- Status info: usage readings and the model
-                                     button, right-aligned towards Send.
+                                <!-- Status info: the debugger chip, the context
+                                     ring and the model and mode control,
+                                     right-aligned towards Send.
 
                                      Each item names the cell width it needs and
                                      drops out below it. Context is the last to go:
                                      it is ambient, and hidden it cannot warn that a
-                                     compaction is near. The model button goes just
-                                     before it: it is the only way to change the
-                                     model, effort or Fast mode for this chat. The
-                                     other readings go first.
+                                     compaction is near. The model goes just before
+                                     it: it is the only way to change the model,
+                                     effort or Fast mode for this chat. The mode
+                                     goes first; its menu is also the last way to
+                                     the debugger switch.
 
                                      The thresholds are cumulative estimates of the
                                      items' widths, in unzoomed pixels. The cell is
@@ -1492,6 +1511,61 @@
                                     <StackPanel Orientation="Horizontal"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Center">
+
+                                        <!-- What Claude may read from the debugger in this
+                                             chat: off, the stack, or the stack and values
+                                             on request. Shown whenever access is on, so
+                                             the user sees it before debugging, and while
+                                             debugging, so it can be turned on. A click
+                                             opens the three levels. On = a border in the
+                                             colour the VS status bar takes while
+                                             debugging; grey text while nothing is stopped;
+                                             no border and struck through when off. -->
+                                        <Button x:Name="DebuggerAccessButton"
+                                                Margin="0,0,4,0"
+                                                Height="22"
+                                                FontSize="11"
+                                                Cursor="Hand"
+                                                Focusable="False"
+                                                Click="OnDebuggerAccessClick"
+                                                Visibility="{Binding ShowDebuggerAccess, Converter={StaticResource BoolToVis}}"
+                                                AutomationProperties.Name="Debugger access">
+                                            <Button.ToolTip>
+                                                <TextBlock Text="{Binding DebuggerAccessTooltip}"/>
+                                            </Button.ToolTip>
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Chrome"
+                                                            Background="Transparent"
+                                                            BorderThickness="1"
+                                                            BorderBrush="{DynamicResource {x:Static platform:EnvironmentColors.StatusBarDebuggingBrushKey}}"
+                                                            CornerRadius="3"
+                                                            Padding="6,0"
+                                                            SnapsToDevicePixels="True">
+                                                        <TextBlock x:Name="Label"
+                                                                   Text="{Binding DebuggerAccessLabel}"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Chrome" Property="Background"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding IsDebuggerStopped}" Value="False">
+                                                            <Setter TargetName="Label" Property="Foreground"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsDebuggerAccessOn}" Value="False">
+                                                            <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
+                                                            <Setter TargetName="Label" Property="Foreground"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                            <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
+                                                        </DataTrigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
 
                                         <!-- The readings are one button: a click opens the
                                              usage panel with each limit, its reset time and
@@ -1547,12 +1621,29 @@
                                             <local:UsageDetails PreviewKeyDown="UsagePanel_PreviewKeyDown"/>
                                         </Popup>
 
+                                        <!-- Model and permission mode: one bordered control
+                                             with two parts, each with its own menu. Both are
+                                             settings of this chat, so they sit together. In a
+                                             narrow window the mode goes first, then the
+                                             model; the context ring stays last. -->
+                                        <Border Margin="4,0,0,0"
+                                                VerticalAlignment="Center"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                SnapsToDevicePixels="True"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                             Converter={StaticResource MinWidth},
+                                                             ConverterParameter=170}">
+                                        <StackPanel Orientation="Horizontal">
+
                                         <!-- One button for model, effort and Fast mode, reading
-                                             like the state it sets ("Opus 5.5 · Medium", ⚡ while
-                                             Fast mode is on). A change goes to the running CLI
-                                             process, which applies it from its next API request.
-                                             An older CLI that cannot take it restarts before the
-                                             next message; the conversation is resumed, not lost.
+                                             like the state it sets ("Opus 5.5" and five bars
+                                             for the effort, ⚡ while Fast mode is on). A change
+                                             goes to the running CLI process, which applies it
+                                             from its next API request. An older CLI that cannot
+                                             take it restarts before the next message; the
+                                             conversation is resumed, not lost.
 
                                              Not hit-testable while the panel is open: the click
                                              that closes a StaysOpen="False" popup would
@@ -1564,18 +1655,56 @@
                                              (ChatSessionControl.xaml.cs). -->
                                         <ToggleButton x:Name="ModelPickerToggle"
                                                       Style="{StaticResource StatusToggleStyle}"
+                                                      Margin="0"
                                                       AutomationProperties.Name="{Binding ModelPickerLabel, StringFormat='Model and reasoning effort: {0}'}"
                                                       IsHitTestVisible="{Binding IsOpen, ElementName=ModelPickerPopup,
-                                                                         Converter={StaticResource InverseBool}}"
-                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
-                                                                   Converter={StaticResource MinWidth},
-                                                                   ConverterParameter=250}">
+                                                                         Converter={StaticResource InverseBool}}">
                                             <ToggleButton.ToolTip>
                                                 <TextBlock Text="{Binding ModelPickerTooltip}"/>
                                             </ToggleButton.ToolTip>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding ModelPickerLabel}"
+                                                <TextBlock Text="{Binding ModelPickerName}"
                                                            VerticalAlignment="Center"/>
+                                                <!-- The effort as five bars from Low to Max,
+                                                     filled up to the level in use. The name
+                                                     of the level is in the tooltip. -->
+                                                <ItemsControl ItemsSource="{Binding EffortBars}"
+                                                              Margin="5,0,0,0"
+                                                              Height="11"
+                                                              VerticalAlignment="Center"
+                                                              Focusable="False"
+                                                              IsTabStop="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Rectangle Width="3"
+                                                                       Height="{Binding Height}"
+                                                                       Margin="0,0,1,0"
+                                                                       VerticalAlignment="Bottom"
+                                                                       RadiusX="0.5" RadiusY="0.5"
+                                                                       SnapsToDevicePixels="True">
+                                                                <Rectangle.Style>
+                                                                    <Style TargetType="Rectangle">
+                                                                        <Setter Property="Fill"
+                                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                                        <Setter Property="Opacity" Value="0.35"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsOn}" Value="True">
+                                                                                <Setter Property="Fill"
+                                                                                        Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                                                <Setter Property="Opacity" Value="1"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Rectangle.Style>
+                                                            </Rectangle>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
                                                 <TextBlock Text="⚡"
                                                            Margin="4,0,0,0"
                                                            VerticalAlignment="Center"
@@ -1915,26 +2044,31 @@
                                             </Border>
                                         </Popup>
 
-                                        <!-- Permission mode of this chat. An
-                                             ItemTemplate for the same reason as the
-                                             model picker: the CLI setting row renames
-                                             itself to the mode the CLI reports.
-                                             A menu row shows what the mode does
-                                             under its name and, as a tooltip, when
-                                             to choose it. Bypass adds "(not
-                                             recommended)" after its name. The same
-                                             template draws the closed picker, which
-                                             has no ComboBoxItem above it: there
-                                             only the name shows, and the picker's
-                                             own tooltip applies. -->
-                                        <ComboBox Style="{StaticResource PermissionComboStyle}"
+                                        <!-- Permission mode of this chat. The closed
+                                             picker is an icon for the mode in force
+                                             (PermissionComboStyle); its name is in the
+                                             tooltip. An ItemTemplate for the same
+                                             reason as the model picker: the CLI setting
+                                             row renames itself to the mode the CLI
+                                             reports. A menu row shows what the mode
+                                             does under its name and, as a tooltip,
+                                             when to choose it. Bypass adds "(not
+                                             recommended)" after its name. -->
+                                        <Border Width="1"
+                                                Margin="0,3"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                Visibility="{Binding Visibility, ElementName=PermissionModePicker}"/>
+                                        <ComboBox x:Name="PermissionModePicker"
+                                                  Style="{StaticResource PermissionComboStyle}"
+                                                  Margin="0"
                                                   ItemContainerStyle="{StaticResource StatusComboItemStyle}"
                                                   ItemsSource="{Binding PermissionModeOptions}"
                                                   SelectedItem="{Binding SelectedPermissionMode}"
+                                                  AutomationProperties.Name="{Binding SelectedPermissionMode.DisplayName, StringFormat='Permission mode: {0}'}"
                                                   AutomationProperties.HelpText="{Binding PermissionModeTooltip}"
                                                   Visibility="{Binding ActualWidth, ElementName=StatusInfo,
                                                                Converter={StaticResource MinWidth},
-                                                               ConverterParameter=610}">
+                                                               ConverterParameter=230}">
                                             <ComboBox.ToolTip>
                                                 <TextBlock Text="{Binding PermissionModeTooltip}"
                                                            TextWrapping="Wrap"
@@ -1969,6 +2103,8 @@
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
+                                        </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Grid>
 

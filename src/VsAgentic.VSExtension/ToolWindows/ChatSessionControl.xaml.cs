@@ -946,8 +946,23 @@ public partial class ChatSessionControl : UserControl
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
 
     // The Debugger switch: a click opens the three levels.
-    private void OnDebuggerAccessClick(object sender, RoutedEventArgs e) =>
+    private void OnDebuggerAccessClick(object sender, RoutedEventArgs e)
+    {
+        DebuggerAccessPopup.PlacementTarget = DebuggerAccessButton;
         DebuggerAccessPopup.IsOpen = !DebuggerAccessPopup.IsOpen;
+    }
+
+    // The Debugger row of the permission mode menu. The chip may be hidden
+    // (no debug session, access off), so the levels open above the mode
+    // picker instead.
+    private void OnPermissionMenuDebuggerClick(object sender, RoutedEventArgs e)
+    {
+        PermissionModePicker.IsDropDownOpen = false;
+        DebuggerAccessPopup.PlacementTarget = DebuggerAccessButton.IsVisible
+            ? DebuggerAccessButton
+            : PermissionModePicker;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => DebuggerAccessPopup.IsOpen = true));
+    }
 
     private void OnDebuggerAccessPick(object sender, RoutedEventArgs e)
     {

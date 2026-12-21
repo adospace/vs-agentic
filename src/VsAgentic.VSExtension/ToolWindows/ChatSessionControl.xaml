@@ -1643,6 +1643,9 @@
                                                       Style="{StaticResource StatusToggleStyle}"
                                                       Margin="0"
                                                       AutomationProperties.Name="{Binding UsageSummary}"
+                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                                   Converter={StaticResource MinWidth},
+                                                                   ConverterParameter=56}"
                                                       IsHitTestVisible="{Binding IsOpen, ElementName=UsagePopup,
                                                                          Converter={StaticResource InverseBool}}">
                                             <ToggleButton.ToolTip>

@@ -797,6 +797,41 @@
             </Setter>
         </Style>
 
+        <!-- Send: the accent fill while there is something to send, and only
+             the grey glyph inside the outline while there is not. The glyph
+             takes the text colour through the template's Foreground. -->
+        <Style x:Key="SendButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ThemedFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{DynamicResource {x:Static vs:VsBrushes.HighlightKey}}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True"
+                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.HighlightTextKey}}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Background" Value="Transparent"/>
+                                <Setter TargetName="border" Property="TextElement.Foreground"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="StopButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
@@ -2112,24 +2147,115 @@
                                      works: the message then waits until Claude
                                      reads it at its next step. -->
                                 <StackPanel Grid.Column="2" Margin="2" Orientation="Horizontal">
-                                    <!-- /btw, beside Send because it is the other way
-                                         to send what is in the input: asks it on the
-                                         side, or writes "/btw " into an empty input.
-                                         Gone once the CLI has refused side questions. -->
-                                    <Button x:Name="SideQuestionButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="SideQuestionButton_Click"
-                                            Visibility="{Binding CanAskSideQuestions, Converter={StaticResource BoolToVis}}"
-                                            ToolTip="Ask a side question (/btw, Ctrl+Shift+Enter).&#x0a;Claude answers without stopping its work, and the question does not join the conversation.&#x0a;The answer costs a model call: the session cost includes it after the next reply, the token counts do not.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.Comment}"/>
-                                    </Button>
-                                    <Button Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding SendCommand}"
-                                            ToolTip="Send (Ctrl+Enter).&#x0a;While Claude works, the message waits and Claude reads it at its next step.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.Send}"/>
-                                    </Button>
+                                    <!-- Send is filled with the accent while there is
+                                         something to send, and only outlined while
+                                         there is not: the one filled control in the
+                                         row is the one to press. The arrow beside it
+                                         holds the other way to send what is in the
+                                         input, as a side question (/btw); it is gone
+                                         once the CLI has refused side questions. -->
+                                    <Border Margin="2,0,0,0"
+                                            VerticalAlignment="Center"
+                                            CornerRadius="4"
+                                            BorderThickness="1"
+                                            SnapsToDevicePixels="True"
+                                            BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="SendButton"
+                                                    Style="{StaticResource SendButtonStyle}"
+                                                    Command="{Binding SendCommand}"
+                                                    AutomationProperties.Name="Send"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    ToolTip="Send (Ctrl+Enter).&#x0a;While Claude works, the message waits and Claude reads it at its next step.">
+                                                <TextBlock Text="&#xE724;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="12"/>
+                                            </Button>
+                                            <Border Width="1"
+                                                    Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                    Visibility="{Binding Visibility, ElementName=SendMenuButton}"/>
+                                            <ToggleButton x:Name="SendMenuButton"
+                                                          Style="{StaticResource IconToggleStyle}"
+                                                          Margin="0"
+                                                          Padding="4,4"
+                                                          ToolTip="More ways to send"
+                                                          AutomationProperties.Name="More ways to send"
+                                                          Visibility="{Binding CanAskSideQuestions, Converter={StaticResource BoolToVis}}"
+                                                          IsHitTestVisible="{Binding IsOpen, ElementName=SendMenuPopup,
+                                                                             Converter={StaticResource InverseBool}}">
+                                                <Path VerticalAlignment="Center"
+                                                      Data="M 0 0 L 3.5 3.5 L 7 0 Z"
+                                                      Fill="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                            </ToggleButton>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Popup x:Name="SendMenuPopup"
+                                           PlacementTarget="{Binding ElementName=SendMenuButton}"
+                                           Placement="Custom"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade"
+                                           Opened="SendMenuPopup_Opened"
+                                           IsOpen="{Binding IsChecked, ElementName=SendMenuButton, Mode=TwoWay}">
+                                        <Border x:Name="SendMenuPanel"
+                                                KeyboardNavigation.TabNavigation="Cycle"
+                                                KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                PreviewKeyDown="SendMenuPanel_PreviewKeyDown"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="0,4"
+                                                Width="320"
+                                                SnapsToDevicePixels="True"
+                                                TextElement.FontSize="11"
+                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                            <StackPanel>
+                                                <Button x:Name="SendMenuSendRow"
+                                                        Style="{StaticResource PickerRowStyle}"
+                                                        Click="SendMenuSend_Click"
+                                                        AutomationProperties.Name="Send">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="&#xE724;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="Send" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="Ctrl+Enter" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Style="{StaticResource PickerRowStyle}"
+                                                        Click="AskOnTheSide_Click"
+                                                        AutomationProperties.Name="Ask on the side"
+                                                        AutomationProperties.HelpText="Claude answers without stopping its work, and the question does not join the conversation.">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <imaging:CrispImage Width="14" Height="14" VerticalAlignment="Top" Margin="0,1,0,0"
+                                                                            Moniker="{x:Static catalog:KnownMonikers.Comment}"/>
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock Text="Ask on the side (/btw)" FontSize="12"/>
+                                                            <TextBlock Text="Claude answers without stopping its work, and the question does not join the conversation. The answer costs a model call."
+                                                                       Margin="0,1,0,0"
+                                                                       TextWrapping="Wrap"
+                                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="Ctrl+Shift+Enter" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+
                                     <Button Style="{StaticResource StopButtonStyle}"
                                             Command="{Binding StopCommand}"
                                             ToolTip="Stop processing">

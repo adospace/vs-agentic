@@ -78,6 +78,7 @@ public partial class ChatSessionControl : UserControl
         // first row, so a screen reader reads the rows; Tab goes round them
         // and Escape closes it and gives the focus back to the readings.
         UsagePopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
+        SendMenuPopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
         UsageToggle.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && UsageToggle.IsChecked == true)
@@ -1129,8 +1130,34 @@ public partial class ChatSessionControl : UserControl
         }
     }
 
-    private void SideQuestionButton_Click(object sender, RoutedEventArgs e)
+    // The arrow beside Send: Send, and Ask on the side (/btw).
+    private void SendMenuPopup_Opened(object sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (SendMenuPopup.IsOpen) SendMenuSendRow.Focus();
+        }));
+
+    private void SendMenuPanel_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape)
+        {
+            SendMenuButton.IsChecked = false;
+            SendMenuButton.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void SendMenuSend_Click(object sender, RoutedEventArgs e)
+    {
+        SendMenuButton.IsChecked = false;
+        InputTextBox.Focus();
+        if (DataContext is ChatSessionViewModel vm && vm.SendCommand.CanExecute(null))
+            vm.SendCommand.Execute(null);
+    }
+
+    private void AskOnTheSide_Click(object sender, RoutedEventArgs e)
+    {
+        SendMenuButton.IsChecked = false;
         if (DataContext is ChatSessionViewModel vm)
             AskSideQuestionFromInput(vm);
     }

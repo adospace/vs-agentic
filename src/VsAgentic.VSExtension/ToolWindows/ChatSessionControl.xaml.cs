@@ -78,6 +78,7 @@ public partial class ChatSessionControl : UserControl
         // first row, so a screen reader reads the rows; Tab goes round them
         // and Escape closes it and gives the focus back to the readings.
         UsagePopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
+        SendMenuPopup.CustomPopupPlacementCallback = PlaceAboveRightAligned;
         UsageToggle.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && UsageToggle.IsChecked == true)
@@ -868,6 +869,8 @@ public partial class ChatSessionControl : UserControl
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
+
         if (DataContext is ChatSessionViewModel vm &&
             sender is FrameworkElement { DataContext: EditorContext suggestion })
         {
@@ -944,8 +947,23 @@ public partial class ChatSessionControl : UserControl
     private void OnZoomChangeRequested(int step) => ChatZoom.Step(step);
 
     // The Debugger switch: a click opens the three levels.
-    private void OnDebuggerAccessClick(object sender, RoutedEventArgs e) =>
+    private void OnDebuggerAccessClick(object sender, RoutedEventArgs e)
+    {
+        DebuggerAccessPopup.PlacementTarget = DebuggerAccessButton;
         DebuggerAccessPopup.IsOpen = !DebuggerAccessPopup.IsOpen;
+    }
+
+    // The Debugger row of the permission mode menu. The chip may be hidden
+    // (no debug session, access off), so the levels open above the mode
+    // picker instead.
+    private void OnPermissionMenuDebuggerClick(object sender, RoutedEventArgs e)
+    {
+        PermissionModePicker.IsDropDownOpen = false;
+        DebuggerAccessPopup.PlacementTarget = DebuggerAccessButton.IsVisible
+            ? DebuggerAccessButton
+            : PermissionModePicker;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => DebuggerAccessPopup.IsOpen = true));
+    }
 
     private void OnDebuggerAccessPick(object sender, RoutedEventArgs e)
     {
@@ -1112,8 +1130,34 @@ public partial class ChatSessionControl : UserControl
         }
     }
 
-    private void SideQuestionButton_Click(object sender, RoutedEventArgs e)
+    // The arrow beside Send: Send, and Ask on the side (/btw).
+    private void SendMenuPopup_Opened(object sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (SendMenuPopup.IsOpen) SendMenuSendRow.Focus();
+        }));
+
+    private void SendMenuPanel_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape)
+        {
+            SendMenuButton.IsChecked = false;
+            SendMenuButton.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void SendMenuSend_Click(object sender, RoutedEventArgs e)
+    {
+        SendMenuButton.IsChecked = false;
+        InputTextBox.Focus();
+        if (DataContext is ChatSessionViewModel vm && vm.SendCommand.CanExecute(null))
+            vm.SendCommand.Execute(null);
+    }
+
+    private void AskOnTheSide_Click(object sender, RoutedEventArgs e)
+    {
+        SendMenuButton.IsChecked = false;
         if (DataContext is ChatSessionViewModel vm)
             AskSideQuestionFromInput(vm);
     }
@@ -1314,8 +1358,35 @@ public partial class ChatSessionControl : UserControl
     // @-mention file/folder picker
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // + menu: attach, @, the open file
+    // ------------------------------------------------------------------
+
+    // The selection may have changed in the editor since the input last had
+    // focus; the menu names what a click attaches now.
+    private void AddPopup_Opened(object sender, EventArgs e)
+    {
+        (DataContext as ChatSessionViewModel)?.RefreshEditorContext();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (AddPopup.IsOpen) AttachFileRow.Focus();
+        }));
+    }
+
+    private void AddPanel_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            AddButton.IsChecked = false;
+            AddButton.Focus();
+            e.Handled = true;
+        }
+    }
+
     private void AtMentionButton_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
+
         // Insert '@' at the caret (or after a leading space) and open the popup
         // explicitly. We suppress TextChanged because it fires before we get a
         // chance to update CaretIndex, which would confuse the trigger logic.
@@ -1343,6 +1414,7 @@ public partial class ChatSessionControl : UserControl
 
     private void AttachFileButton_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
         if (DataContext is not ChatSessionViewModel vm) return;
 
         // No type filter: the CLI reads whatever it is handed, and the picker

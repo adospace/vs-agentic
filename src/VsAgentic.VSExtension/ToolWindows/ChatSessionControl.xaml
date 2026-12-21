@@ -1,4 +1,4 @@
-<UserControl x:Class="VsAgentic.VSExtension.ToolWindows.ChatSessionControl"
+﻿<UserControl x:Class="VsAgentic.VSExtension.ToolWindows.ChatSessionControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vs="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
@@ -35,6 +35,16 @@
             <DoubleAnimation Storyboard.TargetProperty="Opacity"
                              To="0.4" Duration="0:0:0.75"/>
         </Storyboard>
+
+        <!-- The permission modes as icons on a 16 px grid, drawn as strokes:
+             a shield asks, a pencil edits, a list plans, a checked shield
+             decides, a warning sign never asks, a prompt follows the CLI. -->
+        <Geometry x:Key="ModeIconManual">M8,1.5 L13.5,3.5 V8 C13.5,11 11,13.5 8,14.5 C5,13.5 2.5,11 2.5,8 V3.5 Z</Geometry>
+        <Geometry x:Key="ModeIconAcceptEdits">M10.5,2.5 L13.5,5.5 L5.5,13.5 H2.5 V10.5 Z M9,4 L12,7</Geometry>
+        <Geometry x:Key="ModeIconPlan">M5.5,4 H13.5 M5.5,8 H13.5 M5.5,12 H13.5 M2.5,4 H3 M2.5,8 H3 M2.5,12 H3</Geometry>
+        <Geometry x:Key="ModeIconAuto">M8,1.5 L13.5,3.5 V8 C13.5,11 11,13.5 8,14.5 C5,13.5 2.5,11 2.5,8 V3.5 Z M5.5,8 L7.3,9.8 L10.5,6.3</Geometry>
+        <Geometry x:Key="ModeIconBypass">M8,1.8 L14.5,13.5 H1.5 Z M8,6 V9.3 M8,11.4 V11.6</Geometry>
+        <Geometry x:Key="ModeIconCliSetting">M2.5,4.5 L6,8 L2.5,11.5 M8,11.5 H13.5</Geometry>
 
         <!-- Status bar pickers. Fully retemplated rather than merely unbordered:
              the stock ComboBox chrome draws its own border, background and
@@ -362,11 +372,47 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <ContentPresenter Grid.Column="0"
-                                                                  Margin="6,0,2,0"
-                                                                  VerticalAlignment="Center"
-                                                                  Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                                  ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                                                <!-- The mode in force as an icon. Bypass is
+                                                     drawn in the error colour: it is the one
+                                                     mode that never asks. -->
+                                                <Viewbox Grid.Column="0"
+                                                         Width="13" Height="13"
+                                                         Margin="6,0,3,0"
+                                                         VerticalAlignment="Center">
+                                                    <Canvas Width="16" Height="16">
+                                                        <Path StrokeThickness="1.4"
+                                                              StrokeLineJoin="Round"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round">
+                                                            <Path.Style>
+                                                                <Style TargetType="Path">
+                                                                    <Setter Property="Data" Value="{StaticResource ModeIconManual}"/>
+                                                                    <Setter Property="Stroke"
+                                                                            Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="AcceptEdits">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconAcceptEdits}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="Plan">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconPlan}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="Auto">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconAuto}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="CliSetting">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconCliSetting}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding PermissionModeInForce}" Value="BypassPermissions">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconBypass}"/>
+                                                                            <Setter Property="Stroke"
+                                                                                    Value="{DynamicResource {x:Static platform:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Path.Style>
+                                                        </Path>
+                                                    </Canvas>
+                                                </Viewbox>
                                                 <TextBlock Grid.Column="1"
                                                            Margin="0,0,3,0"
                                                            VerticalAlignment="Center"
@@ -431,6 +477,32 @@
                                                 </ToggleButton.ToolTip>
                                             </ToggleButton>
                                         </Grid>
+
+                                        <!-- What else Claude may do in this chat. The
+                                             debugger row opens the debugger switch; it
+                                             is here also while the chip in the row is
+                                             hidden, so access can be set before a debug
+                                             session starts. -->
+                                        <StackPanel Visibility="{Binding HasDebuggerAccess, Converter={StaticResource BoolToVis}}">
+                                            <Border Style="{StaticResource PickerDividerStyle}" Margin="0,3"/>
+                                            <TextBlock Text="THIS CHAT" Style="{StaticResource PickerSectionStyle}" Margin="8,2,8,2"/>
+                                            <Button Style="{StaticResource PickerRowStyle}"
+                                                    Click="OnPermissionMenuDebuggerClick"
+                                                    AutomationProperties.Name="Debugger access"
+                                                    AutomationProperties.HelpText="{Binding DebuggerAccessTooltip}">
+                                                <Grid Margin="8,0,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Debugger"/>
+                                                    <TextBlock Grid.Column="1"
+                                                               Margin="16,0,0,0"
+                                                               Text="{Binding DebuggerAccessLabel}"
+                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                </Grid>
+                                            </Button>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
                             </Popup>
@@ -592,41 +664,46 @@
             </Border>
         </DataTemplate>
 
-        <!-- The same, only offered, as a button beside @ and the paperclip:
-             grey text in the status bar, so it reads as an action like theirs.
-             Nothing goes out until the user clicks it. -->
+        <!-- The same, only offered, as a row of the + menu beside Attach and
+             @. Nothing goes out until the user clicks it. -->
         <DataTemplate x:Key="EditorContextSuggestionTemplate" DataType="{x:Type svc:EditorContext}">
-            <!-- Dynamic: the style is defined further down the resources. -->
-            <Button Style="{DynamicResource IconButtonStyle}"
-                    Click="AcceptEditorContext_Click">
-                <Button.ToolTip>
-                    <TextBlock>
-                        <Run Text="Attach to the next message:"/>
-                        <LineBreak/>
-                        <Run Text="{Binding Reference, Mode=OneWay}"/>
-                    </TextBlock>
-                </Button.ToolTip>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="9"
-                               VerticalAlignment="Center"
-                               Margin="0,0,4,0"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                    <!-- Only the name is shortened: the lines are what tells
-                         one suggestion from the next. -->
-                    <TextBlock Text="{Binding FileName}"
-                               FontSize="11"
-                               VerticalAlignment="Center"
-                               MaxWidth="180"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                    <TextBlock Text="{Binding LineRange}"
-                               FontSize="11"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                </StackPanel>
-            </Button>
+            <!-- Dynamic: the styles are defined further down the resources. -->
+            <StackPanel>
+                <Border Style="{DynamicResource PickerDividerStyle}"/>
+                <Button Style="{DynamicResource PickerRowStyle}"
+                        Click="AcceptEditorContext_Click"
+                        AutomationProperties.Name="{Binding Reference, StringFormat='Attach {0}'}">
+                    <Button.ToolTip>
+                        <TextBlock>
+                            <Run Text="Attach to the next message:"/>
+                            <LineBreak/>
+                            <Run Text="{Binding Reference, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Button.ToolTip>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="26"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE8A5;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                        <!-- Only the name is shortened: the lines are what tells
+                             one suggestion from the next. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <TextBlock Text="{Binding FileName}"
+                                       FontSize="12"
+                                       MaxWidth="200"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding LineRange}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </StackPanel>
         </DataTemplate>
 
         <!-- Banner DataTemplates: ContentControl below picks the right view by VM type. -->
@@ -678,6 +755,76 @@
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The same look for a button that opens a menu: Checked keeps the
+             pressed fill while the menu is open. -->
+        <Style x:Key="IconToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ThemedFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseDownBackgroundGradientKey}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Send: the accent fill while there is something to send, and only
+             the grey glyph inside the outline while there is not. The glyph
+             takes the text colour through the template's Foreground. -->
+        <Style x:Key="SendButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ThemedFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{DynamicResource {x:Static vs:VsBrushes.HighlightKey}}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True"
+                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.HighlightTextKey}}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Background" Value="Transparent"/>
+                                <Setter TargetName="border" Property="TextElement.Foreground"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1028,20 +1175,32 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
+                                                        <!-- An action's icon sets it apart from
+                                                             the commands Claude Code runs. -->
                                                         <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Icon}"
+                                                                   FontFamily="Segoe MDL2 Assets"
+                                                                   FontSize="12"
+                                                                   Width="16"
+                                                                   Margin="0,0,6,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Visibility="{Binding IsAction, Converter={StaticResource BoolToVis}}"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                        <TextBlock Grid.Column="1"
                                                                    Text="{Binding Display}"
                                                                    FontSize="12"
                                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                                        <TextBlock Grid.Column="1"
+                                                        <TextBlock Grid.Column="2"
                                                                    Text="{Binding ArgumentHint}"
                                                                    Margin="6,1,0,0"
                                                                    MaxWidth="200"
                                                                    FontSize="11"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                        <TextBlock Grid.Column="2"
+                                                        <TextBlock Grid.Column="3"
                                                                    Text="{Binding Description}"
                                                                    Margin="10,1,0,0"
                                                                    FontSize="11"
@@ -1193,112 +1352,131 @@
                                     </Border.Style>
                                 </Border>
 
-                                <!-- Left of the status readings: the two ways of
-                                     putting a file into the next message. They are
-                                     not the same thing. @ writes a reference into
-                                     the text and only reaches the workspace; the
-                                     paperclip attaches a file from anywhere, and an
-                                     image attached this way travels inline. -->
+                                <!-- Left of the status readings: + adds to the
+                                     message, / does something. -->
                                 <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                    <!-- Commands and skills: the same menu as typing
-                                         "/" at the start of the input, for whoever
-                                         does not know there are any. -->
-                                    <Button x:Name="SlashCommandButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="SlashCommandButton_Click"
-                                            ToolTip="Commands and skills (/)">
-                                        <TextBlock Text="/"
-                                                   FontSize="13"
-                                                   FontWeight="Bold"
-                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                    </Button>
+                                    <!-- + opens the ways of putting a file into the
+                                         next message. They are not the same thing.
+                                         Attach takes a file from anywhere, and an
+                                         image attached this way travels inline; @
+                                         writes a reference into the text and only
+                                         reaches the workspace; the open file or its
+                                         selection is one click away. Not hit-testable
+                                         while the menu is open, as the model button. -->
+                                    <!-- Outlined like the controls on the right, so
+                                         + and / read as buttons. -->
+                                    <Border VerticalAlignment="Center"
+                                            CornerRadius="4"
+                                            BorderThickness="1"
+                                            SnapsToDevicePixels="True"
+                                            BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}">
+                                        <ToggleButton x:Name="AddButton"
+                                                      Style="{StaticResource IconToggleStyle}"
+                                                      Margin="0"
+                                                      Padding="8,4"
+                                                      ToolTip="Add to the message"
+                                                      AutomationProperties.Name="Add to the message"
+                                                      IsHitTestVisible="{Binding IsOpen, ElementName=AddPopup,
+                                                                         Converter={StaticResource InverseBool}}">
+                                            <TextBlock Text="&#xE710;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                        </ToggleButton>
+                                    </Border>
 
-                                    <!-- @-mention attach button: opens the file/folder picker popup -->
-                                    <Button x:Name="AtMentionButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="AtMentionButton_Click"
-                                            ToolTip="Insert file or folder reference (@)">
-                                        <TextBlock Text="@"
-                                                   FontSize="13"
-                                                   FontWeight="Bold"
-                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                    </Button>
+                                    <Popup x:Name="AddPopup"
+                                           PlacementTarget="{Binding ElementName=AddButton}"
+                                           Placement="Top"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade"
+                                           Opened="AddPopup_Opened"
+                                           IsOpen="{Binding IsChecked, ElementName=AddButton, Mode=TwoWay}">
+                                        <Border x:Name="AddPanel"
+                                                KeyboardNavigation.TabNavigation="Cycle"
+                                                KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                PreviewKeyDown="AddPanel_PreviewKeyDown"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="0,4"
+                                                MinWidth="280"
+                                                MaxWidth="400"
+                                                SnapsToDevicePixels="True"
+                                                TextElement.FontSize="11"
+                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                            <StackPanel>
+                                                <Button x:Name="AttachFileRow"
+                                                        Style="{StaticResource PickerRowStyle}"
+                                                        Click="AttachFileButton_Click"
+                                                        AutomationProperties.Name="Attach files"
+                                                        ToolTip="Images go inline; anything else is sent as a path.">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <imaging:CrispImage Width="14" Height="14"
+                                                                            Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
+                                                        <TextBlock Grid.Column="1" Text="Attach files…" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="from anywhere" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Style="{StaticResource PickerRowStyle}"
+                                                        Click="AtMentionButton_Click"
+                                                        AutomationProperties.Name="File or folder from the project">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="@" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="File or folder from the project" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="@" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
 
-                                    <Button x:Name="AttachFileButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="AttachFileButton_Click"
-                                            ToolTip="Attach files to the next message.&#x0a;Images go inline; anything else is sent as a path.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
-                                    </Button>
+                                                <!-- The open file, or its selection: zero or
+                                                     one row, with its own divider. -->
+                                                <ItemsControl ItemsSource="{Binding EditorContextSuggestions}"
+                                                              ItemTemplate="{StaticResource EditorContextSuggestionTemplate}"
+                                                              Focusable="False"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
 
-                                    <!-- Sends a review request for the uncommitted
-                                         changes; the findings go to the Error List.
-                                         Text in the message box goes with it. Hidden
-                                         when the host has no Error List. -->
-                                    <Button x:Name="ReviewChangesButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding ReviewChangesCommand}"
-                                            Visibility="{Binding ShowReviewChanges, Converter={StaticResource BoolToVis}}"
-                                            ToolTip="Review the uncommitted changes.&#x0a;The findings appear in the Error List. Text in the message box tells Claude what to focus on.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.CodeReview}"/>
-                                    </Button>
-
-                                    <!-- What Claude may read from the debugger in this
-                                         chat: off, the stack, or the stack and values
-                                         on request. Shown whenever access is on, so
-                                         the user sees it before debugging, and while
-                                         debugging, so it can be turned on. A click
-                                         opens the three levels. On = a border in the
-                                         colour the VS status bar takes while
-                                         debugging; grey text while nothing is stopped;
-                                         no border and struck through when off. -->
-                                    <Button x:Name="DebuggerAccessButton"
-                                            Margin="2,0,0,0"
-                                            Height="22"
-                                            FontSize="11"
-                                            Cursor="Hand"
-                                            Focusable="False"
-                                            Click="OnDebuggerAccessClick"
-                                            Visibility="{Binding ShowDebuggerAccess, Converter={StaticResource BoolToVis}}"
-                                            AutomationProperties.Name="Debugger access">
-                                        <Button.ToolTip>
-                                            <TextBlock Text="{Binding DebuggerAccessTooltip}"/>
-                                        </Button.ToolTip>
-                                        <Button.Template>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Chrome"
-                                                        Background="Transparent"
-                                                        BorderThickness="1"
-                                                        BorderBrush="{DynamicResource {x:Static platform:EnvironmentColors.StatusBarDebuggingBrushKey}}"
-                                                        CornerRadius="3"
-                                                        Padding="6,0"
-                                                        SnapsToDevicePixels="True">
-                                                    <TextBlock x:Name="Label"
-                                                               Text="{Binding DebuggerAccessLabel}"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Chrome" Property="Background"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
-                                                    </Trigger>
-                                                    <DataTrigger Binding="{Binding IsDebuggerStopped}" Value="False">
-                                                        <Setter TargetName="Label" Property="Foreground"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsDebuggerAccessOn}" Value="False">
-                                                        <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
-                                                        <Setter TargetName="Label" Property="Foreground"
-                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                        <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
-                                                    </DataTrigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Button.Template>
-                                    </Button>
+                                    <!-- Actions, commands and skills: the same menu
+                                         as typing "/" at the start of the input, for
+                                         whoever does not know there are any. Actions
+                                         such as Review uncommitted changes are at
+                                         the top and run on a pick. -->
+                                    <Border Margin="4,0,0,0"
+                                            VerticalAlignment="Center"
+                                            CornerRadius="4"
+                                            BorderThickness="1"
+                                            SnapsToDevicePixels="True"
+                                            BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}">
+                                        <Button x:Name="SlashCommandButton"
+                                                Style="{StaticResource IconButtonStyle}"
+                                                Margin="0"
+                                                Padding="8,4"
+                                                Click="SlashCommandButton_Click"
+                                                AutomationProperties.Name="Actions, commands and skills"
+                                                ToolTip="Actions, commands and skills (/)">
+                                            <!-- A list: a menu of things to run, not
+                                                 something to add. -->
+                                            <TextBlock Text="&#xE71D;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                        </Button>
+                                    </Border>
 
                                     <!-- The three levels, upwards like the model picker.
                                          Applies to this chat only. -->
@@ -1374,33 +1552,26 @@
                                                 </Button>                                            </StackPanel>
                                         </Border>
                                     </Popup>
-
-                                    <!-- The third way: the file open in the editor,
-                                         or its selection, one click away. An action
-                                         next to the other two, not a chip above the
-                                         input, so it does not read as attached. -->
-                                    <ItemsControl ItemsSource="{Binding EditorContextSuggestions}"
-                                                  ItemTemplate="{StaticResource EditorContextSuggestionTemplate}"
-                                                  VerticalAlignment="Center"
-                                                  Focusable="False"/>
                                 </StackPanel>
 
-                                <!-- Status info: usage readings and the model
-                                     button, right-aligned towards Send.
+                                <!-- Status info: the debugger chip, the context
+                                     ring and the model and mode control,
+                                     right-aligned towards Send.
 
                                      Each item names the cell width it needs and
                                      drops out below it. Context is the last to go:
                                      it is ambient, and hidden it cannot warn that a
-                                     compaction is near. The model button goes just
-                                     before it: it is the only way to change the
-                                     model, effort or Fast mode for this chat. The
-                                     other readings go first.
+                                     compaction is near. The model goes just before
+                                     it: it is the only way to change the model,
+                                     effort or Fast mode for this chat. The mode
+                                     goes first; its menu is also the last way to
+                                     the debugger switch.
 
                                      The thresholds are cumulative estimates of the
                                      items' widths, in unzoomed pixels. The cell is
                                      inside the zoomed chrome, so its ActualWidth
                                      shrinks with zoom and the same numbers hold.
-                                     ClipToBounds keeps an overflow off the @ button. -->
+                                     ClipToBounds keeps an overflow off the + and / buttons. -->
                                 <Grid Grid.Column="1"
                                       x:Name="StatusInfo"
                                       Margin="6,0"
@@ -1408,6 +1579,61 @@
                                     <StackPanel Orientation="Horizontal"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Center">
+
+                                        <!-- What Claude may read from the debugger in this
+                                             chat: off, the stack, or the stack and values
+                                             on request. Shown whenever access is on, so
+                                             the user sees it before debugging, and while
+                                             debugging, so it can be turned on. A click
+                                             opens the three levels. On = a border in the
+                                             colour the VS status bar takes while
+                                             debugging; grey text while nothing is stopped;
+                                             no border and struck through when off. -->
+                                        <Button x:Name="DebuggerAccessButton"
+                                                Margin="0,0,4,0"
+                                                Height="22"
+                                                FontSize="11"
+                                                Cursor="Hand"
+                                                Focusable="False"
+                                                Click="OnDebuggerAccessClick"
+                                                Visibility="{Binding ShowDebuggerAccess, Converter={StaticResource BoolToVis}}"
+                                                AutomationProperties.Name="Debugger access">
+                                            <Button.ToolTip>
+                                                <TextBlock Text="{Binding DebuggerAccessTooltip}"/>
+                                            </Button.ToolTip>
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Chrome"
+                                                            Background="Transparent"
+                                                            BorderThickness="1"
+                                                            BorderBrush="{DynamicResource {x:Static platform:EnvironmentColors.StatusBarDebuggingBrushKey}}"
+                                                            CornerRadius="3"
+                                                            Padding="6,0"
+                                                            SnapsToDevicePixels="True">
+                                                        <TextBlock x:Name="Label"
+                                                                   Text="{Binding DebuggerAccessLabel}"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Chrome" Property="Background"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding IsDebuggerStopped}" Value="False">
+                                                            <Setter TargetName="Label" Property="Foreground"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsDebuggerAccessOn}" Value="False">
+                                                            <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
+                                                            <Setter TargetName="Label" Property="Foreground"
+                                                                    Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                            <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
+                                                        </DataTrigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
 
                                         <!-- The readings are one button: a click opens the
                                              usage panel with each limit, its reset time and
@@ -1417,56 +1643,40 @@
                                                       Style="{StaticResource StatusToggleStyle}"
                                                       Margin="0"
                                                       AutomationProperties.Name="{Binding UsageSummary}"
-                                                      ToolTip="Usage details"
+                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                                   Converter={StaticResource MinWidth},
+                                                                   ConverterParameter=56}"
                                                       IsHitTestVisible="{Binding IsOpen, ElementName=UsagePopup,
                                                                          Converter={StaticResource InverseBool}}">
+                                            <ToggleButton.ToolTip>
+                                                <TextBlock Text="{Binding UsageTooltip}"/>
+                                            </ToggleButton.ToolTip>
                                             <StackPanel Orientation="Horizontal">
-                                                <!-- Plain text, not bars. Without a reading
-                                                     from the CLI the 5h and 7d budgets are
-                                                     estimates, and a bar would claim a
-                                                     precision they do not have. With one, the
-                                                     percentage is short and the colour warns;
-                                                     a bar would also cost width these cells
-                                                     do not have. The panel has the bars. -->
-                                                <StackPanel Orientation="Horizontal"
-                                                            Visibility="{Binding HasWindowMeters, Converter={StaticResource BoolToVis}}">
-                                                    <local:UsageMeter Caption="7d"
-                                                                      ValueText="{Binding LongWindowDisplay}"
-                                                                      Level="{Binding LongWindowLevel}"
-                                                                      ShowBar="False"
-                                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
-                                                                                   Converter={StaticResource MinWidth},
-                                                                                   ConverterParameter=405}"/>
-                                                    <local:UsageMeter Caption="5h"
-                                                                      ValueText="{Binding ShortWindowDisplay}"
-                                                                      Level="{Binding ShortWindowLevel}"
-                                                                      ShowBar="False"
-                                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
-                                                                                   Converter={StaticResource MinWidth},
-                                                                                   ConverterParameter=320}"/>
-                                                </StackPanel>
-
-                                                <local:UsageMeter Caption="Session"
-                                                                  ValueText="{Binding SessionTokensDisplay}"
+                                                <!-- The 5h and 7d windows only near their
+                                                     limit, in the warning colour. Plain
+                                                     text, not bars: without a reading from
+                                                     the CLI they are estimates. The tooltip
+                                                     and the panel have them at any level. -->
+                                                <local:UsageMeter Caption="5h"
+                                                                  ValueText="{Binding ShortWindowDisplay}"
+                                                                  Level="{Binding ShortWindowLevel}"
                                                                   ShowBar="False"
-                                                                  Visibility="{Binding ActualWidth, ElementName=StatusInfo,
-                                                                               Converter={StaticResource MinWidth},
-                                                                               ConverterParameter=475}"/>
+                                                                  Visibility="{Binding ShowShortWindowInRow, Converter={StaticResource BoolToVis}}"/>
+                                                <local:UsageMeter Caption="7d"
+                                                                  ValueText="{Binding LongWindowDisplay}"
+                                                                  Level="{Binding LongWindowLevel}"
+                                                                  ShowBar="False"
+                                                                  Visibility="{Binding ShowLongWindowInRow, Converter={StaticResource BoolToVis}}"/>
 
-                                                <!-- The one bar: the context ceiling is real,
-                                                     derived from the model id. -->
-                                                <local:UsageMeter ValueText="{Binding ContextDisplay}"
+                                                <!-- The context as a ring and a percentage:
+                                                     its ceiling is real, derived from the
+                                                     model id, and it is the reading that
+                                                     matters on every turn. -->
+                                                <local:UsageMeter ValueText="{Binding ContextPercentDisplay}"
                                                                   Fraction="{Binding ContextFraction}"
-                                                                  Level="{Binding ContextLevel}"/>
-
-                                                <!-- The model button's arrow: a click opens a
-                                                     panel. The meter already ends in an 8 px
-                                                     gap, so the negative margin leaves the
-                                                     model button's 5 px. -->
-                                                <Path Margin="-3,1,0,0"
-                                                      VerticalAlignment="Center"
-                                                      Data="M 0 0 L 3.5 3.5 L 7 0 Z"
-                                                      Fill="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                                  Level="{Binding ContextLevel}"
+                                                                  ShowRing="True"
+                                                                  Margin="0,0,-8,0"/>
                                             </StackPanel>
                                         </ToggleButton>
 
@@ -1482,12 +1692,29 @@
                                             <local:UsageDetails PreviewKeyDown="UsagePanel_PreviewKeyDown"/>
                                         </Popup>
 
+                                        <!-- Model and permission mode: one bordered control
+                                             with two parts, each with its own menu. Both are
+                                             settings of this chat, so they sit together. In a
+                                             narrow window the mode goes first, then the
+                                             model; the context ring stays last. -->
+                                        <Border Margin="4,0,0,0"
+                                                VerticalAlignment="Center"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                SnapsToDevicePixels="True"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                             Converter={StaticResource MinWidth},
+                                                             ConverterParameter=170}">
+                                        <StackPanel Orientation="Horizontal">
+
                                         <!-- One button for model, effort and Fast mode, reading
-                                             like the state it sets ("Opus 5.5 · Medium", ⚡ while
-                                             Fast mode is on). A change goes to the running CLI
-                                             process, which applies it from its next API request.
-                                             An older CLI that cannot take it restarts before the
-                                             next message; the conversation is resumed, not lost.
+                                             like the state it sets ("Opus 5.5" and five bars
+                                             for the effort, ⚡ while Fast mode is on). A change
+                                             goes to the running CLI process, which applies it
+                                             from its next API request. An older CLI that cannot
+                                             take it restarts before the next message; the
+                                             conversation is resumed, not lost.
 
                                              Not hit-testable while the panel is open: the click
                                              that closes a StaysOpen="False" popup would
@@ -1499,18 +1726,56 @@
                                              (ChatSessionControl.xaml.cs). -->
                                         <ToggleButton x:Name="ModelPickerToggle"
                                                       Style="{StaticResource StatusToggleStyle}"
+                                                      Margin="0"
                                                       AutomationProperties.Name="{Binding ModelPickerLabel, StringFormat='Model and reasoning effort: {0}'}"
                                                       IsHitTestVisible="{Binding IsOpen, ElementName=ModelPickerPopup,
-                                                                         Converter={StaticResource InverseBool}}"
-                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
-                                                                   Converter={StaticResource MinWidth},
-                                                                   ConverterParameter=250}">
+                                                                         Converter={StaticResource InverseBool}}">
                                             <ToggleButton.ToolTip>
                                                 <TextBlock Text="{Binding ModelPickerTooltip}"/>
                                             </ToggleButton.ToolTip>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding ModelPickerLabel}"
+                                                <TextBlock Text="{Binding ModelPickerName}"
                                                            VerticalAlignment="Center"/>
+                                                <!-- The effort as five bars from Low to Max,
+                                                     filled up to the level in use. The name
+                                                     of the level is in the tooltip. -->
+                                                <ItemsControl ItemsSource="{Binding EffortBars}"
+                                                              Margin="5,0,0,0"
+                                                              Height="11"
+                                                              VerticalAlignment="Center"
+                                                              Focusable="False"
+                                                              IsTabStop="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Rectangle Width="3"
+                                                                       Height="{Binding Height}"
+                                                                       Margin="0,0,1,0"
+                                                                       VerticalAlignment="Bottom"
+                                                                       RadiusX="0.5" RadiusY="0.5"
+                                                                       SnapsToDevicePixels="True">
+                                                                <Rectangle.Style>
+                                                                    <Style TargetType="Rectangle">
+                                                                        <Setter Property="Fill"
+                                                                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                                        <Setter Property="Opacity" Value="0.35"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsOn}" Value="True">
+                                                                                <Setter Property="Fill"
+                                                                                        Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                                                <Setter Property="Opacity" Value="1"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Rectangle.Style>
+                                                            </Rectangle>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
                                                 <TextBlock Text="⚡"
                                                            Margin="4,0,0,0"
                                                            VerticalAlignment="Center"
@@ -1850,26 +2115,31 @@
                                             </Border>
                                         </Popup>
 
-                                        <!-- Permission mode of this chat. An
-                                             ItemTemplate for the same reason as the
-                                             model picker: the CLI setting row renames
-                                             itself to the mode the CLI reports.
-                                             A menu row shows what the mode does
-                                             under its name and, as a tooltip, when
-                                             to choose it. Bypass adds "(not
-                                             recommended)" after its name. The same
-                                             template draws the closed picker, which
-                                             has no ComboBoxItem above it: there
-                                             only the name shows, and the picker's
-                                             own tooltip applies. -->
-                                        <ComboBox Style="{StaticResource PermissionComboStyle}"
+                                        <!-- Permission mode of this chat. The closed
+                                             picker is an icon for the mode in force
+                                             (PermissionComboStyle); its name is in the
+                                             tooltip. An ItemTemplate for the same
+                                             reason as the model picker: the CLI setting
+                                             row renames itself to the mode the CLI
+                                             reports. A menu row shows what the mode
+                                             does under its name and, as a tooltip,
+                                             when to choose it. Bypass adds "(not
+                                             recommended)" after its name. -->
+                                        <Border Width="1"
+                                                Margin="0,3"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                Visibility="{Binding Visibility, ElementName=PermissionModePicker}"/>
+                                        <ComboBox x:Name="PermissionModePicker"
+                                                  Style="{StaticResource PermissionComboStyle}"
+                                                  Margin="0"
                                                   ItemContainerStyle="{StaticResource StatusComboItemStyle}"
                                                   ItemsSource="{Binding PermissionModeOptions}"
                                                   SelectedItem="{Binding SelectedPermissionMode}"
+                                                  AutomationProperties.Name="{Binding SelectedPermissionMode.DisplayName, StringFormat='Permission mode: {0}'}"
                                                   AutomationProperties.HelpText="{Binding PermissionModeTooltip}"
                                                   Visibility="{Binding ActualWidth, ElementName=StatusInfo,
                                                                Converter={StaticResource MinWidth},
-                                                               ConverterParameter=610}">
+                                                               ConverterParameter=230}">
                                             <ComboBox.ToolTip>
                                                 <TextBlock Text="{Binding PermissionModeTooltip}"
                                                            TextWrapping="Wrap"
@@ -1877,33 +2147,83 @@
                                             </ComboBox.ToolTip>
                                             <ComboBox.ItemTemplate>
                                                 <DataTemplate>
-                                                    <StackPanel x:Name="Row"
-                                                                Background="Transparent"
-                                                                AutomationProperties.HelpText="{Binding Description}"
-                                                                ToolTip="{StaticResource RowDescriptionTip}"
-                                                                ToolTipService.Placement="Right">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="{Binding DisplayName}"/>
-                                                            <TextBlock x:Name="NameNote"
-                                                                       Text="{Binding NameNote}"
-                                                                       Margin="4,0,0,0"/>
+                                                    <Grid x:Name="Row"
+                                                          Background="Transparent"
+                                                          AutomationProperties.HelpText="{Binding Description}"
+                                                          ToolTip="{StaticResource RowDescriptionTip}"
+                                                          ToolTipService.Placement="Right">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <!-- The icon the button shows for this
+                                                             mode, so the closed button reads
+                                                             back to the row that was picked. -->
+                                                        <Viewbox x:Name="Icon"
+                                                                 Width="13" Height="13"
+                                                                 Margin="0,2,8,0"
+                                                                 VerticalAlignment="Top">
+                                                            <Canvas Width="16" Height="16">
+                                                                <Path StrokeThickness="1.4"
+                                                                      StrokeLineJoin="Round"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round">
+                                                                    <Path.Style>
+                                                                        <Style TargetType="Path">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconManual}"/>
+                                                                            <Setter Property="Stroke"
+                                                                                    Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="AcceptEdits">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconAcceptEdits}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="Plan">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconPlan}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="Auto">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconAuto}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="CliSetting">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconCliSetting}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="BypassPermissions">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconBypass}"/>
+                                                                                    <Setter Property="Stroke"
+                                                                                            Value="{DynamicResource {x:Static platform:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Path.Style>
+                                                                </Path>
+                                                            </Canvas>
+                                                        </Viewbox>
+                                                        <StackPanel Grid.Column="1">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding DisplayName}"/>
+                                                                <TextBlock x:Name="NameNote"
+                                                                           Text="{Binding NameNote}"
+                                                                           Margin="4,0,0,0"/>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="Summary"
+                                                                       Text="{Binding Summary}"
+                                                                       Margin="0,1,0,0"
+                                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                                                         </StackPanel>
-                                                        <TextBlock x:Name="Summary"
-                                                                   Text="{Binding Summary}"
-                                                                   Margin="0,1,0,0"
-                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                    </StackPanel>
+                                                    </Grid>
                                                     <DataTemplate.Triggers>
                                                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}, FallbackValue={x:Null}}"
                                                                      Value="{x:Null}">
                                                             <Setter TargetName="Summary" Property="Visibility" Value="Collapsed"/>
                                                             <Setter TargetName="NameNote" Property="Visibility" Value="Collapsed"/>
+                                                            <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
                                                             <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}"/>
                                                         </DataTrigger>
                                                     </DataTemplate.Triggers>
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
+                                        </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Grid>
 
@@ -1911,24 +2231,115 @@
                                      works: the message then waits until Claude
                                      reads it at its next step. -->
                                 <StackPanel Grid.Column="2" Margin="2" Orientation="Horizontal">
-                                    <!-- /btw, beside Send because it is the other way
-                                         to send what is in the input: asks it on the
-                                         side, or writes "/btw " into an empty input.
-                                         Gone once the CLI has refused side questions. -->
-                                    <Button x:Name="SideQuestionButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="SideQuestionButton_Click"
-                                            Visibility="{Binding CanAskSideQuestions, Converter={StaticResource BoolToVis}}"
-                                            ToolTip="Ask a side question (/btw, Ctrl+Shift+Enter).&#x0a;Claude answers without stopping its work, and the question does not join the conversation.&#x0a;The answer costs a model call: the session cost includes it after the next reply, the token counts do not.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.Comment}"/>
-                                    </Button>
-                                    <Button Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding SendCommand}"
-                                            ToolTip="Send (Ctrl+Enter).&#x0a;While Claude works, the message waits and Claude reads it at its next step.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.Send}"/>
-                                    </Button>
+                                    <!-- Send is filled with the accent while there is
+                                         something to send, and only outlined while
+                                         there is not: the one filled control in the
+                                         row is the one to press. The arrow beside it
+                                         holds the other way to send what is in the
+                                         input, as a side question (/btw); it is gone
+                                         once the CLI has refused side questions. -->
+                                    <Border Margin="2,0,0,0"
+                                            VerticalAlignment="Center"
+                                            CornerRadius="4"
+                                            BorderThickness="1"
+                                            SnapsToDevicePixels="True"
+                                            BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="SendButton"
+                                                    Style="{StaticResource SendButtonStyle}"
+                                                    Command="{Binding SendCommand}"
+                                                    AutomationProperties.Name="Send"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    ToolTip="Send (Ctrl+Enter).&#x0a;While Claude works, the message waits and Claude reads it at its next step.">
+                                                <TextBlock Text="&#xE724;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="12"/>
+                                            </Button>
+                                            <Border Width="1"
+                                                    Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                    Visibility="{Binding Visibility, ElementName=SendMenuButton}"/>
+                                            <ToggleButton x:Name="SendMenuButton"
+                                                          Style="{StaticResource IconToggleStyle}"
+                                                          Margin="0"
+                                                          Padding="4,4"
+                                                          ToolTip="More ways to send"
+                                                          AutomationProperties.Name="More ways to send"
+                                                          Visibility="{Binding CanAskSideQuestions, Converter={StaticResource BoolToVis}}"
+                                                          IsHitTestVisible="{Binding IsOpen, ElementName=SendMenuPopup,
+                                                                             Converter={StaticResource InverseBool}}">
+                                                <Path VerticalAlignment="Center"
+                                                      Data="M 0 0 L 3.5 3.5 L 7 0 Z"
+                                                      Fill="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                            </ToggleButton>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Popup x:Name="SendMenuPopup"
+                                           PlacementTarget="{Binding ElementName=SendMenuButton}"
+                                           Placement="Custom"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade"
+                                           Opened="SendMenuPopup_Opened"
+                                           IsOpen="{Binding IsChecked, ElementName=SendMenuButton, Mode=TwoWay}">
+                                        <Border x:Name="SendMenuPanel"
+                                                KeyboardNavigation.TabNavigation="Cycle"
+                                                KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                PreviewKeyDown="SendMenuPanel_PreviewKeyDown"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="0,4"
+                                                Width="320"
+                                                SnapsToDevicePixels="True"
+                                                TextElement.FontSize="11"
+                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                            <StackPanel>
+                                                <Button x:Name="SendMenuSendRow"
+                                                        Style="{StaticResource PickerRowStyle}"
+                                                        Click="SendMenuSend_Click"
+                                                        AutomationProperties.Name="Send">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="&#xE724;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="Send" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="Ctrl+Enter" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Style="{StaticResource PickerRowStyle}"
+                                                        Click="AskOnTheSide_Click"
+                                                        AutomationProperties.Name="Ask on the side"
+                                                        AutomationProperties.HelpText="Claude answers without stopping its work, and the question does not join the conversation.">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <imaging:CrispImage Width="14" Height="14" VerticalAlignment="Top" Margin="0,1,0,0"
+                                                                            Moniker="{x:Static catalog:KnownMonikers.Comment}"/>
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock Text="Ask on the side (/btw)" FontSize="12"/>
+                                                            <TextBlock Text="Claude answers without stopping its work, and the question does not join the conversation. The answer costs a model call."
+                                                                       Margin="0,1,0,0"
+                                                                       TextWrapping="Wrap"
+                                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="Ctrl+Shift+Enter" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+
                                     <Button Style="{StaticResource StopButtonStyle}"
                                             Command="{Binding StopCommand}"
                                             ToolTip="Stop processing">

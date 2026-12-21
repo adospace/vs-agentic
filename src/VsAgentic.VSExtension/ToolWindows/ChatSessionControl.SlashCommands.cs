@@ -8,7 +8,8 @@ using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.VSExtension.ToolWindows;
 
-// The menu under "/": the commands and skills the CLI reported, opened by a
+// The menu under "/": VsAgentic's actions, then the commands and skills the
+// CLI reported, opened by a
 // slash at the very start of the input (or the "/" button) and filtered by
 // what follows it, up to the first space. Keys and clicks work as in the @
 // list: Up/Down move, Enter or Tab picks, Escape closes.
@@ -206,12 +207,24 @@ public partial class ChatSessionControl
     /// </summary>
     private void CommitSlashCommand(SlashCommandOption option)
     {
+        var before = _textBeforeSlashButton;
         _textBeforeSlashButton = null;
         var text = InputTextBox.Text ?? "";
         var end = SlashTokenEnd(text);
         // Spaces on the command's own line only: a line break after it starts
         // the text the user wrote below, and stays.
         var rest = text.Substring(end).TrimStart(' ', '\t');
+
+        // An action takes the slash and its name out again, and works with the
+        // text the user had written.
+        if (option.IsAction)
+        {
+            var draft = before ?? rest.TrimStart('\r', '\n');
+            SetInputText(draft, draft.Length);
+            CloseSlashPopup();
+            (DataContext as ChatSessionViewModel)?.RunSlashAction(option);
+            return;
+        }
 
         if (option.OpensModelPanel && ModelPickerToggle.IsVisible)
         {

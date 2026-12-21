@@ -21,6 +21,9 @@ public sealed class SlashCommandOption
     public const string CommandsGroup = "Claude Code";
     public const string SkillsGroup = "Plugins and your own";
 
+    /// <summary>VsAgentic's own actions, above the commands. Picking one runs it.</summary>
+    public const string ActionsGroup = "Actions";
+
     // Commands that change what the model panel shows. Typed in the input,
     // the CLI would switch behind the panel's back; the menu opens the panel
     // instead.
@@ -46,10 +49,35 @@ public sealed class SlashCommandOption
         if (isSetupCheck) ArgumentHint = null;
     }
 
+    private SlashCommandOption(string name, string title, string description, string? icon)
+    {
+        Name = name;
+        _title = title;
+        Description = description;
+        Icon = icon;
+        Group = ActionsGroup;
+        IsAction = true;
+    }
+
+    /// <summary>
+    /// An action of VsAgentic's own. Its name is what typing after the slash
+    /// finds; the row shows the icon (a Segoe MDL2 Assets glyph) and the title.
+    /// </summary>
+    public static SlashCommandOption Action(string name, string title, string description, string? icon = null) =>
+        new SlashCommandOption(name, title, description, icon);
+
+    /// <summary>An action's glyph in Segoe MDL2 Assets; null for commands.</summary>
+    public string? Icon { get; }
+
+    private readonly string? _title;
+
     /// <summary>What follows the slash.</summary>
     public string Name { get; }
 
-    public string Display => "/" + Name;
+    public string Display => _title ?? "/" + Name;
+
+    /// <summary>Picking it runs an action of VsAgentic's own; nothing is written in the input.</summary>
+    public bool IsAction { get; }
 
     public string? ArgumentHint { get; }
 
@@ -373,16 +401,40 @@ public partial class ChatSessionViewModel
 
     /// <summary>
     /// The rows whose name holds what was typed after the slash, those that
-    /// start with it first. Groups keep their order.
+    /// start with it first. Groups keep their order: VsAgentic's actions,
+    /// then Claude Code's commands, then the rest.
     /// </summary>
     public IReadOnlyList<SlashCommandOption> FilterSlashCommands(string typed)
     {
-        if (string.IsNullOrEmpty(typed)) return _slashCommands;
+        // Read on each opening: whether an action is offered changes with the
+        // host and with work in progress.
+        var actions = SlashActions().ToList();
+        if (string.IsNullOrEmpty(typed))
+            return actions.Count == 0 ? _slashCommands : actions.Concat(_slashCommands).ToList();
 
-        return _slashCommands
+        return actions.Concat(_slashCommands)
             .Where(c => c.Name.IndexOf(typed, StringComparison.OrdinalIgnoreCase) >= 0)
-            .OrderBy(c => c.Group == SlashCommandOption.CommandsGroup ? 0 : 1)
+            .OrderBy(c => c.Group == SlashCommandOption.ActionsGroup ? 0 : c.Group == SlashCommandOption.CommandsGroup ? 1 : 2)
             .ThenBy(c => c.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ToList();
+    }
+
+    /// <summary>The actions the menu offers now, in their order.</summary>
+    private IEnumerable<SlashCommandOption> SlashActions()
+    {
+        if (CanReviewChanges()) yield return ReviewSlashAction;
+    }
+
+    /// <summary>
+    /// Runs an action picked in the menu under "/". The text in the input is
+    /// what the action works with, as it was before the slash.
+    /// </summary>
+    public void RunSlashAction(SlashCommandOption option)
+    {
+        if (!option.IsAction) return;
+
+        if (string.Equals(option.Name, ReviewSlashAction.Name, StringComparison.Ordinal)
+            && ReviewChangesCommand.CanExecute(null))
+            ReviewChangesCommand.Execute(null);
     }
 }

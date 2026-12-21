@@ -494,6 +494,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     optionsPage.ShowCompletedIndicator,
                     optionsPage.AnimateTitleWhenComplete,
                     optionsPage.FlashStatusBarWhenComplete);
+                vm.ApplyLargeContextThreshold(optionsPage.LargeContextWarningTokens);
                 if (debuggerAccessChanged)
                     vm.DebuggerAccess = optionsPage.DebuggerAccess;
             }
@@ -616,6 +617,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 options.PullRequestAttributionText = optionsPage.PullRequestAttributionText;
                 options.UseClaudeMcpServers = optionsPage.UseClaudeMcpServers;
                 options.BackgroundCommandLimit = optionsPage.BackgroundCommandLimit;
+                options.LargeContextWarningTokens = optionsPage.LargeContextWarningTokens;
                 options.UsagePlan = optionsPage.UsagePlan;
                 options.FiveHourTokenBudget = optionsPage.FiveHourTokenBudget;
                 options.WeeklyTokenBudget = optionsPage.WeeklyTokenBudget;
@@ -667,6 +669,30 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 {
                     // Worst case the choice is forgotten at the next restart.
                     Log.Warning(ex, "Could not persist the model/effort choice");
+                }
+            };
+        }
+
+        // "Don't ask again: Never" on the large context strip sets the option
+        // to 0, for every chat.
+        if (optionsPage is not null)
+        {
+            vm.LargeContextWarningTurnedOff += () =>
+            {
+                try
+                {
+                    optionsPage.LargeContextWarningTokens = 0;
+                    optionsPage.SaveSettingsToStorage();
+                    foreach (var kvp in _sessionWindowMap)
+                    {
+                        if (FindToolWindow(typeof(ChatSessionToolWindow), kvp.Value, false) is ChatSessionToolWindow w
+                            && w.ChatControl.DataContext is ChatSessionViewModel other)
+                            other.ApplyLargeContextThreshold(0);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Could not persist the large context warning setting");
                 }
             };
         }

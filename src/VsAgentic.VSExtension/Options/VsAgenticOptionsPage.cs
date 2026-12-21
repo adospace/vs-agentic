@@ -107,6 +107,12 @@ public class VsAgenticOptionsPage : DialogPage
     public bool UseClaudeMcpServers { get; set; }
 
     [Category("Claude CLI")]
+    [DisplayName("Large context warning at")]
+    [Description("Tokens of context from which a chat shows a strip above the message box: every step re-reads the whole context, so a large chat makes each step cost more. The strip offers Compact, and the Context reading turns amber. It shows only when a turn ends. 0 turns the warning off. Default 150000.")]
+    [DefaultValue(150000L)]
+    public long LargeContextWarningTokens { get; set; } = 150000;
+
+    [Category("Claude CLI")]
     [DisplayName("Background command limit")]
     [Description("Most time Claude may give a shell command before the CLI stops it. The CLI treats this extension as an unattended session: it stops a background command (a dev server, a watcher) after 30 minutes unless Claude asks for longer, and allows at most 2 hours. The other values raise that maximum through BASH_MAX_TIMEOUT_MS. The CLI applies the variable to every Bash command, so the maximum for a foreground command rises as well. The default timeouts stay. CliDefault leaves the variable alone. A value already set in the environment Visual Studio started with is kept. Applies to sessions started after the change.")]
     [DefaultValue(BackgroundCommandLimit.CliDefault)]

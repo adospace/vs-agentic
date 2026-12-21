@@ -648,6 +648,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         vm.DebuggerAccess = optionsPage?.DebuggerAccess ?? DebuggerAccessLevel.Off;
         vm.DebuggerModeSource = _debuggerState;
         vm.RunSetupCheck = session => SetupCheckHost.RunAsync(this, workingDir, session, vmLogger, DisposalToken);
+        vm.SplitPlanner = new VsAgentic.Services.ClaudeCli.ClaudeCliAgentSplitPlanner(optionsAccessor, chatService,
+            loggerFactory?.CreateLogger("VsAgentic.Split") ?? (Microsoft.Extensions.Logging.ILogger)Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        if (optionsPage is not null)
+            vm.SplitSettings = new AgentSplitSettings(optionsPage);
         vm.ApplySetupFix = fix => SetupFixHost.ApplyAsync(this, fix, DisposalToken);
         _chatOptions.Add(new WeakReference<VsAgenticOptions>(optionsAccessor.Value));
 

@@ -361,6 +361,7 @@ public partial class ChatSessionViewModel
         FastModeStatus = chatService.FastMode;
         IsFastModeOn = chatService.FastModeRequested;
 
+        SubscribeModelCost(chatService);
         InitializeAdvisor(chatService);
 
         ClaudeModelCatalog.ReportedChanged += OnReportedModelsChanged;

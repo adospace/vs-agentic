@@ -2743,6 +2743,22 @@ window.addEventListener('keydown', function(e) {
     e.preventDefault();
 });
 
+// The extension's keyboard commands, such as Go to VsAgentic Chat, are
+// Visual Studio commands, and Visual Studio does not see keys pressed in the
+// page. The page relays their default keys to the host. A key changed in
+// Tools > Options > Keyboard is not known here. e.code, not e.key: with Ctrl
+// and Alt held, e.key can be an AltGr character on some layouts.
+var HOST_SHORTCUTS = { KeyG: 'goToChat', KeyN: 'newSession', KeyF: 'findSession',
+                       ArrowDown: 'nextChat', ArrowUp: 'previousChat' };
+
+window.addEventListener('keydown', function(e) {
+    if (!e.ctrlKey || !e.shiftKey || !e.altKey || e.metaKey) return;
+    var name = HOST_SHORTCUTS[e.code];
+    if (!name) return;
+    e.preventDefault();
+    window.chrome.webview.postMessage(JSON.stringify({type:'shortcut', name:name}));
+});
+
 // --- Find in transcript ---
 // Ctrl+F opens a bar over the top of the chat. Matches are painted with the
 // CSS Custom Highlight API instead of being wrapped in elements: messages keep

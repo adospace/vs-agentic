@@ -73,6 +73,22 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     public static bool IsLoaded => _instance is not null;
 
     /// <summary>
+    /// Loads the package if Visual Studio has not loaded it yet. Commands
+    /// can run before the package's background load has finished.
+    /// </summary>
+    internal static void EnsureLoaded()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (IsLoaded) return;
+
+        if (Microsoft.VisualStudio.Shell.ServiceProvider.GlobalProvider.GetService(typeof(SVsShell)) is IVsShell shell)
+        {
+            var guid = typeof(VsAgenticPackage).GUID;
+            shell.LoadPackage(ref guid, out _);
+        }
+    }
+
+    /// <summary>
     /// Runs the setup check for the button in Tools → Options, without a
     /// chat. Null when the package is not loaded.
     /// </summary>
@@ -687,9 +703,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return null;
     }
 
-    public static async Task ShowSessionListWindowAsync()
+    public static async Task ShowSessionListWindowAsync() => await ShowSessionListAsync();
+
+    private static async Task<SessionListControl?> ShowSessionListAsync()
     {
-        if (_instance is null) return;
+        if (_instance is null) return null;
 
         await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
         var window = await _instance.ShowToolWindowAsync(
@@ -699,7 +717,105 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (window is SessionListToolWindow slw)
         {
             slw.SessionListControl.BindIfNeeded();
+            return slw.SessionListControl;
         }
+        return null;
+    }
+
+    /// <summary>
+    /// "Go to VsAgentic Chat": brings the chat the user was last in forward,
+    /// with the caret in its message box. With no chat open, the session
+    /// list takes the focus, so Enter opens the selected session.
+    /// </summary>
+    public static async Task GoToChatAsync()
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        if (_instance.CurrentChatSession() is { } session)
+        {
+            _instance._pendingDelivery = chat => chat.FocusInput();
+            await OpenOrActivateSessionAsync(session);
+            return;
+        }
+
+        (await ShowSessionListAsync())?.FocusList();
+    }
+
+    /// <summary>
+    /// "New VsAgentic Session": opens a new chat with the caret in its
+    /// message box.
+    /// </summary>
+    public static async Task NewSessionAsync()
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        if (_instance._sessionListViewModel is not { } sessions) return;
+
+        // Opens through SessionOpenRequested, which delivers this once the
+        // window is up.
+        _instance._pendingDelivery = chat => chat.FocusInput();
+        await sessions.NewSessionAsync();
+    }
+
+    /// <summary>
+    /// "Find VsAgentic Session": shows the session list with the caret in
+    /// its search box.
+    /// </summary>
+    public static async Task FindSessionAsync()
+    {
+        (await ShowSessionListAsync())?.FocusSearch();
+    }
+
+    /// <summary>
+    /// "Next VsAgentic Chat" and "Previous VsAgentic Chat": the open chat after
+    /// or before the current one, in the order of the session list, wrapping
+    /// at the ends. The caret goes to its message box.
+    /// </summary>
+    public static async Task SwitchChatAsync(int step)
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        var open = _instance._sessionListViewModel?.Sessions
+            .Where(s => _instance._chatWindows.ContainsKey(s.Id))
+            .ToList();
+        if (open is not { Count: > 0 })
+        {
+            _instance.SetStatusBarText("VsAgentic: No chat is open.");
+            return;
+        }
+
+        var current = _instance.CurrentChatSession();
+        var index = current is null ? -1 : open.IndexOf(current);
+        var target = open[((index + step) % open.Count + open.Count) % open.Count];
+
+        _instance._pendingDelivery = chat => chat.FocusInput();
+        await OpenOrActivateSessionAsync(target);
+    }
+
+    /// <summary>
+    /// The open chat the user was last in. When that one was closed, the
+    /// open chat highest in the session list. Null when no chat is open.
+    /// </summary>
+    private SessionInfo? CurrentChatSession()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        if (_sessionListViewModel is not { } list) return null;
+
+        if (_lastActiveSessionId is { } id &&
+            _chatWindows.ContainsKey(id) &&
+            list.Sessions.FirstOrDefault(s => s.Id == id) is { } last)
+        {
+            return last;
+        }
+
+        return list.Sessions.FirstOrDefault(s => _chatWindows.ContainsKey(s.Id));
     }
 
     public static async Task ShowChatSessionWindowAsync()

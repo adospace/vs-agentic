@@ -44,6 +44,10 @@ public partial class ChatSessionViewModel
     [NotifyPropertyChangedFor(nameof(CacheReadTokensDisplay))]
     [NotifyPropertyChangedFor(nameof(CacheWriteTokensDisplay))]
     [NotifyPropertyChangedFor(nameof(UsageSummary))]
+    [NotifyPropertyChangedFor(nameof(ContextPercentDisplay))]
+    [NotifyPropertyChangedFor(nameof(ShowShortWindowInRow))]
+    [NotifyPropertyChangedFor(nameof(ShowLongWindowInRow))]
+    [NotifyPropertyChangedFor(nameof(UsageTooltip))]
     private SessionUsage _usage = SessionUsage.Empty;
 
     /// <summary>
@@ -58,6 +62,8 @@ public partial class ChatSessionViewModel
     [NotifyPropertyChangedFor(nameof(ContextLevel))]
     [NotifyPropertyChangedFor(nameof(ContextRow))]
     [NotifyPropertyChangedFor(nameof(UsageSummary))]
+    [NotifyPropertyChangedFor(nameof(ContextPercentDisplay))]
+    [NotifyPropertyChangedFor(nameof(UsageTooltip))]
     private string? _modelId;
 
     // ── Model / effort pickers ────────────────────────────────────────────
@@ -641,6 +647,35 @@ public partial class ChatSessionViewModel
         : FormatBudget(Usage.LongWindowTokens, Usage.LongWindowBudget);
 
     public UsageLevel LongWindowLevel => Usage.LongWindowLevel;
+
+    // ── The readings in the row ───────────────────────────────────────────
+    // The row shows the context as a ring and a percentage. The 5h and 7d
+    // windows join it only near their limit; the tooltip and the panel have
+    // every reading.
+
+    /// <summary>The context as a percentage of the window, beside the ring.</summary>
+    public string ContextPercentDisplay => FormatPercent(ContextFraction * 100d);
+
+    public bool ShowShortWindowInRow => HasWindowMeters && ShortWindowLevel != UsageLevel.Normal;
+
+    public bool ShowLongWindowInRow => HasWindowMeters && LongWindowLevel != UsageLevel.Normal;
+
+    /// <summary>Every reading, one line each, for the tooltip over the ring.</summary>
+    public string UsageTooltip
+    {
+        get
+        {
+            var lines = new List<string>
+            {
+                $"Context {ContextDisplay} ({ContextPercentDisplay})",
+            };
+            if (HasWindowMeters)
+                lines.Add($"5h {ShortWindowDisplay} · 7d {LongWindowDisplay}");
+            lines.Add($"This session {SessionTokensDisplay} tokens");
+            lines.Add("Click for details");
+            return string.Join("\n", lines);
+        }
+    }
 
     // ── Usage panel ───────────────────────────────────────────────────────
     // A click on the readings opens a panel with the details: each limit with

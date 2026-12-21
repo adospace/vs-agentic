@@ -1955,6 +1955,10 @@ function addMessage(id, type, dataJson) {
     else if (type === 'Notice') {
         div.classList.add('msg-notice', 'notice-' + (data.Status || 'Info'));
         if (data.TaskStepId) div.dataset.taskStep = data.TaskStepId;
+        // The line for a task's end marks its step with the outcome. A live
+        // session has marked it already; a restored one has only this line.
+        if (data.TaskStepId && !isCheckMark(type, data))
+            setBackgroundState(data.TaskStepId, NOTICE_BG_STATES[data.Status] || 'Stopped', data.Content || '');
         var icon = document.createElement('span');
         icon.className = 'notice-icon';
         icon.textContent = NOTICE_ICONS[data.Status] || NOTICE_ICONS.Info;
@@ -2211,6 +2215,9 @@ function fillNoticeText(text, content) {
     });
 }
 
+// The outcome of a task by the status of the line for its end.
+var NOTICE_BG_STATES = { Success: 'Completed', Error: 'Failed', Info: 'Stopped' };
+
 var BG_LABELS = {
     Running: '⧗ running in background',
     Completed: '✓ background done',
@@ -2223,7 +2230,9 @@ var BG_LABELS = {
 // code) goes into the tooltip.
 function setBackgroundState(id, state, summary) {
     removeMoveToBackground(id);
-    var el = document.getElementById('msg-' + id);
+    // Also a subagent's step still waiting for its Agent step: in a restored
+    // session the line for its end can come first.
+    var el = messageElement(id);
     if (!el) return;
     var header = el.querySelector('.toolstep-header');
     if (!header) return;

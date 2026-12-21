@@ -591,7 +591,8 @@ body::after {
     text-overflow: ellipsis;
 }
 .msg-notice > .file-link { flex: none; }
-.msg-notice > .notice-time { flex: none; }
+/* In a row, a task's end lines up with the steps and replies around it. */
+.activity-items > .msg-notice { padding: 0 8px; }
 .notice-Success .notice-icon { color: var(--success); }
 .notice-Error .notice-icon { color: var(--error); }
 .notice-Info .notice-icon { color: var(--text-muted); }
@@ -1884,6 +1885,9 @@ function takeEndedTaskNotice(block, notice) {
     var noticeIcon = notice.querySelector('.notice-icon');
     if (icon && noticeIcon) icon.textContent = noticeIcon.textContent;
     var text = notice.querySelector('.notice-text');
+    // The block's label gives the time of the turn already.
+    var time = text && text.querySelector('.notice-time');
+    if (time) time.remove();
     if (text) header.insertBefore(text, block._label);
     var link = notice.querySelector('a.file-link');
     if (link) header.appendChild(link);
@@ -2109,16 +2113,17 @@ function addMessage(id, type, dataJson) {
         var text = document.createElement('span');
         text.className = 'notice-text';
         fillNoticeText(text, data.Content || '');
-        div.appendChild(icon);
-        div.appendChild(text);
         // When a background task ended. The line sits among the steps of the
-        // prompt's row, which may take an hour; the time places it.
+        // prompt's row, which may take an hour; the time places it. Part of
+        // the text, so it follows with one space, not the line's gap.
         if (data.TaskStepId && data.Title) {
             var time = document.createElement('span');
             time.className = 'notice-time';
-            time.textContent = '· ' + data.Title;
-            div.appendChild(time);
+            time.textContent = '\u00a0· ' + data.Title;
+            text.appendChild(time);
         }
+        div.appendChild(icon);
+        div.appendChild(text);
         // A shell command that ran in the background: the file the CLI wrote
         // its output to. It opens like any other file link.
         if (data.Body) {

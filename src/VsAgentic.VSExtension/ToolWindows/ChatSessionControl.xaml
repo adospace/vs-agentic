@@ -1175,20 +1175,32 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
+                                                        <!-- An action's icon sets it apart from
+                                                             the commands Claude Code runs. -->
                                                         <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Icon}"
+                                                                   FontFamily="Segoe MDL2 Assets"
+                                                                   FontSize="12"
+                                                                   Width="16"
+                                                                   Margin="0,0,6,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Visibility="{Binding IsAction, Converter={StaticResource BoolToVis}}"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                        <TextBlock Grid.Column="1"
                                                                    Text="{Binding Display}"
                                                                    FontSize="12"
                                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                                        <TextBlock Grid.Column="1"
+                                                        <TextBlock Grid.Column="2"
                                                                    Text="{Binding ArgumentHint}"
                                                                    Margin="6,1,0,0"
                                                                    MaxWidth="200"
                                                                    FontSize="11"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                        <TextBlock Grid.Column="2"
+                                                        <TextBlock Grid.Column="3"
                                                                    Text="{Binding Description}"
                                                                    Margin="10,1,0,0"
                                                                    FontSize="11"
@@ -1453,13 +1465,15 @@
                                         <Button x:Name="SlashCommandButton"
                                                 Style="{StaticResource IconButtonStyle}"
                                                 Margin="0"
-                                                Padding="9,0"
-                                                Height="{Binding ActualHeight, ElementName=AddButton}"
+                                                Padding="8,4"
                                                 Click="SlashCommandButton_Click"
+                                                AutomationProperties.Name="Actions, commands and skills"
                                                 ToolTip="Actions, commands and skills (/)">
-                                            <TextBlock Text="/"
-                                                       FontSize="13"
-                                                       FontWeight="Bold"
+                                            <!-- A list: a menu of things to run, not
+                                                 something to add. -->
+                                            <TextBlock Text="&#xE71D;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="12"
                                                        Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
                                         </Button>
                                     </Border>

@@ -15,7 +15,8 @@ public partial class ChatSessionViewModel
     private static readonly SlashCommandOption ReviewSlashAction = SlashCommandOption.Action(
         "review-changes",
         "Review uncommitted changes",
-        "The findings appear in the Error List. Text in the message box tells Claude what to focus on.");
+        "The findings appear in the Error List. Text in the message box tells Claude what to focus on.",
+        "\uEBE8"); // Bug
 
     /// <summary>False when the host has no Error List to show findings in.</summary>
     public bool ShowReviewChanges => IdeContext?.Find(ReviewTool.Name) is not null;

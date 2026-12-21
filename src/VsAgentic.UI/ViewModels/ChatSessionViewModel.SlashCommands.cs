@@ -49,21 +49,25 @@ public sealed class SlashCommandOption
         if (isSetupCheck) ArgumentHint = null;
     }
 
-    private SlashCommandOption(string name, string title, string description)
+    private SlashCommandOption(string name, string title, string description, string? icon)
     {
         Name = name;
         _title = title;
         Description = description;
+        Icon = icon;
         Group = ActionsGroup;
         IsAction = true;
     }
 
     /// <summary>
     /// An action of VsAgentic's own. Its name is what typing after the slash
-    /// finds; the row shows the title.
+    /// finds; the row shows the icon (a Segoe MDL2 Assets glyph) and the title.
     /// </summary>
-    public static SlashCommandOption Action(string name, string title, string description) =>
-        new SlashCommandOption(name, title, description);
+    public static SlashCommandOption Action(string name, string title, string description, string? icon = null) =>
+        new SlashCommandOption(name, title, description, icon);
+
+    /// <summary>An action's glyph in Segoe MDL2 Assets; null for commands.</summary>
+    public string? Icon { get; }
 
     private readonly string? _title;
 

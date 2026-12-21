@@ -2144,27 +2144,75 @@
                                             </ComboBox.ToolTip>
                                             <ComboBox.ItemTemplate>
                                                 <DataTemplate>
-                                                    <StackPanel x:Name="Row"
-                                                                Background="Transparent"
-                                                                AutomationProperties.HelpText="{Binding Description}"
-                                                                ToolTip="{StaticResource RowDescriptionTip}"
-                                                                ToolTipService.Placement="Right">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="{Binding DisplayName}"/>
-                                                            <TextBlock x:Name="NameNote"
-                                                                       Text="{Binding NameNote}"
-                                                                       Margin="4,0,0,0"/>
+                                                    <Grid x:Name="Row"
+                                                          Background="Transparent"
+                                                          AutomationProperties.HelpText="{Binding Description}"
+                                                          ToolTip="{StaticResource RowDescriptionTip}"
+                                                          ToolTipService.Placement="Right">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <!-- The icon the button shows for this
+                                                             mode, so the closed button reads
+                                                             back to the row that was picked. -->
+                                                        <Viewbox x:Name="Icon"
+                                                                 Width="13" Height="13"
+                                                                 Margin="0,2,8,0"
+                                                                 VerticalAlignment="Top">
+                                                            <Canvas Width="16" Height="16">
+                                                                <Path StrokeThickness="1.4"
+                                                                      StrokeLineJoin="Round"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round">
+                                                                    <Path.Style>
+                                                                        <Style TargetType="Path">
+                                                                            <Setter Property="Data" Value="{StaticResource ModeIconManual}"/>
+                                                                            <Setter Property="Stroke"
+                                                                                    Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="AcceptEdits">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconAcceptEdits}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="Plan">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconPlan}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="Auto">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconAuto}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="CliSetting">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconCliSetting}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Mode}" Value="BypassPermissions">
+                                                                                    <Setter Property="Data" Value="{StaticResource ModeIconBypass}"/>
+                                                                                    <Setter Property="Stroke"
+                                                                                            Value="{DynamicResource {x:Static platform:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Path.Style>
+                                                                </Path>
+                                                            </Canvas>
+                                                        </Viewbox>
+                                                        <StackPanel Grid.Column="1">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding DisplayName}"/>
+                                                                <TextBlock x:Name="NameNote"
+                                                                           Text="{Binding NameNote}"
+                                                                           Margin="4,0,0,0"/>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="Summary"
+                                                                       Text="{Binding Summary}"
+                                                                       Margin="0,1,0,0"
+                                                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                                                         </StackPanel>
-                                                        <TextBlock x:Name="Summary"
-                                                                   Text="{Binding Summary}"
-                                                                   Margin="0,1,0,0"
-                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                                                    </StackPanel>
+                                                    </Grid>
                                                     <DataTemplate.Triggers>
                                                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}, FallbackValue={x:Null}}"
                                                                      Value="{x:Null}">
                                                             <Setter TargetName="Summary" Property="Visibility" Value="Collapsed"/>
                                                             <Setter TargetName="NameNote" Property="Visibility" Value="Collapsed"/>
+                                                            <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
                                                             <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}"/>
                                                         </DataTrigger>
                                                     </DataTemplate.Triggers>

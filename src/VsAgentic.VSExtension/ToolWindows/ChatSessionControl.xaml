@@ -1323,30 +1323,19 @@
                                         </Border>
                                     </Popup>
 
-                                    <!-- Commands and skills: the same menu as typing
-                                         "/" at the start of the input, for whoever
-                                         does not know there are any. -->
+                                    <!-- Actions, commands and skills: the same menu
+                                         as typing "/" at the start of the input, for
+                                         whoever does not know there are any. Actions
+                                         such as Review uncommitted changes are at
+                                         the top and run on a pick. -->
                                     <Button x:Name="SlashCommandButton"
                                             Style="{StaticResource IconButtonStyle}"
                                             Click="SlashCommandButton_Click"
-                                            ToolTip="Commands and skills (/)">
+                                            ToolTip="Actions, commands and skills (/)">
                                         <TextBlock Text="/"
                                                    FontSize="13"
                                                    FontWeight="Bold"
                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                    </Button>
-
-                                    <!-- Sends a review request for the uncommitted
-                                         changes; the findings go to the Error List.
-                                         Text in the message box goes with it. Hidden
-                                         when the host has no Error List. -->
-                                    <Button x:Name="ReviewChangesButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Command="{Binding ReviewChangesCommand}"
-                                            Visibility="{Binding ShowReviewChanges, Converter={StaticResource BoolToVis}}"
-                                            ToolTip="Review the uncommitted changes.&#x0a;The findings appear in the Error List. Text in the message box tells Claude what to focus on.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.CodeReview}"/>
                                     </Button>
 
                                     <!-- What Claude may read from the debugger in this

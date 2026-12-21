@@ -5,13 +5,18 @@ using VsAgentic.Services.IdeContext;
 namespace VsAgentic.UI.ViewModels;
 
 /// <summary>
-/// The Review button beside the attach buttons. It sends a review request for
+/// The Review action in the menu under "/". It sends a review request for
 /// the uncommitted changes; Claude shows the findings in the Error List with
-/// <see cref="ReviewTool.Name"/>. The button is only a shortcut: a review the
+/// <see cref="ReviewTool.Name"/>. The action is only a shortcut: a review the
 /// user asks for in their own words uses the same tool.
 /// </summary>
 public partial class ChatSessionViewModel
 {
+    private static readonly SlashCommandOption ReviewSlashAction = SlashCommandOption.Action(
+        "review-changes",
+        "Review uncommitted changes",
+        "The findings appear in the Error List. Text in the message box tells Claude what to focus on.");
+
     /// <summary>False when the host has no Error List to show findings in.</summary>
     public bool ShowReviewChanges => IdeContext?.Find(ReviewTool.Name) is not null;
 

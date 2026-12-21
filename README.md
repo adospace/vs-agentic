@@ -282,8 +282,17 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **@** / **/** | Message box | Open the @ menu or the command menu |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
+| **Alt+↑**, **Alt+↓** | Chat | Go to your previous or next message in the conversation |
 | **Alt+1…9**, **Ctrl+Enter** | Question card | Pick an option, submit |
+| **Ctrl+Shift+Alt+G** | Anywhere | Go to the chat you were last in. With no chat open, go to the session list |
+| **Ctrl+Shift+Alt+N** | Anywhere | Start a new session |
+| **Ctrl+Shift+Alt+F** | Anywhere | Search the session list |
+| **Ctrl+Shift+Alt+↓**, **Ctrl+Shift+Alt+↑** | Anywhere | Go to the next or previous open chat, in the order of the session list |
+| **↑**, **↓**, **Enter** | Sessions panel | Select a session, open it |
+| **↓**, **Enter** | Sessions search box | Go to the list, open the selected or first session |
 | **F2** | Sessions panel | Rename the selected session |
+
+Go to, new session and search are also in **Edit → Go To**; next and previous chat and prompt are in **View**. To change the keys, open **Tools → Options → Environment → Keyboard** and search for `VsAgentic`. Alt+↑ and Alt+↓ belong to the chat window and cannot be changed there. To jump between prompts with other keys, search for `VsAgentic Prompt`, pick the command and choose **VsAgentic Chat** in **Use new shortcut in**, so the key works only in a chat.
 
 ### Example prompts
 

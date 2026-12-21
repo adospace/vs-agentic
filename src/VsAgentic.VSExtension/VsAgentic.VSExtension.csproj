@@ -125,6 +125,15 @@
     <None Include="source.extension.vsixmanifest" SubType="Designer" />
   </ItemGroup>
 
+  <!-- Strings the package registration points to by number, such as the
+       name of the chat window's key binding scope. -->
+  <ItemGroup>
+    <EmbeddedResource Update="VSPackage.resx">
+      <MergeWithCTO>true</MergeWithCTO>
+      <ManifestResourceName>VSPackage</ManifestResourceName>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <!--
     Force the intermediate manifest to be regenerated when the source one changes.
 

@@ -49,6 +49,15 @@ public partial class ChatWebView : UserControl
     public event Action<int>? ZoomChangeRequested;
 
     /// <summary>
+    /// Raised when the user presses the default key of one of the extension's
+    /// keyboard commands in the page, such as Ctrl+Shift+Alt+G. Visual Studio
+    /// does not see keys pressed in the browser, so its command would not run.
+    /// The argument names the command: "goToChat", "newSession", "findSession",
+    /// "nextChat", "previousChat".
+    /// </summary>
+    public event Action<string>? ShortcutRequested;
+
+    /// <summary>
     /// Raised when the user presses "Run in background" on a running step.
     /// The argument is the step id.
     /// </summary>
@@ -592,6 +601,12 @@ public partial class ChatWebView : UserControl
             {
                 ZoomChangeRequested?.Invoke(root.GetProperty("step").GetInt32());
             }
+            else if (type == "shortcut")
+            {
+                var name = root.GetProperty("name").GetString();
+                if (!string.IsNullOrEmpty(name))
+                    ShortcutRequested?.Invoke(name!);
+            }
             else if (type == "moveToBackground")
             {
                 var id = root.GetProperty("id").GetString();
@@ -786,6 +801,16 @@ public partial class ChatWebView : UserControl
     {
         WebView.Focus();
         return ExecuteOrQueueAsync($"findNext({(direction < 0 ? -1 : 1)})");
+    }
+
+    /// <summary>
+    /// Scrolls to the user's next (+1) or previous (-1) message and marks it.
+    /// For Alt+Up and Alt+Down pressed outside the page; the page answers the
+    /// keys itself while it has the focus.
+    /// </summary>
+    public Task JumpToPromptAsync(int direction)
+    {
+        return ExecuteOrQueueAsync($"jumpToPrompt({(direction < 0 ? -1 : 1)})");
     }
 
     /// <summary>

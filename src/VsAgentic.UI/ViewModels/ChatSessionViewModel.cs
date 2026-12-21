@@ -1715,6 +1715,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             // Best effort — session works even if restore fails
         }
+
+        // Apart from the messages, so a failed restore still brings it back.
+        await RestoreDraftAsync();
     }
 
     // An attachment on its own is a perfectly good prompt — "what is wrong
@@ -2568,6 +2571,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // A card held back for its answer is saved now: closing the chat
         // would otherwise lose it for good. First, while the session is known.
         try { FlushTurnMarker(); } catch { }
+
+        // The text in the input box, so closing the chat by mistake does not
+        // lose it.
+        try { FlushDraft(); } catch { }
 
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }

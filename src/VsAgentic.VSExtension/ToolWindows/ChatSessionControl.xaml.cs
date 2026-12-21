@@ -233,6 +233,10 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessagesRestored += (messages) =>
             _ = ChatWebView.LoadMessagesAsync(messages);
 
+        // Text left unsent when the chat closed. The caret goes to its end,
+        // and a draft that starts with "/" does not open the command menu.
+        viewModel.DraftRestored += (draft) => SetInputText(draft, draft.Length);
+
         viewModel.TurnEnded += () =>
             _ = ChatWebView.EndActivityAsync();
 

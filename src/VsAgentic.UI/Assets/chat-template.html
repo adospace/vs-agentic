@@ -2230,7 +2230,9 @@ var BG_LABELS = {
 // code) goes into the tooltip.
 function setBackgroundState(id, state, summary) {
     removeMoveToBackground(id);
-    var el = document.getElementById('msg-' + id);
+    // Also a subagent's step still waiting for its Agent step: in a restored
+    // session the line for its end can come first.
+    var el = messageElement(id);
     if (!el) return;
     var header = el.querySelector('.toolstep-header');
     if (!header) return;

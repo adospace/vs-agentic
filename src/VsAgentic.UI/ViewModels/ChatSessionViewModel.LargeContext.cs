@@ -54,6 +54,7 @@ public partial class ChatSessionViewModel
     // safe; showing happens only in EvaluateLargeContext.
     partial void OnUsageChanged(SessionUsage value)
     {
+        _largeContext.NoteContext(value.ContextTokens);
         if (LargeContextBanner is not null && !IsContextLarge) LargeContextBanner = null;
     }
 

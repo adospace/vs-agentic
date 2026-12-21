@@ -46,6 +46,26 @@ public class LargeContextWarningTests
     }
 
     [Fact]
+    public void NotNow_ForgottenWhenAReadingFallsBelowThreshold()
+    {
+        // The turn that compacts skips the check at its end, so only the
+        // reading itself sees the context fall.
+        var w = Make();
+        w.Dismiss(160_000);
+        w.NoteContext(30_000);
+        Assert.True(Show(w, 155_000));
+    }
+
+    [Fact]
+    public void NotNow_KeptWhileReadingsStayAboveThreshold()
+    {
+        var w = Make();
+        w.Dismiss(160_000);
+        w.NoteContext(170_000);
+        Assert.False(Show(w, 170_000));
+    }
+
+    [Fact]
     public void DisabledForChat_NeverShown()
     {
         var w = Make();

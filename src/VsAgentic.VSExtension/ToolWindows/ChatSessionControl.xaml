@@ -592,41 +592,46 @@
             </Border>
         </DataTemplate>
 
-        <!-- The same, only offered, as a button beside @ and the paperclip:
-             grey text in the status bar, so it reads as an action like theirs.
-             Nothing goes out until the user clicks it. -->
+        <!-- The same, only offered, as a row of the + menu beside Attach and
+             @. Nothing goes out until the user clicks it. -->
         <DataTemplate x:Key="EditorContextSuggestionTemplate" DataType="{x:Type svc:EditorContext}">
-            <!-- Dynamic: the style is defined further down the resources. -->
-            <Button Style="{DynamicResource IconButtonStyle}"
-                    Click="AcceptEditorContext_Click">
-                <Button.ToolTip>
-                    <TextBlock>
-                        <Run Text="Attach to the next message:"/>
-                        <LineBreak/>
-                        <Run Text="{Binding Reference, Mode=OneWay}"/>
-                    </TextBlock>
-                </Button.ToolTip>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="9"
-                               VerticalAlignment="Center"
-                               Margin="0,0,4,0"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                    <!-- Only the name is shortened: the lines are what tells
-                         one suggestion from the next. -->
-                    <TextBlock Text="{Binding FileName}"
-                               FontSize="11"
-                               VerticalAlignment="Center"
-                               MaxWidth="180"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                    <TextBlock Text="{Binding LineRange}"
-                               FontSize="11"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                </StackPanel>
-            </Button>
+            <!-- Dynamic: the styles are defined further down the resources. -->
+            <StackPanel>
+                <Border Style="{DynamicResource PickerDividerStyle}"/>
+                <Button Style="{DynamicResource PickerRowStyle}"
+                        Click="AcceptEditorContext_Click"
+                        AutomationProperties.Name="{Binding Reference, StringFormat='Attach {0}'}">
+                    <Button.ToolTip>
+                        <TextBlock>
+                            <Run Text="Attach to the next message:"/>
+                            <LineBreak/>
+                            <Run Text="{Binding Reference, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Button.ToolTip>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="26"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE8A5;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                        <!-- Only the name is shortened: the lines are what tells
+                             one suggestion from the next. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <TextBlock Text="{Binding FileName}"
+                                       FontSize="12"
+                                       MaxWidth="200"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding LineRange}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </StackPanel>
         </DataTemplate>
 
         <!-- Banner DataTemplates: ContentControl below picks the right view by VM type. -->
@@ -678,6 +683,41 @@
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The same look for a button that opens a menu: Checked keeps the
+             pressed fill while the menu is open. -->
+        <Style x:Key="IconToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ThemedFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseDownBackgroundGradientKey}}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1193,13 +1233,96 @@
                                     </Border.Style>
                                 </Border>
 
-                                <!-- Left of the status readings: the two ways of
-                                     putting a file into the next message. They are
-                                     not the same thing. @ writes a reference into
-                                     the text and only reaches the workspace; the
-                                     paperclip attaches a file from anywhere, and an
-                                     image attached this way travels inline. -->
+                                <!-- Left of the status readings: + adds to the
+                                     message, / does something. -->
                                 <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <!-- + opens the ways of putting a file into the
+                                         next message. They are not the same thing.
+                                         Attach takes a file from anywhere, and an
+                                         image attached this way travels inline; @
+                                         writes a reference into the text and only
+                                         reaches the workspace; the open file or its
+                                         selection is one click away. Not hit-testable
+                                         while the menu is open, as the model button. -->
+                                    <ToggleButton x:Name="AddButton"
+                                                  Style="{StaticResource IconToggleStyle}"
+                                                  Margin="0"
+                                                  ToolTip="Add to the message"
+                                                  AutomationProperties.Name="Add to the message"
+                                                  IsHitTestVisible="{Binding IsOpen, ElementName=AddPopup,
+                                                                     Converter={StaticResource InverseBool}}">
+                                        <TextBlock Text="&#xE710;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                    </ToggleButton>
+
+                                    <Popup x:Name="AddPopup"
+                                           PlacementTarget="{Binding ElementName=AddButton}"
+                                           Placement="Top"
+                                           StaysOpen="False"
+                                           AllowsTransparency="True"
+                                           PopupAnimation="Fade"
+                                           Opened="AddPopup_Opened"
+                                           IsOpen="{Binding IsChecked, ElementName=AddButton, Mode=TwoWay}">
+                                        <Border x:Name="AddPanel"
+                                                KeyboardNavigation.TabNavigation="Cycle"
+                                                KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                PreviewKeyDown="AddPanel_PreviewKeyDown"
+                                                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                                                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="0,4"
+                                                MinWidth="280"
+                                                MaxWidth="400"
+                                                SnapsToDevicePixels="True"
+                                                TextElement.FontSize="11"
+                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                            <StackPanel>
+                                                <Button x:Name="AttachFileRow"
+                                                        Style="{StaticResource PickerRowStyle}"
+                                                        Click="AttachFileButton_Click"
+                                                        AutomationProperties.Name="Attach files"
+                                                        ToolTip="Images go inline; anything else is sent as a path.">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <imaging:CrispImage Width="14" Height="14"
+                                                                            Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
+                                                        <TextBlock Grid.Column="1" Text="Attach files…" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="from anywhere" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Style="{StaticResource PickerRowStyle}"
+                                                        Click="AtMentionButton_Click"
+                                                        AutomationProperties.Name="File or folder from the project">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="@" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="File or folder from the project" FontSize="12"/>
+                                                        <TextBlock Grid.Column="2" Text="@" Margin="12,1,0,0"
+                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                                                    </Grid>
+                                                </Button>
+
+                                                <!-- The open file, or its selection: zero or
+                                                     one row, with its own divider. -->
+                                                <ItemsControl ItemsSource="{Binding EditorContextSuggestions}"
+                                                              ItemTemplate="{StaticResource EditorContextSuggestionTemplate}"
+                                                              Focusable="False"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+
                                     <!-- Commands and skills: the same menu as typing
                                          "/" at the start of the input, for whoever
                                          does not know there are any. -->
@@ -1211,25 +1334,6 @@
                                                    FontSize="13"
                                                    FontWeight="Bold"
                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                    </Button>
-
-                                    <!-- @-mention attach button: opens the file/folder picker popup -->
-                                    <Button x:Name="AtMentionButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="AtMentionButton_Click"
-                                            ToolTip="Insert file or folder reference (@)">
-                                        <TextBlock Text="@"
-                                                   FontSize="13"
-                                                   FontWeight="Bold"
-                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                                    </Button>
-
-                                    <Button x:Name="AttachFileButton"
-                                            Style="{StaticResource IconButtonStyle}"
-                                            Click="AttachFileButton_Click"
-                                            ToolTip="Attach files to the next message.&#x0a;Images go inline; anything else is sent as a path.">
-                                        <imaging:CrispImage Width="16" Height="16"
-                                                            Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
                                     </Button>
 
                                     <!-- Sends a review request for the uncommitted
@@ -1374,15 +1478,6 @@
                                                 </Button>                                            </StackPanel>
                                         </Border>
                                     </Popup>
-
-                                    <!-- The third way: the file open in the editor,
-                                         or its selection, one click away. An action
-                                         next to the other two, not a chip above the
-                                         input, so it does not read as attached. -->
-                                    <ItemsControl ItemsSource="{Binding EditorContextSuggestions}"
-                                                  ItemTemplate="{StaticResource EditorContextSuggestionTemplate}"
-                                                  VerticalAlignment="Center"
-                                                  Focusable="False"/>
                                 </StackPanel>
 
                                 <!-- Status info: usage readings and the model
@@ -1400,7 +1495,7 @@
                                      items' widths, in unzoomed pixels. The cell is
                                      inside the zoomed chrome, so its ActualWidth
                                      shrinks with zoom and the same numbers hold.
-                                     ClipToBounds keeps an overflow off the @ button. -->
+                                     ClipToBounds keeps an overflow off the + and / buttons. -->
                                 <Grid Grid.Column="1"
                                       x:Name="StatusInfo"
                                       Margin="6,0"

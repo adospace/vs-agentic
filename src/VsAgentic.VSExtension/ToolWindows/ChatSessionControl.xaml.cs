@@ -868,6 +868,8 @@ public partial class ChatSessionControl : UserControl
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
+
         if (DataContext is ChatSessionViewModel vm &&
             sender is FrameworkElement { DataContext: EditorContext suggestion })
         {
@@ -1314,8 +1316,35 @@ public partial class ChatSessionControl : UserControl
     // @-mention file/folder picker
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // + menu: attach, @, the open file
+    // ------------------------------------------------------------------
+
+    // The selection may have changed in the editor since the input last had
+    // focus; the menu names what a click attaches now.
+    private void AddPopup_Opened(object sender, EventArgs e)
+    {
+        (DataContext as ChatSessionViewModel)?.RefreshEditorContext();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (AddPopup.IsOpen) AttachFileRow.Focus();
+        }));
+    }
+
+    private void AddPanel_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            AddButton.IsChecked = false;
+            AddButton.Focus();
+            e.Handled = true;
+        }
+    }
+
     private void AtMentionButton_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
+
         // Insert '@' at the caret (or after a leading space) and open the popup
         // explicitly. We suppress TextChanged because it fires before we get a
         // chance to update CaretIndex, which would confuse the trigger logic.
@@ -1343,6 +1372,7 @@ public partial class ChatSessionControl : UserControl
 
     private void AttachFileButton_Click(object sender, RoutedEventArgs e)
     {
+        AddButton.IsChecked = false;
         if (DataContext is not ChatSessionViewModel vm) return;
 
         // No type filter: the CLI reads whatever it is handed, and the picker

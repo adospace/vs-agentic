@@ -286,6 +286,8 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.DiffRequested += OnDiffRequested;
         // The same on a file of the card that ends a turn.
         ChatWebView.TurnDiffRequested += OnTurnDiffRequested;
+
+        ChatWebView.ContinueSideQuestionRequested += OnContinueSideQuestionRequested;
         // The setup check's fix buttons.
         InitializeSetupFixes(viewModel);
 
@@ -458,6 +460,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
         ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;
+        ChatWebView.ContinueSideQuestionRequested -= OnContinueSideQuestionRequested;
         ChatWebView.Clicked -= OnChatClicked;
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
         IsKeyboardFocusWithinChanged -= OnKeyboardFocusWithinChanged;
@@ -1134,6 +1137,55 @@ public partial class ChatSessionControl : UserControl
         else if (!text.EndsWith(" ", StringComparison.Ordinal))
             text += " ";
         SetInputText(text, text.Length);
+    }
+
+    /// <summary>
+    /// The buttons under an answer: the question and the answer go into the
+    /// message box, above what is typed there, or into the one of a new chat.
+    /// The user sends them.
+    /// </summary>
+    private void OnContinueSideQuestionRequested(string id, bool newChat)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        if (newChat)
+        {
+            if (vm.BuildSideQuestionForNewChat(id) is { } quoted)
+                VsAgenticPackage.Start(() => VsAgenticPackage.OpenInNewChatAsync(chat => chat.FillInput(quoted)));
+        }
+        else if (vm.BuildSideQuestionDraft(id) is { } text)
+        {
+            FillInput(text);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the text in the message box and puts the caret at its end. The
+    /// text goes through the view model: in a window that is still opening the
+    /// box is not bound yet, and text set on it directly would be lost.
+    /// </summary>
+    public void FillInput(string text)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        _suppressTextChanged = true;
+        try
+        {
+            vm.InputText = text;
+        }
+        finally
+        {
+            _suppressTextChanged = false;
+        }
+
+        // Later, when the box shows the text and a click in the browser
+        // window no longer holds the focus.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
+            InputTextBox.ScrollToEnd();
+        }));
     }
 
     private void ResizeGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

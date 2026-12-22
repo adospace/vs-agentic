@@ -27,6 +27,9 @@ public partial class ChatSessionViewModel
     private CancellationTokenSource? _sideQuestionCts;
     private int _sideQuestionCounter;
 
+    // The last question that got an answer, for the buttons under the answer.
+    private (string Id, string Question, string Answer)? _answeredSideQuestion;
+
     /// <summary>
     /// Raised on the UI thread when a side question goes out. Arguments: its
     /// id and the question. A newer question takes the place of an older one.
@@ -71,6 +74,27 @@ public partial class ChatSessionViewModel
     /// </summary>
     public bool TryAskTypedSideQuestion() =>
         CanAskSideQuestions && TryAskSideQuestion(InputText.Trim());
+
+    /// <summary>
+    /// "Continue in this chat" under an answer: the message box text with the
+    /// question and the answer quoted above what the user was typing. Claude
+    /// does not have either in the conversation, so the message carries both.
+    /// Nothing is sent. Null when the id is not the last answered question.
+    /// </summary>
+    public string? BuildSideQuestionDraft(string id) =>
+        _answeredSideQuestion is { } side && side.Id == id
+            ? SideQuestionQuote.Build(side.Question, side.Answer, InputText)
+            : null;
+
+    /// <summary>
+    /// "Continue in new chat" under an answer: the message box text for the
+    /// new chat. What the user was typing here stays here. Null when the id
+    /// is not the last answered question.
+    /// </summary>
+    public string? BuildSideQuestionForNewChat(string id) =>
+        _answeredSideQuestion is { } side && side.Id == id
+            ? SideQuestionQuote.BuildForNewChat(side.Question, side.Answer)
+            : null;
 
     /// <summary>The row for /btw in the menu under "/", or null when it is not offered.</summary>
     private SlashCommandOption? SideQuestionMenuRow() =>
@@ -140,6 +164,7 @@ public partial class ChatSessionViewModel
                 "This version of Claude Code cannot answer side questions. Update Claude Code to use /btw.");
             return;
         }
+        if (answer.Text is { } text) _answeredSideQuestion = (id, question, text);
         SideQuestionAnswered?.Invoke(id, answer.Text, answer.Error);
     }
 

@@ -877,6 +877,22 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         }
     }
 
+    /// <summary>
+    /// Opens a new chat, as New Session in the session list does, and hands it
+    /// something once its window is up.
+    /// </summary>
+    internal static async Task OpenInNewChatAsync(Action<ChatSessionControl> delivery)
+    {
+        if (_instance is null) return;
+
+        await _instance.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        if (_instance._sessionListViewModel is not { } sessions) return;
+
+        _instance._pendingDelivery = delivery;
+        await sessions.NewSessionAsync();
+    }
+
     private void DeliverPendingEditorContext(string sessionId)
     {
         ThreadHelper.ThrowIfNotOnUIThread();

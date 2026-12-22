@@ -1159,14 +1159,31 @@ public partial class ChatSessionControl : UserControl
         }
     }
 
-    /// <summary>Replaces the text in the message box and puts the caret at its end.</summary>
+    /// <summary>
+    /// Replaces the text in the message box and puts the caret at its end. The
+    /// text goes through the view model: in a window that is still opening the
+    /// box is not bound yet, and text set on it directly would be lost.
+    /// </summary>
     public void FillInput(string text)
     {
-        SetInputText(text, text.Length);
-        // After the click, which leaves the focus in the browser window.
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        _suppressTextChanged = true;
+        try
+        {
+            vm.InputText = text;
+        }
+        finally
+        {
+            _suppressTextChanged = false;
+        }
+
+        // Later, when the box shows the text and a click in the browser
+        // window no longer holds the focus.
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
             InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
             InputTextBox.ScrollToEnd();
         }));
     }

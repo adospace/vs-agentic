@@ -87,8 +87,17 @@ internal sealed class HandoffNoteDialog : DialogWindow
         Content = root;
 
         // Enter in the text adds a line, so Start has its own shortcut.
+        // Escape is handled here too: in a Visual Studio modal dialog the
+        // Cancel button's IsCancel did not close it.
         PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                e.Handled = true;
+                Close();
+                return;
+            }
+
             if (e.Key == System.Windows.Input.Key.Enter
                 && (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0
                 && _start.IsEnabled)

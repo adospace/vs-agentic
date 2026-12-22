@@ -240,7 +240,7 @@ body::after {
     margin: 0 8px;
     padding: 6px 0;
 }
-.side-actions.visible { display: flex; }
+.side-actions.visible { display: flex; flex-wrap: wrap; gap: 6px; }
 .side-answer.side-pending { color: var(--text-muted); font-style: italic; }
 .side-answer.side-error { color: var(--error); }
 .side-answer > :first-child { margin-top: 0.2em; }
@@ -3407,21 +3407,26 @@ function createSidePanel() {
     }
 }
 
-// The button under the answer: the host puts the question and the answer into
-// the message box, where the user says what to do with them.
+// The buttons under the answer: the host puts the question and the answer into
+// the message box of this chat or of a new one, where the user says what to do
+// with them.
 function createSideActions() {
     var bar = document.createElement('div');
     bar.className = 'side-actions';
-    var btn = document.createElement('button');
-    btn.className = 'notice-action';
-    btn.textContent = 'Continue in chat';
-    btn.title = 'Put the question and the answer into the message box';
-    btn.addEventListener('click', function() {
-        if (_sideId === null) return;
-        window.chrome.webview.postMessage(JSON.stringify({type:'continueSideQuestion', id:_sideId}));
-        hideSideQuestion();
-    });
-    bar.appendChild(btn);
+    function add(text, title, newChat) {
+        var btn = document.createElement('button');
+        btn.className = 'notice-action';
+        btn.textContent = text;
+        btn.title = title;
+        btn.addEventListener('click', function() {
+            if (_sideId === null) return;
+            window.chrome.webview.postMessage(JSON.stringify({type:'continueSideQuestion', id:_sideId, newChat:newChat}));
+            hideSideQuestion();
+        });
+        bar.appendChild(btn);
+    }
+    add('Continue in this chat', 'Put the question and the answer into the message box', false);
+    add('Continue in new chat', 'Open a new chat with the question and the answer in its message box. This chat does not change.', true);
     return bar;
 }
 

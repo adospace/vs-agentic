@@ -27,7 +27,7 @@ public partial class ChatSessionViewModel
     private CancellationTokenSource? _sideQuestionCts;
     private int _sideQuestionCounter;
 
-    // The last question that got an answer, for "Continue in chat".
+    // The last question that got an answer, for the buttons under the answer.
     private (string Id, string Question, string Answer)? _answeredSideQuestion;
 
     /// <summary>
@@ -76,7 +76,7 @@ public partial class ChatSessionViewModel
         CanAskSideQuestions && TryAskSideQuestion(InputText.Trim());
 
     /// <summary>
-    /// "Continue in chat" under an answer: the message box text with the
+    /// "Continue in this chat" under an answer: the message box text with the
     /// question and the answer quoted above what the user was typing. Claude
     /// does not have either in the conversation, so the message carries both.
     /// Nothing is sent. Null when the id is not the last answered question.
@@ -84,6 +84,16 @@ public partial class ChatSessionViewModel
     public string? BuildSideQuestionDraft(string id) =>
         _answeredSideQuestion is { } side && side.Id == id
             ? SideQuestionQuote.Build(side.Question, side.Answer, InputText)
+            : null;
+
+    /// <summary>
+    /// "Continue in new chat" under an answer: the message box text for the
+    /// new chat. What the user was typing here stays here. Null when the id
+    /// is not the last answered question.
+    /// </summary>
+    public string? BuildSideQuestionForNewChat(string id) =>
+        _answeredSideQuestion is { } side && side.Id == id
+            ? SideQuestionQuote.BuildForNewChat(side.Question, side.Answer)
             : null;
 
     /// <summary>The row for /btw in the menu under "/", or null when it is not offered.</summary>

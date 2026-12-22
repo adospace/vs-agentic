@@ -1140,14 +1140,28 @@ public partial class ChatSessionControl : UserControl
     }
 
     /// <summary>
-    /// "Continue in chat" under an answer: the question and the answer go into
-    /// the message box, above what is typed there. The user sends them.
+    /// The buttons under an answer: the question and the answer go into the
+    /// message box, above what is typed there, or into the one of a new chat.
+    /// The user sends them.
     /// </summary>
-    private void OnContinueSideQuestionRequested(string id)
+    private void OnContinueSideQuestionRequested(string id, bool newChat)
     {
         if (DataContext is not ChatSessionViewModel vm) return;
-        if (vm.BuildSideQuestionDraft(id) is not { } text) return;
 
+        if (newChat)
+        {
+            if (vm.BuildSideQuestionForNewChat(id) is { } quoted)
+                VsAgenticPackage.Start(() => VsAgenticPackage.OpenInNewChatAsync(chat => chat.FillInput(quoted)));
+        }
+        else if (vm.BuildSideQuestionDraft(id) is { } text)
+        {
+            FillInput(text);
+        }
+    }
+
+    /// <summary>Replaces the text in the message box and puts the caret at its end.</summary>
+    public void FillInput(string text)
+    {
         SetInputText(text, text.Length);
         // After the click, which leaves the focus in the browser window.
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>

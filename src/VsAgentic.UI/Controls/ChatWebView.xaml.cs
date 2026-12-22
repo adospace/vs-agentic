@@ -73,11 +73,12 @@ public partial class ChatWebView : UserControl
     public event Action<string, string>? NoticeActionRequested;
 
     /// <summary>
-    /// Raised when the user presses "Continue in chat" under the answer to a
-    /// side question. The argument is the question's id. The page has closed
-    /// the panel by then.
+    /// Raised when the user presses "Continue in this chat" or "Continue in
+    /// new chat" under the answer to a side question. The arguments are the
+    /// question's id and whether a new chat takes it. The page has closed the
+    /// panel by then.
     /// </summary>
-    public event Action<string>? ContinueSideQuestionRequested;
+    public event Action<string, bool>? ContinueSideQuestionRequested;
 
     /// <summary>
     /// Raised when the user presses a pointer button anywhere in the rendered
@@ -628,7 +629,7 @@ public partial class ChatWebView : UserControl
             {
                 var id = root.GetProperty("id").GetString();
                 if (!string.IsNullOrEmpty(id))
-                    ContinueSideQuestionRequested?.Invoke(id!);
+                    ContinueSideQuestionRequested?.Invoke(id!, root.GetProperty("newChat").GetBoolean());
             }
             else if (type == "click")
             {

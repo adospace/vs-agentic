@@ -116,7 +116,7 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 
 ### ✍️ Working in the Chat
 - **Send while Claude works.** The message waits as **Queued**, and Claude reads it at its next step. The × button takes it back into the message box
-- **Ask a side question** with `/btw` or **Ctrl+Shift+Enter**. Claude answers in a separate panel without stopping its work, and the question does not join the conversation. **Continue in chat** under the answer puts both into the message box when you want Claude to work on it
+- **Ask a side question** with `/btw` or **Ctrl+Shift+Enter**. Claude answers in a separate panel without stopping its work, and the question does not join the conversation. When it needs more work, **Continue in this chat** or **Continue in new chat** puts the question and the answer into the message box
 - **Commands and skills.** Type `/` for a menu of the commands and skills Claude Code reports, including your own and those from plugins. The list fills after Claude's first answer
 - **Thinking summaries.** A **Thinking** step shows a short summary of what Claude thought before it answered
 - **Plan card.** In plan mode, Claude's plan appears as a card: **Yes, accept edits**, **Yes, ask before edits**, or **Keep planning** with your feedback

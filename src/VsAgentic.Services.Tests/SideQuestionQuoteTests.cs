@@ -20,6 +20,14 @@ public class SideQuestionQuoteTests
     }
 
     [Fact]
+    public void Tells_a_new_chat_that_the_answer_comes_from_another_one()
+    {
+        Assert.Equal(
+            "I asked Claude in another chat:\r\n\r\n> Why?\r\n\r\nClaude answered:\r\n\r\n> Because.\r\n\r\n",
+            SideQuestionQuote.BuildForNewChat("Why?", "Because."));
+    }
+
+    [Fact]
     public void Quotes_every_line_of_a_code_block()
     {
         var text = SideQuestionQuote.Build("Why?", "See:\r\n\r\n```\n  a\n\nb\n```\n", null);

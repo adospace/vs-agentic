@@ -1227,7 +1227,7 @@
                                     <Button x:Name="AttachFileButton"
                                             Style="{StaticResource IconButtonStyle}"
                                             Click="AttachFileButton_Click"
-                                            ToolTip="Attach files to the next message.&#x0a;Images go inline; anything else is sent as a path.">
+                                            ToolTip="Attach files to the next message (Ctrl+U).&#x0a;Images go inline; anything else is sent as a path.">
                                         <imaging:CrispImage Width="16" Height="16"
                                                             Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
                                     </Button>

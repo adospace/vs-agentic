@@ -2743,6 +2743,16 @@ window.addEventListener('keydown', function(e) {
     e.preventDefault();
 });
 
+// --- Attach files ---
+// Ctrl+U opens the host's file picker. In a browser the key shows the page
+// source, so it is always stopped here. A held key asks once.
+window.addEventListener('keydown', function(e) {
+    if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    if (e.key !== 'u' && e.key !== 'U') return;
+    e.preventDefault();
+    if (!e.repeat) window.chrome.webview.postMessage(JSON.stringify({type:'attachFiles'}));
+});
+
 // --- Find in transcript ---
 // Ctrl+F opens a bar over the top of the chat. Matches are painted with the
 // CSS Custom Highlight API instead of being wrapped in elements: messages keep

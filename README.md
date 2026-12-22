@@ -129,7 +129,7 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 
 ### 📎 Context and Attachments
 - **@ menu** — type `@` to insert a file or folder path, or to attach a commit, the changes of the current branch, or a pull request
-- **Files and images** — paste with Ctrl+V (screenshots and files copied in Explorer), drop files on the message box, or use the attach button. Images go inline; other files are sent as a path
+- **Files and images** — paste with Ctrl+V (screenshots and files copied in Explorer), drop files on the message box, or use the attach button (**Ctrl+U**). Images go inline; other files are sent as a path
 - **Editor** — click the chip with the active file and selection, or right-click in the editor and choose **Add to VsAgentic Chat**
 - **AGENTS.md** — when the solution has an `AGENTS.md` that your `CLAUDE.md` does not load, a banner offers **Import AGENTS.md**. It adds `@AGENTS.md` to `CLAUDE.md`, or creates `CLAUDE.md` with that line
 
@@ -280,6 +280,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
 | **Tab** | Empty message box | Take the suggested next prompt |
 | **@** / **/** | Message box | Open the @ menu or the command menu |
+| **Ctrl+U** | Chat | Attach files |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
 | **Alt+1…9**, **Ctrl+Enter** | Question card | Pick an option, submit |

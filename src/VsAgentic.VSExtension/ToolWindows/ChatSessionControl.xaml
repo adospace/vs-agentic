@@ -927,6 +927,7 @@
                                     VerticalAlignment="Top"
                                     Margin="6,0,0,0"
                                     ToolTip="Remove all attachments. The text stays."
+                                    AutomationProperties.Name="Remove all attachments"
                                     Click="RemoveAllAttachments_Click">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
@@ -940,8 +941,8 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
-                                <TextBlock Text="Remove all"
-                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                <imaging:CrispImage Width="16" Height="16"
+                                                    Moniker="{x:Static catalog:KnownMonikers.ClearWindowContent}"/>
                             </Button>
                         </Grid>
 

@@ -1479,7 +1479,7 @@ public partial class ChatSessionControl : UserControl
                 return;
             }
             // The await resumes on the UI thread.
-            foreach (var attachment in AttachmentReader.FromPaths(result.Paths))
+            foreach (var attachment in result.ReadAttachments())
                 vm.Attach(attachment);
             foreach (var notice in result.Notices)
                 vm.ShowAttachmentNotice(notice);

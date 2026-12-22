@@ -389,6 +389,17 @@ public partial class SessionListViewModel : ObservableObject
     [RelayCommand]
     public async Task NewSessionAsync()
     {
+        var session = await CreateSessionAsync();
+        SessionOpenRequested?.Invoke(session);
+    }
+
+    /// <summary>
+    /// Creates a session, puts it in the list and selects it, without opening
+    /// its window. The caller opens it, so it can tie work to this session
+    /// alone.
+    /// </summary>
+    public async Task<SessionInfo> CreateSessionAsync()
+    {
         // A new session is never archived, so it would be created into a list
         // that cannot show it.
         ShowArchived = false;
@@ -412,7 +423,7 @@ public partial class SessionListViewModel : ObservableObject
         // Newest first, but below whatever the user pinned.
         Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), session);
         SelectedSession = session;
-        SessionOpenRequested?.Invoke(session);
+        return session;
     }
 
     /// <summary>

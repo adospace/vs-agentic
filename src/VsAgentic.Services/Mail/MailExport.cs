@@ -72,7 +72,7 @@ public static class MailExport
         }
 
         File.WriteAllText(mailPath, doc.ToMarkdown(files.Select(Path.GetFileName).ToList()), new UTF8Encoding(false));
-        return new ChatMailAttachment(doc.Subject, doc.From, mailPath, files);
+        return new ChatMailAttachment(doc.Subject, doc.From, doc.Date, mailPath, files);
     }
 
     /// <summary>

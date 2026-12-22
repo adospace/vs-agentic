@@ -397,12 +397,27 @@ public class MailTests : IDisposable
     }
 
     [Fact]
+    public void Two_replies_of_one_thread_show_different_times()
+    {
+        var local = new DateTime(2026, 12, 22, 11, 16, 0, DateTimeKind.Local);
+        var first = new MailDocument { Subject = "RE: labels", Date = new DateTimeOffset(local) };
+        var second = new MailDocument { Subject = "RE: labels", Date = new DateTimeOffset(local.AddMinutes(2)) };
+        second.Attachments.Add(new MailAttachmentFile("image.png", new byte[] { 1 }));
+
+        Assert.Equal("22 Dec 11:16", MailExport.Write(first, Path.Combine(_root, "out")).Summary);
+        var mail = MailExport.Write(second, Path.Combine(_root, "out"));
+        Assert.Equal("22 Dec 11:18 · 1 file", mail.Summary);
+        Assert.Contains("Date: 2026-12-22 11:18", mail.Details);
+    }
+
+    [Fact]
     public void An_email_without_files_shows_no_count()
     {
         var mail = MailExport.Write(new MailDocument(), Path.Combine(_root, "out"));
 
         Assert.Equal("(no subject)", mail.DisplayName);
         Assert.Equal("", mail.FileCount);
+        Assert.Equal("", mail.Summary);
         Assert.Equal(" (email)", mail.PromptNote);
         Assert.Equal("(no subject)", mail.Details);
     }

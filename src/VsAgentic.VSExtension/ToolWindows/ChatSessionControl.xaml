@@ -508,8 +508,8 @@
             </Border>
         </DataTemplate>
 
-        <!-- An email: one chip with the subject and how many files came with
-             it. The tooltip lists the files. -->
+        <!-- An email: one chip with the subject, the time and how many files
+             came with it. The tooltip lists the files. -->
         <DataTemplate DataType="{x:Type svc:ChatMailAttachment}">
             <Border Margin="0,0,6,6"
                     BorderThickness="1"
@@ -528,7 +528,7 @@
                                MaxWidth="260"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                    <TextBlock Text="{Binding FileCount}"
+                    <TextBlock Text="{Binding Summary}"
                                VerticalAlignment="Center"
                                Margin="6,0,0,0"
                                Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>

@@ -100,7 +100,7 @@ public static class ChatHandoff
         foreach (var section in Sections)
         {
             var heading = new Regex(
-                @"^[ \t]*(?:#{1,6}[ \t]*)?\**[ \t]*" + Regex.Escape(section) + @"[ \t]*:?[ \t]*\**[ \t]*$",
+                @"^[ \t]*(?:#{1,6}[ \t]*)?\**[ \t]*" + Regex.Escape(section) + @"[ \t]*:?[ \t]*\**[ \t]*\r?$",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline);
             if (!heading.IsMatch(text)) missing.Add(section);
         }

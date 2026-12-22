@@ -64,6 +64,11 @@ public class ChatHandoffTests
     public void MissingSections_CompleteNote_IsEmpty() =>
         Assert.Empty(ChatHandoff.MissingSections(FullNote()));
 
+    // A WPF text box ends its lines with \r\n.
+    [Fact]
+    public void MissingSections_WindowsLineEnds_CompleteNote_IsEmpty() =>
+        Assert.Empty(ChatHandoff.MissingSections(FullNote().Replace("\r\n", "\n").Replace("\n", "\r\n")));
+
     [Fact]
     public void MissingSections_ListsTheOnesWithoutAHeading()
     {

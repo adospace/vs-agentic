@@ -79,6 +79,16 @@ public static class LinkedFileSafety
     }
 
     /// <summary>
+    /// True for a web page (.html, .htm). It can run scripts in the browser,
+    /// so it is confirmed first, but it is the one confirmed type the user can
+    /// choose to open without the question.
+    /// </summary>
+    public static bool IsWebPage(string path) =>
+        Path.GetExtension(path) is { } extension
+        && (string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// The folder links in a chat may act on beyond opening in the editor:
     /// the repository <paramref name="solutionDirectory"/> sits in, or that
     /// folder itself outside a repository. Null when that folder would hold

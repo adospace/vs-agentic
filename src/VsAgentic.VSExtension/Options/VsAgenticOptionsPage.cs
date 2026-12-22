@@ -229,6 +229,12 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(true)]
     public bool SuggestEditorContext { get; set; } = true;
 
+    [Category("Chat links")]
+    [DisplayName("Open HTML files without asking")]
+    [Description("False (default): 'Open with default app' on a link to an .html or .htm file asks first, because a page can run scripts in the browser. True: it opens at once. 'Don't ask again' in that question sets this to True. Only files in the repository open either way.")]
+    [DefaultValue(false)]
+    public bool OpenHtmlWithoutAsking { get; set; }
+
     [Category("Debugger")]
     [DisplayName("Let Claude read the debugger")]
     // Short enough for the three lines the Options pane shows. The Debugger

@@ -48,6 +48,19 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private SessionListViewModel? _sessionListViewModel;
     private ISessionStore? _sessionStore;
     private string? _solutionDirectory;
+
+    // The folder of the solution file Visual Studio has open; null without
+    // one. _solutionDirectory is the chat list's folder instead: after Close
+    // Solution, VS can raise OnAfterOpenSolution again with a folder but no
+    // solution file, and the list goes back to that folder. Read off the UI
+    // thread by the IDE tools.
+    private volatile string? _openSolutionDirectory;
+
+    private void UpdateOpenSolutionDirectory()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _openSolutionDirectory = GetSolutionName() is null ? null : GetSolutionDirectory();
+    }
     private readonly Dictionary<string, int> _sessionWindowMap = new();
     private static readonly SemaphoreSlim _openSessionGate = new(1, 1);
     private int _nextWindowId;
@@ -161,6 +174,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         _solutionDirectory = GetSolutionDirectory()
             ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        UpdateOpenSolutionDirectory();
 
         // Initialize session store
         _sessionStore = new JsonSessionStore();
@@ -596,6 +610,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         services.AddSingleton<IOutputListener>(outputListener);
         foreach (var ideContextProvider in _ideContextProviders)
             services.AddSingleton(ideContextProvider);
+        // Read when a tool answers, so a solution opened later is the one compared.
+        services.AddSingleton<IOpenSolutionSource>(new OpenSolutionSource(() => _openSolutionDirectory));
         // From a factory, so the chat's service provider disposes it when the
         // chat closes, and the chat's findings leave the Error List with it.
         if (_reviewFindings is { } reviewFindings)
@@ -1200,6 +1216,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
+            UpdateOpenSolutionDirectory();
             var newDir = GetSolutionDirectory()
                 ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             await SwitchWorkspaceAsync(newDir);
@@ -1210,6 +1227,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     int IVsSolutionEvents.OnBeforeCloseSolution(object pUnkReserved) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnAfterCloseSolution(object pUnkReserved)
     {
+        _openSolutionDirectory = null;
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
             var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

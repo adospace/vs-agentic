@@ -33,10 +33,20 @@ public sealed class IdeContextRegistry
         IdeToolGroups.DebuggerValues,
     };
 
-    public IdeContextRegistry(IEnumerable<IIdeContextProvider> providers, ILogger<IdeContextRegistry> logger)
+    // The most that finding out the copy may add to an answer.
+    private static readonly TimeSpan CopyNoteCap = TimeSpan.FromSeconds(2);
+
+    private readonly OpenSolutionCopyChecker? _copyChecker;
+
+    public IdeContextRegistry(
+        IEnumerable<IIdeContextProvider> providers,
+        ILogger<IdeContextRegistry> logger,
+        IOpenSolutionSource? openSolution = null)
     {
         _providers = providers.ToList();
         _logger = logger;
+        if (openSolution is not null)
+            _copyChecker = new OpenSolutionCopyChecker(openSolution);
 
         foreach (var tool in _providers.SelectMany(p => p.Tools))
         {
@@ -141,7 +151,51 @@ public sealed class IdeContextRegistry
     /// Runs a tool. Never throws: an unknown tool, a failure or a timeout
     /// comes back as an error result Claude can read.
     /// </summary>
-    public async Task<IdeToolResult> InvokeAsync(string name, JsonElement arguments, CancellationToken cancellationToken)
+    /// <param name="workingDirectory">
+    /// The folder the chat's agent works in. A tool that describes the open
+    /// solution says so when this is another copy of the code.
+    /// </param>
+    public async Task<IdeToolResult> InvokeAsync(
+        string name, JsonElement arguments, CancellationToken cancellationToken, string? workingDirectory = null)
+    {
+        var result = await InvokeCoreAsync(name, arguments, cancellationToken).ConfigureAwait(false);
+
+        if (_copyChecker is null || Find(name) is not { DescribesOpenSolution: true } || IsDisabled(name))
+            return result;
+
+        // The note is a courtesy: it may not hold the answer back (the helper
+        // gives up after 35 s). Git lookups that outlast the cap go on and
+        // serve the next call.
+        using var cap = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cap.CancelAfter(CopyNoteCap);
+        try
+        {
+            // The agent's folder, and the file it asked about: an agent that
+            // keeps its start folder may still work in a worktree by path.
+            var note = await _copyChecker.GetNoteAsync(
+                new[] { workingDirectory, FilePath(arguments) }, cap.Token).ConfigureAwait(false);
+            return note is null ? result : result.WithNote(note);
+        }
+        catch (OperationCanceledException)
+        {
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // The answer is still good; it only goes without the note.
+            _logger.LogWarning(ex, "[IdeContext] Could not tell which copy of the code '{Name}' describes", name);
+            return result;
+        }
+    }
+
+    private static string? FilePath(JsonElement arguments)
+        => arguments.ValueKind == JsonValueKind.Object &&
+           arguments.TryGetProperty("file", out var file) && file.ValueKind == JsonValueKind.String &&
+           file.GetString() is { } path && System.IO.Path.IsPathRooted(path)
+            ? path
+            : null;
+
+    private async Task<IdeToolResult> InvokeCoreAsync(string name, JsonElement arguments, CancellationToken cancellationToken)
     {
         var tool = Find(name);
         if (tool is null)

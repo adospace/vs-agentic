@@ -220,6 +220,7 @@ body::after {
 /* The question in a quieter tone, a line under it, then the answer: the two
    must not read as one paragraph. */
 .side-question-text {
+    flex-shrink: 0; /* a long answer scrolls, the question stays whole */
     padding: 0 8px 4px 8px;
     color: var(--text-muted);
     white-space: pre-wrap;
@@ -235,8 +236,9 @@ body::after {
 }
 .side-actions {
     display: none;
+    flex-shrink: 0;
     margin: 0 8px;
-    padding: 0 0 6px 0;
+    padding: 6px 0;
 }
 .side-actions.visible { display: flex; }
 .side-answer.side-pending { color: var(--text-muted); font-style: italic; }

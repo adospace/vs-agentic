@@ -449,12 +449,58 @@
              zoom, which stays crisp where a bitmap scale would not. -->
         <ScaleTransform x:Key="ChromeZoom" ScaleX="1" ScaleY="1"/>
 
+        <!-- The round × on an attachment chip. It lies over the end of the chip
+             and shows while the pointer is on the chip or the keyboard is on
+             the button, so a row of chips is not a row of buttons. The chip
+             needs a Background for the pointer to count between its parts. -->
+        <Style x:Key="AttachmentRemoveStyle" TargetType="Button">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="Background" Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static vs:VsBrushes.WindowKey}}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ThemedFocusVisual}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}"/>
+                            <Path Data="M0,0 L7,7 M7,0 L0,7"
+                                  Width="7" Height="7"
+                                  Stroke="{TemplateBinding Foreground}"
+                                  StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- Attachment chips above the input box. An image shows a thumbnail; a
              file has nothing worth previewing, so it shows its name instead.
              The tooltip is the path both came from, and stays away on a
              screenshot, which came from no file. -->
         <DataTemplate DataType="{x:Type svc:ChatImageAttachment}">
             <Border Margin="0,0,6,6"
+                    Background="Transparent"
                     BorderThickness="1"
                     CornerRadius="3"
                     BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
@@ -464,13 +510,9 @@
                            Height="56"
                            Stretch="Uniform"
                            Margin="2"/>
-                    <Button Content="&#xE10A;"
-                            FontFamily="Segoe MDL2 Assets"
-                            FontSize="9"
-                            Width="16" Height="16"
-                            Padding="0"
-                            HorizontalAlignment="Right"
+                    <Button Style="{StaticResource AttachmentRemoveStyle}"
                             VerticalAlignment="Top"
+                            Margin="0,4,4,0"
                             ToolTip="Remove image"
                             Click="RemoveAttachment_Click"/>
                 </Grid>
@@ -479,32 +521,63 @@
 
         <DataTemplate DataType="{x:Type svc:ChatFileAttachment}">
             <Border Margin="0,0,6,6"
+                    Background="Transparent"
                     BorderThickness="1"
                     CornerRadius="3"
                     Padding="6,3"
                     VerticalAlignment="Top"
                     BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
                     ToolTip="{Binding SourcePath}">
-                <StackPanel Orientation="Horizontal">
-                    <imaging:CrispImage Width="14" Height="14"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,6,0"
-                                        Moniker="{x:Static catalog:KnownMonikers.Document}"/>
-                    <TextBlock Text="{Binding DisplayName}"
-                               VerticalAlignment="Center"
-                               MaxWidth="220"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                    <Button Content="&#xE10A;"
-                            FontFamily="Segoe MDL2 Assets"
-                            FontSize="9"
-                            Width="16" Height="16"
-                            Padding="0"
-                            Margin="6,0,0,0"
-                            VerticalAlignment="Center"
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <imaging:CrispImage Width="14" Height="14"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0"
+                                            Moniker="{x:Static catalog:KnownMonikers.Document}"/>
+                        <TextBlock Text="{Binding DisplayName}"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="220"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource AttachmentRemoveStyle}"
                             ToolTip="Remove file"
                             Click="RemoveAttachment_Click"/>
-                </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- An email: one chip with the subject, the time and how many files
+             came with it. The tooltip lists the files. -->
+        <DataTemplate DataType="{x:Type svc:ChatMailAttachment}">
+            <Border Margin="0,0,6,6"
+                    Background="Transparent"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="6,3"
+                    VerticalAlignment="Top"
+                    BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                    ToolTip="{Binding Details}">
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <imaging:CrispImage Width="14" Height="14"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0"
+                                            Moniker="{x:Static catalog:KnownMonikers.Message}"/>
+                        <TextBlock Text="{Binding DisplayName}"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="260"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                        <TextBlock Text="{Binding Summary}"
+                                   VerticalAlignment="Center"
+                                   Margin="6,0,0,0"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource AttachmentRemoveStyle}"
+                            ToolTip="Remove email"
+                            Click="RemoveAttachment_Click"/>
+                </Grid>
             </Border>
         </DataTemplate>
 
@@ -512,49 +585,46 @@
              @ menu. The chip shows the size; the tooltip the subject or title. -->
         <DataTemplate DataType="{x:Type svc:ChatGitAttachment}">
             <Border Margin="0,0,6,6"
+                    Background="Transparent"
                     BorderThickness="1"
                     CornerRadius="3"
                     Padding="6,3"
                     VerticalAlignment="Top"
                     BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
                     ToolTip="{Binding Title}">
-                <StackPanel Orientation="Horizontal">
-                    <imaging:CrispImage Width="14" Height="14"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,6,0">
-                        <imaging:CrispImage.Style>
-                            <Style TargetType="imaging:CrispImage">
-                                <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.Commit}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Branch">
-                                        <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.Branch}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Kind}" Value="PullRequest">
-                                        <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.PullRequest}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </imaging:CrispImage.Style>
-                    </imaging:CrispImage>
-                    <TextBlock Text="{Binding DisplayName}"
-                               VerticalAlignment="Center"
-                               MaxWidth="220"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                    <TextBlock Text="{Binding Scope}"
-                               VerticalAlignment="Center"
-                               Margin="6,0,0,0"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
-                    <Button Content="&#xE10A;"
-                            FontFamily="Segoe MDL2 Assets"
-                            FontSize="9"
-                            Width="16" Height="16"
-                            Padding="0"
-                            Margin="6,0,0,0"
-                            VerticalAlignment="Center"
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <imaging:CrispImage Width="14" Height="14"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0">
+                            <imaging:CrispImage.Style>
+                                <Style TargetType="imaging:CrispImage">
+                                    <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.Commit}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Branch">
+                                            <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.Branch}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="PullRequest">
+                                            <Setter Property="Moniker" Value="{x:Static catalog:KnownMonikers.PullRequest}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </imaging:CrispImage.Style>
+                        </imaging:CrispImage>
+                        <TextBlock Text="{Binding DisplayName}"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="220"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                        <TextBlock Text="{Binding Scope}"
+                                   VerticalAlignment="Center"
+                                   Margin="6,0,0,0"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource AttachmentRemoveStyle}"
                             ToolTip="Remove"
                             Click="RemoveAttachment_Click"/>
-                </StackPanel>
+                </Grid>
             </Border>
         </DataTemplate>
 
@@ -563,32 +633,29 @@
              path with the lines, which is what the message names. -->
         <DataTemplate DataType="{x:Type svc:EditorContext}">
             <Border Margin="0,0,6,6"
+                    Background="Transparent"
                     BorderThickness="1"
                     CornerRadius="3"
                     Padding="6,3"
                     VerticalAlignment="Top"
                     BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
                     ToolTip="{Binding Reference}">
-                <StackPanel Orientation="Horizontal">
-                    <imaging:CrispImage Width="14" Height="14"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,6,0"
-                                        Moniker="{x:Static catalog:KnownMonikers.TextFile}"/>
-                    <TextBlock Text="{Binding DisplayName}"
-                               VerticalAlignment="Center"
-                               MaxWidth="260"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
-                    <Button Content="&#xE10A;"
-                            FontFamily="Segoe MDL2 Assets"
-                            FontSize="9"
-                            Width="16" Height="16"
-                            Padding="0"
-                            Margin="6,0,0,0"
-                            VerticalAlignment="Center"
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <imaging:CrispImage Width="14" Height="14"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0"
+                                            Moniker="{x:Static catalog:KnownMonikers.TextFile}"/>
+                        <TextBlock Text="{Binding DisplayName}"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="260"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource AttachmentRemoveStyle}"
                             ToolTip="Remove"
                             Click="RemoveAttachment_Click"/>
-                </StackPanel>
+                </Grid>
             </Border>
         </DataTemplate>
 
@@ -855,26 +922,59 @@
 
                         <!-- Pasted images and files waiting to go out with the next
                              message. The template per attachment kind is picked up
-                             from the resources by DataType. -->
-                        <ItemsControl Grid.Row="0"
-                                      ItemsSource="{Binding PendingAttachments}"
-                                      Margin="8,6,8,0">
-                            <ItemsControl.Style>
-                                <Style TargetType="ItemsControl">
-                                    <Setter Property="Visibility" Value="Visible"/>
+                             from the resources by DataType. Many of them scroll,
+                             so they never push the chat out of the window. -->
+                        <Grid Grid.Row="0" Margin="8,6,8,0">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding PendingAttachments.Count}" Value="0">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </ItemsControl.Style>
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
+                            </Grid.Style>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer MaxHeight="134"
+                                          Focusable="False"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding PendingAttachments}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <!-- Beside the scrolling part, so it is always in
+                                 reach. One attachment has its own ×. -->
+                            <Button Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Remove all attachments. The text stays."
+                                    AutomationProperties.Name="Remove all attachments"
+                                    Click="RemoveAllAttachments_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PendingAttachments.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding PendingAttachments.Count}" Value="1">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <imaging:CrispImage Width="16" Height="16"
+                                                    Moniker="{x:Static catalog:KnownMonikers.ClearWindowContent}"/>
+                            </Button>
+                        </Grid>
 
                         <!-- Text input + placeholder overlay -->
                         <Grid Grid.Row="1">

@@ -1800,7 +1800,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     {
         // Backticks stop Markdown from eating the backslashes when the message is
         // rendered back into the chat, and mark the path as literal for the CLI.
-        var list = string.Join("\n", attachments.Select(a => $"- `{a.SourcePath}`"));
+        var list = string.Join("\n", attachments.Select(a => $"- `{a.SourcePath}`{(a as ChatMailAttachment)?.PromptNote}"));
         var header = attachments.Count == 1 ? "Attached file:" : "Attached files:";
 
         return string.IsNullOrEmpty(text)

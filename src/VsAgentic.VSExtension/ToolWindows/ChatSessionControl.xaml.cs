@@ -836,6 +836,13 @@ public partial class ChatSessionControl : UserControl
         }
     }
 
+    // Unlike Escape, which empties the message box first, this keeps the text.
+    private void RemoveAllAttachments_Click(object sender, RoutedEventArgs e)
+    {
+        (DataContext as ChatSessionViewModel)?.RemoveAllAttachments();
+        InputTextBox.Focus();
+    }
+
     /// <summary>
     /// Attaches a selection sent from the editor's context menu. The input box
     /// takes focus once the window has come forward, so the user can type the
@@ -1479,7 +1486,7 @@ public partial class ChatSessionControl : UserControl
                 return;
             }
             // The await resumes on the UI thread.
-            foreach (var attachment in AttachmentReader.FromPaths(result.Paths))
+            foreach (var attachment in result.ReadAttachments())
                 vm.Attach(attachment);
             foreach (var notice in result.Notices)
                 vm.ShowAttachmentNotice(notice);

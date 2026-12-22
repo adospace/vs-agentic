@@ -49,6 +49,12 @@ public partial class ChatWebView : UserControl
     public event Action<int>? ZoomChangeRequested;
 
     /// <summary>
+    /// Raised when Ctrl+U is pressed while the page has the focus. WPF does
+    /// not see that key, so the page forwards it.
+    /// </summary>
+    public event Action? AttachFilesRequested;
+
+    /// <summary>
     /// Raised when the user presses "Run in background" on a running step.
     /// The argument is the step id.
     /// </summary>
@@ -591,6 +597,10 @@ public partial class ChatWebView : UserControl
             else if (type == "zoom")
             {
                 ZoomChangeRequested?.Invoke(root.GetProperty("step").GetInt32());
+            }
+            else if (type == "attachFiles")
+            {
+                AttachFilesRequested?.Invoke();
             }
             else if (type == "moveToBackground")
             {

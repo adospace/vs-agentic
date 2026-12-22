@@ -904,6 +904,10 @@
                                     </Style.Triggers>
                                 </Style>
                             </Grid.Style>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <ScrollViewer MaxHeight="134"
                                           Focusable="False"
                                           VerticalScrollBarVisibility="Auto"
@@ -916,6 +920,29 @@
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
                             </ScrollViewer>
+
+                            <!-- Beside the scrolling part, so it is always in
+                                 reach. One attachment has its own ×. -->
+                            <Button Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Remove all attachments. The text stays."
+                                    Click="RemoveAllAttachments_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PendingAttachments.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding PendingAttachments.Count}" Value="1">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <TextBlock Text="Remove all"
+                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                            </Button>
                         </Grid>
 
                         <!-- Text input + placeholder overlay -->

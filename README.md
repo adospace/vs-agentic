@@ -277,7 +277,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 |------|-------|--------|
 | **Ctrl+Enter** | Message box | Send |
 | **Ctrl+Shift+Enter** | Message box | Ask a side question (`/btw`) |
-| **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
+| **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments. **Remove all** beside the attachments removes them and keeps the text |
 | **Tab** | Empty message box | Take the suggested next prompt |
 | **@** / **/** | Message box | Open the @ menu or the command menu |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |

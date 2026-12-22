@@ -73,6 +73,13 @@ public partial class ChatWebView : UserControl
     public event Action<string, string>? NoticeActionRequested;
 
     /// <summary>
+    /// Raised when the user presses "Continue in chat" under the answer to a
+    /// side question. The argument is the question's id. The page has closed
+    /// the panel by then.
+    /// </summary>
+    public event Action<string>? ContinueSideQuestionRequested;
+
+    /// <summary>
     /// Raised when the user presses a pointer button anywhere in the rendered
     /// chat. The transcript is a browser child window, so a click in it is not
     /// a WPF mouse event and need not move WPF focus either — without this
@@ -616,6 +623,12 @@ public partial class ChatWebView : UserControl
                 var action = root.GetProperty("action").GetString();
                 if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(action))
                     NoticeActionRequested?.Invoke(id!, action!);
+            }
+            else if (type == "continueSideQuestion")
+            {
+                var id = root.GetProperty("id").GetString();
+                if (!string.IsNullOrEmpty(id))
+                    ContinueSideQuestionRequested?.Invoke(id!);
             }
             else if (type == "click")
             {

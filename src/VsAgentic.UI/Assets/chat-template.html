@@ -233,6 +233,12 @@ body::after {
     overflow-y: auto;
     min-height: 0;
 }
+.side-actions {
+    display: none;
+    margin: 0 8px;
+    padding: 0 0 6px 0;
+}
+.side-actions.visible { display: flex; }
 .side-answer.side-pending { color: var(--text-muted); font-style: italic; }
 .side-answer.side-error { color: var(--error); }
 .side-answer > :first-child { margin-top: 0.2em; }
@@ -3388,6 +3394,7 @@ function createSidePanel() {
     _side.appendChild(header);
     _side.appendChild(question);
     _side.appendChild(answer);
+    _side.appendChild(createSideActions());
     document.body.appendChild(_side);
 
     // The panel covers the bottom of the chat; room is made below the last
@@ -3396,6 +3403,24 @@ function createSidePanel() {
         _sideObserver = new ResizeObserver(fitSidePanel);
         _sideObserver.observe(_side);
     }
+}
+
+// The button under the answer: the host puts the question and the answer into
+// the message box, where the user says what to do with them.
+function createSideActions() {
+    var bar = document.createElement('div');
+    bar.className = 'side-actions';
+    var btn = document.createElement('button');
+    btn.className = 'notice-action';
+    btn.textContent = 'Continue in chat';
+    btn.title = 'Put the question and the answer into the message box';
+    btn.addEventListener('click', function() {
+        if (_sideId === null) return;
+        window.chrome.webview.postMessage(JSON.stringify({type:'continueSideQuestion', id:_sideId}));
+        hideSideQuestion();
+    });
+    bar.appendChild(btn);
+    return bar;
 }
 
 function fitSidePanel() {
@@ -3414,6 +3439,7 @@ function showSideQuestion(id, question) {
     var answer = _side.querySelector('.side-answer');
     answer.className = 'side-answer side-pending';
     answer.textContent = 'Claude is answering…';
+    _side.querySelector('.side-actions').classList.remove('visible');
     _side.classList.add('visible');
     fitSidePanel();
 }
@@ -3431,6 +3457,7 @@ function setSideAnswer(id, markdown, error) {
         linkifyFilePaths(answer);
         addBlockCopyButtons(answer);
     }
+    _side.querySelector('.side-actions').classList.toggle('visible', !error);
     answer.scrollTop = 0;
     fitSidePanel();
 }

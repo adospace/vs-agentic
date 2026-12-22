@@ -286,6 +286,8 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.DiffRequested += OnDiffRequested;
         // The same on a file of the card that ends a turn.
         ChatWebView.TurnDiffRequested += OnTurnDiffRequested;
+
+        ChatWebView.ContinueSideQuestionRequested += OnContinueSideQuestionRequested;
         // The setup check's fix buttons.
         InitializeSetupFixes(viewModel);
 
@@ -458,6 +460,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
         ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;
+        ChatWebView.ContinueSideQuestionRequested -= OnContinueSideQuestionRequested;
         ChatWebView.Clicked -= OnChatClicked;
         ChatWebView.ContentFocusChanged -= OnChatContentFocusChanged;
         IsKeyboardFocusWithinChanged -= OnKeyboardFocusWithinChanged;
@@ -1134,6 +1137,24 @@ public partial class ChatSessionControl : UserControl
         else if (!text.EndsWith(" ", StringComparison.Ordinal))
             text += " ";
         SetInputText(text, text.Length);
+    }
+
+    /// <summary>
+    /// "Continue in chat" under an answer: the question and the answer go into
+    /// the message box, above what is typed there. The user sends them.
+    /// </summary>
+    private void OnContinueSideQuestionRequested(string id)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+        if (vm.BuildSideQuestionDraft(id) is not { } text) return;
+
+        SetInputText(text, text.Length);
+        // After the click, which leaves the focus in the browser window.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            InputTextBox.Focus();
+            InputTextBox.ScrollToEnd();
+        }));
     }
 
     private void ResizeGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

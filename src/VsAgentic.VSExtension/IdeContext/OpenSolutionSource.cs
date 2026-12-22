@@ -9,8 +9,8 @@ internal sealed class OpenSolutionSource : IOpenSolutionSource
 
     public OpenSolutionSource(Func<string?> directory) => _directory = directory;
 
-    // With no solution open the package holds the user's profile folder
-    // instead, which is no solution.
+    // Null with no solution file open. The profile check stays as a guard:
+    // the package uses that folder while no solution is open.
     public string? OpenSolutionDirectory => OpenSolutionCopy.OpenFolderOrNull(
         _directory(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 }

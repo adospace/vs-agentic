@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Microsoft.VisualStudio.Imaging;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
@@ -88,6 +90,22 @@ internal sealed class OpenWebPageDialog : DialogWindow
 
     /// <summary>The check box; counts only when the answer was Yes.</summary>
     public bool DontAskAgain => _dontAsk.IsChecked == true;
+
+    // Windows colors the title bar by its own app mode, so a dark Visual
+    // Studio on a light Windows would get a white bar above a dark dialog.
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var background = VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowBackgroundColorKey);
+        var dark = background.GetBrightness() < 0.5f ? 1 : 0;
+        // Fails with an error code on a Windows without the attribute; the bar then stays as it was.
+        _ = DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, UseImmersiveDarkMode, ref dark, sizeof(int));
+    }
+
+    private const int UseImmersiveDarkMode = 20;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     private static TextBlock MakeText(string text)
     {

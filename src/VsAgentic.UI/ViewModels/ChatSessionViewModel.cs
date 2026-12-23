@@ -25,6 +25,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private readonly ConcurrentDictionary<string, ChatItemViewModel> _activeItems = new();
     private int _userMsgCounter;
 
+    /// <summary>The messages sent in this chat, for the message box's Up and Down keys.</summary>
+    public MessageHistory MessageHistory { get; } = new();
+
     // Prompts that arrived while another one was on screen, oldest first.
     // Subagents running in parallel ask at the same time. UI thread only.
     private readonly List<IBannerViewModel> _waitingPrompts = new();
@@ -1598,6 +1601,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try
         {
             var messages = await store.GetMessagesAsync(folder, sessionId.Value);
+            MessageHistory.Restore(MessageHistory.TypedTexts(messages));
             var restoreData = new List<ChatMessageData>();
             var msgIndex = 0;
 
@@ -1840,6 +1844,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
 
         InputText = "";
+        MessageHistory.Add(typed);
 
         // "/clear" goes to the CLI, which starts a new conversation in this
         // window. What Visual Studio shows of the old one goes with it.
@@ -1889,7 +1894,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await ShowUserMessageAsync(message, sentImages);
+        await ShowUserMessageAsync(message, sentImages, typed: typed);
 
         if (_chatService is null)
         {
@@ -1918,7 +1923,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     /// Adds the user's message to the chat, stores it with the session, and
     /// names the session after its first message.
     /// </summary>
-    private async Task ShowUserMessageAsync(string message, List<ChatImageAttachment>? sentImages)
+    private async Task ShowUserMessageAsync(string message, List<ChatImageAttachment>? sentImages, string? typed = null)
     {
         // Shown before the images are stored: a queued message enters the
         // chat while the turn runs on, and its next step must come after it.
@@ -1955,6 +1960,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             ItemType = ChatItemType.User.ToString(),
             Content = message,
             Title = "You",
+            TypedText = typed == message ? null : typed,
             ImageFileNames = storedImageNames,
             CreatedUtc = DateTime.UtcNow
         });
@@ -2127,7 +2133,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
             queued.Started = true;
             QueuedMessages.Remove(queued);
-            _ = ShowUserMessageAsync(queued.Message, queued.Images);
+            _ = ShowUserMessageAsync(queued.Message, queued.Images, typed: queued.Text);
         });
     }
 

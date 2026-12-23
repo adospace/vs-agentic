@@ -123,6 +123,7 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 - **Questions.** Claude's questions appear as a card that you can answer with the mouse or the keyboard (**Alt+1…9** picks an option, **Ctrl+Enter** submits)
 - **Pinned question.** When a turn ends with a question, it stays pinned above the message box until you reply, also while background tasks finish. **Show in chat** scrolls to it. When Claude offers answers, pick one or type your own and click **Send**
 - **Suggested next prompt.** A few seconds after a turn ends, the empty message box shows a suggested next message in grey. **Tab** takes it, ready to edit or send
+- **Earlier messages.** **Up** in the message box brings back your earlier messages in the chat, ready to edit and send again. **Down** goes forward again, back to the text you had started to write
 - **Message box.** The box grows with the text up to 10 lines. Drag the grip above it to make it taller; a double-click on the grip fits it to the text again
 - **Long messages** you sent are shortened in the chat, with **Show more** to expand them
 - **Login and updates.** When the CLI is not signed in, a banner offers **Sign in with Claude**. When a newer CLI exists, a banner offers to update it
@@ -279,6 +280,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **Ctrl+Shift+Enter** | Message box | Ask a side question (`/btw`) |
 | **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
 | **Tab** | Empty message box | Take the suggested next prompt |
+| **Up** / **Down** | First / last line of the message box | Previous or next message you sent in this chat |
 | **@** / **/** | Message box | Open the @ menu or the command menu |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |

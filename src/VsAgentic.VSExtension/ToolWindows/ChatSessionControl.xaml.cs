@@ -1625,7 +1625,12 @@ public partial class ChatSessionControl : UserControl
             return;
         }
 
-        if (!MentionPopup.IsOpen) return;
+        if (!MentionPopup.IsOpen)
+        {
+            if (e.Key is Key.Up or Key.Down && Keyboard.Modifiers == ModifierKeys.None)
+                e.Handled = TryShowMessageFromHistory(back: e.Key == Key.Up);
+            return;
+        }
 
         switch (e.Key)
         {
@@ -1646,6 +1651,36 @@ public partial class ChatSessionControl : UserControl
                 e.Handled = true;
                 break;
         }
+    }
+
+    /// <summary>
+    /// Up on the first line puts the message sent before in the box, and Down
+    /// on the last line the one after. False when the key is the caret's: on
+    /// another line, with a selection, or with no message that way.
+    /// </summary>
+    private bool TryShowMessageFromHistory(bool back)
+    {
+        if (DataContext is not ChatSessionViewModel vm || InputTextBox.SelectionLength > 0) return false;
+
+        // Lines as shown, so a wrapped line counts as several.
+        InputTextBox.UpdateLayout();
+        var line = InputTextBox.GetLineIndexFromCharacterIndex(InputTextBox.CaretIndex);
+        if (line != (back ? 0 : InputTextBox.LineCount - 1)) return false;
+
+        var current = InputTextBox.Text ?? "";
+        var text = back ? vm.MessageHistory.Previous(current) : vm.MessageHistory.Next(current);
+        if (text is null) return false;
+
+        CloseMentionPopup();
+        SetInputText(text, text.Length);
+
+        // The same key again takes the next step: after Up, the caret of a
+        // text with several lines waits on the first one.
+        InputTextBox.UpdateLayout();
+        if (back && InputTextBox.LineCount > 1)
+            InputTextBox.CaretIndex = 0;
+        InputTextBox.ScrollToLine(InputTextBox.GetLineIndexFromCharacterIndex(InputTextBox.CaretIndex));
+        return true;
     }
 
     private void MentionList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

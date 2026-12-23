@@ -189,6 +189,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // Listen for clicks and menu picks on file links in rendered markdown
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
+        ChatWebView.FileNameResolver = ResolveFileNamesAsync;
+        ChatWebView.FileLinkInfoProvider = DescribeFileLinkAsync;
 
         // Emails dropped into a chat are exported to %TEMP%; remove those
         // older than a week now, not only at the next export.
@@ -1232,25 +1234,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-            // Parse optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+            var filePath = ParseLinkPath(rawPath, out var lineMatch);
             int line = 0;
-            var lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
-            var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
-
-            // A markdown link can carry a file URI or percent-encoded characters
-            if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-                && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
-                filePath = fileUri.LocalPath;
-            else
-                filePath = Uri.UnescapeDataString(filePath);
-
-            // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
-            var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
-            if (msysMatch.Success)
-                filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
-
-            // Normalize forward slashes
-            filePath = filePath.Replace('/', '\\');
 
             var resolved = ResolveLinkedPath(filePath);
             if (resolved is null)
@@ -1281,6 +1266,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         OpenDocumentAtLine(resolved, line);
                         break;
 
+                    case FileLinkAction.OpenWithDefaultApp:
+                        OpenWithDefaultApp(resolved);
+                        break;
+
                     case FileLinkAction.CopyPath:
                         Clipboard.SetText(resolved);
                         SetStatusBarText($"VsAgentic: Copied {resolved}");
@@ -1288,6 +1277,30 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
                     case FileLinkAction.ShowInExplorer:
                         StartExplorer($"/select,\"{resolved}\"");
+                        break;
+
+                    case FileLinkAction.CopyContents when WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved):
+                        // The link comes from Claude's reply. Copying a key or
+                        // a credentials file would put it in the clipboard
+                        // history and the next paste.
+                        SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: only files in the repository are copied");
+                        break;
+
+                    case FileLinkAction.CopyContents:
+                        var text = File.Exists(resolved) ? FileOpening.ReadText(resolved) : null;
+                        if (text is null)
+                        {
+                            var problem = File.Exists(resolved) ? FileOpening.TextProblem(resolved) ?? "cannot be read" : "folder";
+                            SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: {problem}");
+                            break;
+                        }
+                        if (text.Length == 0)
+                        {
+                            SetStatusBarText($"VsAgentic: {Path.GetFileName(resolved)} is empty");
+                            break;
+                        }
+                        Clipboard.SetText(text);
+                        SetStatusBarText($"VsAgentic: Copied the contents of {Path.GetFileName(resolved)}");
                         break;
                 }
             }
@@ -1350,6 +1363,184 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
     private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
+    /// <summary>
+    /// Opens a linked file in the program Windows uses for its type. The link
+    /// comes from Claude's reply, so only files in the repository (or the
+    /// solution folder) open, a plain document opens at once, anything else
+    /// is confirmed with its full path and program first, and a program or a
+    /// script never runs. The user can turn the question off for web pages.
+    /// </summary>
+    private void OpenWithDefaultApp(string resolved)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var name = Path.GetFileName(resolved.TrimEnd('\\'));
+
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: only files in the repository open in their app");
+            return;
+        }
+
+        if (Directory.Exists(resolved))
+        {
+            StartExplorer($"\"{resolved}\"");
+            return;
+        }
+
+        var decision = LinkedFileSafety.Classify(resolved);
+        if (decision == DefaultAppDecision.Refuse)
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: it would run as a program");
+            return;
+        }
+
+        var isWebPage = LinkedFileSafety.IsWebPage(resolved);
+        var options = isWebPage ? GetDialogPage(typeof(VsAgenticOptionsPage)) as VsAgenticOptionsPage : null;
+        if (decision == DefaultAppDecision.Confirm && options is not { OpenHtmlWithoutAsking: true })
+        {
+            if (FileOpening.DefaultApp(Path.GetExtension(resolved)) is not { } program)
+            {
+                SetStatusBarText($"VsAgentic: Not opening {name}: no program is set for this file type");
+                return;
+            }
+
+            var question = $"Open {name} with {program.Name}?";
+            var details = $"{resolved}\n\nProgram: {program.Name}" +
+                (program.Executable is { } exe ? $"\n{exe}" : "");
+
+            if (options is not null)
+            {
+                var dialog = new OpenWebPageDialog(question, details +
+                    "\n\nThe link comes from Claude's reply. A web page can run scripts in the browser.");
+                if (dialog.ShowModal() != true) return;
+                if (dialog.DontAskAgain)
+                {
+                    options.OpenHtmlWithoutAsking = true;
+                    try { options.SaveSettingsToStorage(); } catch { /* kept for this run even if saving fails */ }
+                }
+            }
+            else
+            {
+                var answer = VsShellUtilities.ShowMessageBox(
+                    this,
+                    details +
+                    "\n\nThe link comes from Claude's reply. This file type is not a plain document, " +
+                    "and the program may do more than show it.",
+                    question,
+                    OLEMSGICON.OLEMSGICON_WARNING,
+                    OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                    // Not opening is the safe answer, so it is the one Enter picks.
+                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+                if (answer != (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES) return;
+            }
+        }
+
+        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))
+        {
+        }
+    }
+
+    /// <summary>
+    /// The folder chat links may act on beyond opening in the editor: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// None while no solution is open (the chats then work in the user
+    /// profile; a folder opened with Open Folder has no solution folder
+    /// either), and none when the folder would be the profile, contain it or
+    /// be a drive root (see <see cref="LinkedFileSafety.Boundary"/>).
+    /// </summary>
+    private string? WorkspaceRoot() =>
+        LinkedFileSafety.Boundary(_solutionDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    /// <summary>
+    /// Turns the path of a chat link into a Windows path: drops a ":line"
+    /// suffix (returned in <paramref name="lineMatch"/>), reads a file URI or
+    /// percent-encoding, and converts an MSYS path ("/c/foo") and forward
+    /// slashes.
+    /// </summary>
+    private static string ParseLinkPath(string rawPath, out Match lineMatch)
+    {
+        // Optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+        lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
+        var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
+
+        // A markdown link can carry a file URI or percent-encoded characters
+        if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
+            filePath = fileUri.LocalPath;
+        else
+            filePath = Uri.UnescapeDataString(filePath);
+
+        // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
+        var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
+        if (msysMatch.Success)
+            filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
+
+        return filePath.Replace('/', '\\');
+    }
+
+    /// <summary>Program icons by executable, as PNG data URIs; "" when there is none.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AppIcons =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What the file link menu offers for a link: the program the file opens
+    /// in, with its icon, and whether the file is text to copy. Runs off the
+    /// UI thread; the menu is already open and fills this in when it comes.
+    /// </summary>
+    private Task<FileLinkInfo?> DescribeFileLinkAsync(string rawPath) => Task.Run<FileLinkInfo?>(() =>
+    {
+        var resolved = ResolveLinkedPath(ParseLinkPath(rawPath, out _));
+        if (resolved is null) return new FileLinkInfo(false, null, null, false, "file not found");
+
+        // Nothing is read from a file outside the repository: not its type's
+        // program, not whether it is text.
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+            return new FileLinkInfo(true, null, null, false, null, OutsideWorkspace: true);
+
+        if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, "folder");
+
+        var isProgram = LinkedFileSafety.Classify(resolved) == DefaultAppDecision.Refuse;
+        string? name = null, icon = null;
+        if (!isProgram && FileOpening.DefaultApp(Path.GetExtension(resolved)) is { } app)
+        {
+            name = app.Name;
+            if (app.Executable is { } exe)
+                icon = AppIcons.GetOrAdd(exe, IconDataUri);
+        }
+        return new FileLinkInfo(true, name, string.IsNullOrEmpty(icon) ? null : icon, isProgram, FileOpening.TextProblem(resolved));
+    });
+
+    private static string IconDataUri(string executable)
+    {
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(executable);
+            if (icon is null) return "";
+            using var bitmap = icon.ToBitmap();
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            return "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Looks up file names the model wrote without a folder. The search runs
+    /// where <see cref="ResolveLinkedPath"/> looks for a relative path: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// It runs off the UI thread, since a large repository takes a while.
+    /// </summary>
+    private Task<IReadOnlyDictionary<string, string>> ResolveFileNamesAsync(IReadOnlyList<string> names)
+    {
+        if (WorkspaceRoot() is not { } root)
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+
+        return Task.Run(() => FileNameSearch.Find(names, root));
+    }
+
     private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo start)
     {
         for (var dir = start; dir is not null; dir = dir.Parent)
@@ -1398,6 +1589,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (disposing)
         {
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
+            ChatWebView.FileNameResolver = null;
+            ChatWebView.FileLinkInfoProvider = null;
 
             _editorContext?.Dispose();
             _editorContext = null;

@@ -249,6 +249,28 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(DebuggerAccessLevel.Off)]
     public DebuggerAccessLevel DebuggerAccess { get; set; } = DebuggerAccessLevel.Off;
 
+    [Category("Other agents")]
+    [DisplayName("Let other agents use Visual Studio tools")]
+    [Description("Off (default): only VsAgentic chats have the tools. On: also Claude Code in a terminal, Codex and other agents on this computer. Visual Studio asks you about each agent. The Debugger setting applies to them too.")]
+    [DefaultValue(false)]
+    public bool AllowOtherAgents { get; set; }
+
+    // A button, like Check setup.
+    [Category("Other agents")]
+    [DisplayName("Connect another agent…")]
+    [Description("Click the … button for the command that adds the Visual Studio tools to Claude Code, Codex or VS Code.")]
+    [Editor(typeof(ConnectAgentEditor), typeof(System.Drawing.Design.UITypeEditor))]
+    [TypeConverter(typeof(SetupCheckConverter))]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [DefaultValue(ConnectAgentPrompt)]
+    public string ConnectAgent
+    {
+        get => ConnectAgentPrompt;
+        set { }
+    }
+
+    private const string ConnectAgentPrompt = "Click … to see the commands";
+
     [Category("Sessions")]
     [DisplayName("Keep days of activity")]
     [Description("When the extension starts, a session whose last activity is older than this many days is archived, and a session that has been in the archive for this long is deleted. A session is therefore kept for twice this many days before anything is lost. Restoring a session counts as activity. The Claude CLI removes its own copy of a conversation after its cleanupPeriodDays setting (default 30). When it no longer has a session's conversation, the next message in that session starts a new one, and Claude does not see the earlier messages. Default: 30. Set to 0 to disable cleanup.")]

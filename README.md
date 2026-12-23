@@ -53,6 +53,8 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 **Editor context, debugger and sessions**
 - **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip
 - **Let Claude read the debugger** — `Off` (default), `WhereItStopped` or `WhereItStoppedAndValues`. See [Visual Studio tools for Claude](#-visual-studio-tools-for-claude)
+- **Let other agents use Visual Studio tools** — off by default. See [Use the tools from other agents](#use-the-tools-from-other-agents)
+- **Connect another agent…** — click **…** for the command that adds the tools to Claude Code in a terminal, Codex or VS Code
 - **Keep days of activity** — a session with no activity for this many days is archived, and an archived session is deleted after the same time (default 30; 0 turns the cleanup off)
 
 ### 🧰 Built-in Agentic Tools
@@ -78,6 +80,15 @@ VsAgentic gives Claude tools that ask Visual Studio itself, so Claude sees what 
 | `get_debug_values` | Arguments, locals and the exception message of one frame. Every call asks you first. Values that look like secrets are withheld |
 
 The debugger tools are off until you turn them on under **Debugger** in **Tools → Options → VsAgentic → General**, or with the debugger button in a chat for that chat only.
+
+#### Use the tools from other agents
+Claude Code in a terminal, Codex, an agent in VS Code and other MCP clients can use the same tools while Visual Studio is open:
+
+1. In **Tools → Options → VsAgentic → General → Other agents**, set **Let other agents use Visual Studio tools** to `True` and click **OK**.
+2. Click **…** next to **Connect another agent…**, copy the command for your agent and run it once.
+3. Start the agent in the folder of your solution. When it calls a tool for the first time, a window with **Allow** and **Deny** opens above all other windows.
+
+**Allow** is valid until you close Visual Studio or turn the option off. `get_debug_values` asks on every call. When several Visual Studio windows are open, the agent gets the one whose solution contains its folder.
 
 ### 💬 Persistent Chat Sessions
 - Sessions are saved per-workspace under `%AppData%\VsAgentic\workspaces\`
@@ -324,6 +335,7 @@ src/VsAgentic.slnx
 - Your code is sent to **Anthropic** via the Claude Code CLI to fulfill requests. Review [Anthropic's privacy policy](https://www.anthropic.com/privacy) before use on sensitive or proprietary codebases.
 - **No Claude API keys are stored or required.** Authentication is handled entirely by the Claude Code CLI via your Claude subscription.
 - **Dictation** sends each recording to the speech provider you choose, and to no one else. With OpenAI or Azure Speech the recording leaves your machine. With WindowsSpeech or a local server it stays on the computer. The provider key is stored in Windows Credential Manager under your account.
+- **Other agents** can use the Visual Studio tools only when you turn that on. Only programs that run under your Windows account can connect, and Visual Studio asks you about each agent. What a tool returns goes to that agent and its provider.
 - Session history (messages) is stored **locally** in `%AppData%\VsAgentic\` and never leaves your machine.
 
 ---

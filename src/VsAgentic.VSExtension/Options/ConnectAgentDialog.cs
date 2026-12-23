@@ -141,13 +141,12 @@ internal sealed class ConnectAgentDialog : DialogWindow
         return block;
     }
 
-    private static Button MakeButton(string label) => new()
+    private static Button MakeButton(string label)
     {
-        Content = label,
-        MinWidth = 86,
-        Height = 24,
-        Padding = new Thickness(10, 0, 10, 0),
-    };
+        var button = new Button { Content = label, MinWidth = 86, MinHeight = 24 };
+        button.SetResourceReference(StyleProperty, VsResourceKeys.ThemedDialogButtonStyleKey);
+        return button;
+    }
 
     private static bool TryCopy(string text)
     {

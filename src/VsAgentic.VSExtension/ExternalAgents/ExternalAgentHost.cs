@@ -7,7 +7,6 @@ using Serilog.Extensions.Logging;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.IdeContext;
 using VsAgentic.Services.IdeContext.External;
-using VsAgentic.VSExtension.Notifications;
 using VsAgentic.VSExtension.Options;
 
 namespace VsAgentic.VSExtension.ExternalAgents;
@@ -94,30 +93,27 @@ internal sealed class ExternalAgentHost : IExternalAgentApproval, IDisposable
         Task.Run(() => ExternalAgentSetup.Install(_registry, _logger));
 
     public Task<bool> AllowAgentAsync(ExternalAgent agent, CancellationToken cancellationToken) =>
-        AskAsync(
-            $"{Describe(agent)} asks to use the Visual Studio tools: errors, symbols, references and the open file. " +
+        ExternalAgentQuestion.AskAsync(
+            $"Allow \"{agent.Name}\" to use the Visual Studio tools?",
+            "The agent can then read errors, symbols, references and the open file." + Describe(agent) +
             "Allow is valid until you close Visual Studio.",
             cancellationToken);
 
     public Task<bool> AllowCallAsync(ExternalAgent agent, IdeTool tool, CancellationToken cancellationToken) =>
-        AskAsync(
+        ExternalAgentQuestion.AskAsync(
             tool.Group == IdeToolGroups.DebuggerValues
-                ? $"{Describe(agent)} asks to read the values of variables from the debugger. Allow is valid for this one call."
-                : $"{Describe(agent)} asks to use \"{tool.Title}\". Allow is valid for this one call.",
+                ? $"Allow \"{agent.Name}\" to read the values of variables from the debugger?"
+                : $"Allow \"{agent.Name}\" to use \"{tool.Title}\"?",
+            Describe(agent).TrimStart() + "Allow is valid for this one call.",
             cancellationToken);
 
-    private static string Describe(ExternalAgent agent) =>
-        agent.Folder.Length == 0 ? $"The agent \"{agent.Name}\"" : $"The agent \"{agent.Name}\" in {agent.Folder}";
-
-    private async Task<bool> AskAsync(string text, CancellationToken cancellationToken)
-    {
-        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-        // The user is probably in the agent's window. Windows ends the flash
-        // when Visual Studio comes to the front.
-        if (_options.FlashTaskbarButton && !MainWindowAttention.IsInForeground())
-            MainWindowAttention.Flash(true);
-        return await ExternalAgentQuestion.AskAsync(text, cancellationToken);
-    }
+    // The question is not attached to a Visual Studio window, so it says which
+    // one it belongs to.
+    private string Describe(ExternalAgent agent) =>
+        "\n\n" +
+        (agent.Folder.Length == 0 ? "" : $"Agent folder: {agent.Folder}\n") +
+        (string.IsNullOrEmpty(_folder) ? "" : $"Open in Visual Studio: {_folder}\n") +
+        "\n";
 
     public void Dispose()
     {

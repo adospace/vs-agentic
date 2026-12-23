@@ -86,7 +86,7 @@ Claude Code in a terminal, Codex, an agent in VS Code and other MCP clients can 
 
 1. In **Tools → Options → VsAgentic → General → Other agents**, set **Let other agents use Visual Studio tools** to `True` and click **OK**.
 2. Click **…** next to **Connect another agent…**, copy the command for your agent and run it once.
-3. Start the agent in the folder of your solution. When it calls a tool for the first time, Visual Studio shows a bar with **Allow** and **Deny**.
+3. Start the agent in the folder of your solution. When it calls a tool for the first time, a window with **Allow** and **Deny** opens above all other windows.
 
 **Allow** is valid until you close Visual Studio or turn the option off. `get_debug_values` asks on every call. When several Visual Studio windows are open, the agent gets the one whose solution contains its folder.
 

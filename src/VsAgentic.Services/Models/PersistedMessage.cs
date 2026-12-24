@@ -57,5 +57,14 @@ public class PersistedMessage
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? TurnStepIds { get; set; }
 
+    /// <summary>
+    /// On a user message sent with attachments: the text the user typed, which
+    /// the content holds below the attachments. Empty when nothing was typed.
+    /// Null when the content is what was typed, for every other message and in
+    /// sessions saved before, and then left out of the JSON.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TypedText { get; set; }
+
     public DateTime CreatedUtc { get; set; }
 }

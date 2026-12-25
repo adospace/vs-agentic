@@ -20,8 +20,10 @@ using Serilog;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.Diagnostics;
 using VsAgentic.Services.IdeContext;
+using VsAgentic.Services.LiveSessions;
 using VsAgentic.VSExtension.Editor;
 using VsAgentic.VSExtension.IdeContext;
+using VsAgentic.VSExtension.LiveSessions;
 using VsAgentic.VSExtension.Notifications;
 using VsAgentic.VSExtension.Options;
 using VsAgentic.VSExtension.ToolWindows;
@@ -56,6 +58,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private DispatcherTimer? _zoomSaveTimer;
     private EditorContextTracker? _editorContext;
     private AttentionNotifier? _attention;
+    private LiveSessionPublisher? _liveSessions;
+    private OpenSessionServer? _openSessionServer;
 
     // Shared by every chat: each one's MCP server offers these providers' tools.
     private readonly List<IIdeContextProvider> _ideContextProviders = new();
@@ -196,6 +200,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         InitializeZoom();
         InitializeAttentionNotifier();
+        InitializeLiveSessions();
 
         if (await GetServiceAsync(typeof(SVsShellMonitorSelection)) is IVsMonitorSelection monitorSelection)
         {
@@ -392,6 +397,140 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             GetSolutionName,
             session => OpenOrActivateSessionAsync(session),
             LogFailure);
+    }
+
+    /// <summary>
+    /// Shares the open sessions with the other Visual Studio instances and
+    /// shows theirs under the session list.
+    /// </summary>
+    private void InitializeLiveSessions()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_sessionListViewModel is null) return;
+
+        try
+        {
+            _liveSessions = new LiveSessionPublisher(
+                new LiveSessionRegistry(),
+                _sessionListViewModel.OtherSolutions,
+                GetSolutionName,
+                // Without a solution the folder is the user profile, which is
+                // no solution's path.
+                () => GetSolutionName() is null ? null : _solutionDirectory,
+                GetMainWindowHandle,
+                GetRootSuffix(),
+                (message, ex) => Log.Warning(ex, "[LiveSessions] {Message}", message));
+            _liveSessions.Start();
+        }
+        catch (Exception ex)
+        {
+            // The section stays hidden; everything else works.
+            Log.Warning(ex, "[LiveSessions] Could not start");
+            _liveSessions?.Dispose();
+            _liveSessions = null;
+            return;
+        }
+
+        _sessionListViewModel.OtherSolutions.OpenRequested += OpenSessionElsewhere;
+
+        try
+        {
+            _openSessionServer = new OpenSessionServer(
+                System.Diagnostics.Process.GetCurrentProcess().Id,
+                OpenSessionForOtherInstanceAsync,
+                (message, ex) => Log.Warning(ex, "[LiveSessions] {Message}", message));
+            _openSessionServer.Start();
+        }
+        catch (Exception ex)
+        {
+            // The other instances can still bring this window to the front.
+            Log.Warning(ex, "[LiveSessions] Could not listen for requests to open a session");
+            _openSessionServer?.Dispose();
+            _openSessionServer = null;
+        }
+    }
+
+    /// <summary>
+    /// Shows a session of another Visual Studio there: brings its window to the
+    /// front and asks it to open the session.
+    /// </summary>
+    private void OpenSessionElsewhere(LiveSessionRow row)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        // First, and from here: this process is in front because of the click,
+        // so Windows lets it choose the next window. The other one could not.
+        if (!MainWindowAttention.BringOtherToFront(row.WindowHandle, row.ProcessId))
+        {
+            Log.Warning("[LiveSessions] Could not bring the window of process {ProcessId} to the front", row.ProcessId);
+            SetStatusBarText($"VsAgentic: Could not switch to the Visual Studio window of {row.SolutionName}");
+        }
+
+        JoinableTaskFactory.RunAsync(async () =>
+        {
+            try
+            {
+                var result = await Task.Run(() => OpenSessionRequest.SendAsync(
+                    row.ProcessId, row.SessionId, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)));
+                if (result != OpenSessionResult.Failed) return;
+                Log.Warning("[LiveSessions] Process {ProcessId} could not open the session", row.ProcessId);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "[LiveSessions] Process {ProcessId} did not open the session", row.ProcessId);
+            }
+
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            SetStatusBarText($"VsAgentic: Could not open the session in {row.SolutionName}");
+        }).FileAndForget("VsAgentic/OpenSessionElsewhere");
+    }
+
+    /// <summary>
+    /// Shows a session the user picked in another Visual Studio, which has
+    /// brought this window to the front already.
+    /// </summary>
+    private async Task<OpenSessionResult> OpenSessionForOtherInstanceAsync(string sessionId)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+
+        if (_liveSessions?.FindSession(sessionId) is not { } session)
+        {
+            // Closed since the other instance last read the list.
+            SetStatusBarText("VsAgentic: That session is no longer open");
+            return OpenSessionResult.NotOpen;
+        }
+
+        await OpenOrActivateSessionAsync(session);
+        return OpenSessionResult.Opened;
+    }
+
+    private static long GetMainWindowHandle()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        return Application.Current?.MainWindow is { } window
+            ? new System.Windows.Interop.WindowInteropHelper(window).Handle.ToInt64()
+            : 0;
+    }
+
+    /// <summary>
+    /// The root suffix this Visual Studio runs under, such as "Exp", or empty
+    /// for the normal instance. It is what follows the install's instance id
+    /// in the registry root, e.g. "18.0_1d546afbExp".
+    /// </summary>
+    private string GetRootSuffix()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        if (GetService(typeof(SVsShell)) is IVsShell shell
+            && Microsoft.VisualStudio.ErrorHandler.Succeeded(
+                shell.GetProperty((int)__VSSPROPID.VSSPROPID_VirtualRegistryRoot, out var root))
+            && root is string registryRoot
+            && Regex.Match(registryRoot, @"_[0-9a-fA-F]{8}(.*)$") is { Success: true } match)
+        {
+            return match.Groups[1].Value;
+        }
+
+        return string.Empty;
     }
 
     /// <summary>
@@ -1047,6 +1186,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     viewModel.SessionInfo = session;
                     viewModel.HasCustomTitle = session.HasCustomTitle;
                     _instance._attention?.Track(viewModel, session);
+                    _instance._liveSessions?.Track(viewModel, session);
 
                     // A rename in the session list flows into the open window:
                     // caption and generated-title suppression follow the new name.
@@ -1095,6 +1235,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         session.PropertyChanged -= onSessionChanged;
                         session.IsActive = false;
                         _instance?._attention?.Untrack(viewModel);
+                        _instance?._liveSessions?.Untrack(viewModel);
                         viewModel.Dispose();
                     };
                 }
@@ -1203,6 +1344,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             var newDir = GetSolutionDirectory()
                 ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             await SwitchWorkspaceAsync(newDir);
+
+            // Also when the folder stays: another solution in the same folder
+            // has another name.
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            _liveSessions?.OnSolutionChanged();
         });
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }
@@ -1214,6 +1360,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             await SwitchWorkspaceAsync(fallback);
+
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            _liveSessions?.OnSolutionChanged();
         });
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }
@@ -1404,6 +1553,12 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
             _attention?.Dispose();
             _attention = null;
+
+            _openSessionServer?.Dispose();
+            _openSessionServer = null;
+
+            _liveSessions?.Dispose();
+            _liveSessions = null;
 
             _debuggerState?.Dispose();
             _debuggerState = null;

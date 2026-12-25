@@ -48,7 +48,7 @@
 
             <TextBlock Text="{Binding SubText}"
                        FontSize="11"
-                       Foreground="{DynamicResource {x:Static vs:VsBrushes.CommandBarTextInactiveKey}}"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
                        Margin="12,0,12,8"
                        TextWrapping="Wrap"/>
 

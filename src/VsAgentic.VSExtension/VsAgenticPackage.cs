@@ -1278,10 +1278,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (_instance._sessionWindowMap.TryGetValue(session.Id, out int windowId))
         {
             var window = _instance.FindToolWindow(typeof(ChatSessionToolWindow), windowId, false);
-            if (window?.Frame is IVsWindowFrame frame)
-            {
-                frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
-            }
+            (window as ChatSessionToolWindow)?.CloseWithoutAsking();
             _instance._sessionWindowMap.Remove(session.Id);
             session.IsActive = false;
         }
@@ -1320,10 +1317,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 }
 
                 // Idle session — close the window
-                if (window?.Frame is IVsWindowFrame frame)
-                {
-                    frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
-                }
+                (window as ChatSessionToolWindow)?.CloseWithoutAsking();
                 sessionsToClose.Add(kvp.Key);
             }
 

@@ -26,6 +26,8 @@ public class ChatSessionToolWindow : ToolWindowPane, IVsWindowFrameNotify2
     /// <summary>Whether it was the user who closed the window.</summary>
     public bool ClosedByUser { get; private set; }
 
+    private bool _closingByExtension;
+
     public ChatSessionToolWindow() : base(null)
     {
         Caption = "VsAgentic Chat";
@@ -60,15 +62,33 @@ public class ChatSessionToolWindow : ToolWindowPane, IVsWindowFrameNotify2
     }
 
     /// <summary>
+    /// Closes the window without a question: the session was deleted or
+    /// archived, or the solution changed. The save options of CloseFrame do not
+    /// tell this apart in OnClose, so the pane keeps it itself.
+    /// </summary>
+    public void CloseWithoutAsking()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (Frame is not IVsWindowFrame frame) return;
+
+        _closingByExtension = true;
+        try
+        {
+            frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+        }
+        finally
+        {
+            _closingByExtension = false;
+        }
+    }
+
+    /// <summary>
     /// The shell calls this on the pane before the window closes, and keeps the
     /// window when it returns an error.
     /// </summary>
     int IVsWindowFrameNotify2.OnClose(ref uint pgrfSaveOptions)
     {
-        // The extension closes windows with NoSave: the session was deleted or
-        // archived, or the solution changed.
-        if (pgrfSaveOptions == (uint)__FRAMECLOSE.FRAMECLOSE_NoSave)
-            return VSConstants.S_OK;
+        if (_closingByExtension) return VSConstants.S_OK;
 
         if (ConfirmClose?.Invoke() == false)
             return VSConstants.OLE_E_PROMPTSAVECANCELLED;

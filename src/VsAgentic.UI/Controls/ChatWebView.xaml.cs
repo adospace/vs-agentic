@@ -21,9 +21,16 @@ public partial class ChatWebView : UserControl
     /// <summary>
     /// Raised when the user clicks a file path link in rendered content, or
     /// picks an item from its right-click menu. The string argument is the raw
-    /// path (possibly with :line suffix).
+    /// path (possibly with :line suffix), the last one the
+    /// <see cref="SessionIdProvider">CLI session</see> of the chat, if known.
     /// </summary>
-    public static event Action<string, FileLinkAction>? FileLinkRequested;
+    public static event Action<string, FileLinkAction, string?>? FileLinkRequested;
+
+    /// <summary>
+    /// Set by the chat this control belongs to. Gives the id of its CLI
+    /// session, which is null until the first message is sent.
+    /// </summary>
+    public Func<string?>? SessionIdProvider { get; set; }
 
     /// <summary>
     /// Set by the host once its DI container is up. The control is created by
@@ -586,7 +593,7 @@ public partial class ChatWebView : UserControl
                     _ => (FileLinkAction?)null,
                 };
                 if (!string.IsNullOrEmpty(path) && action.HasValue)
-                    FileLinkRequested?.Invoke(path!, action.Value);
+                    FileLinkRequested?.Invoke(path!, action.Value, SessionIdProvider?.Invoke());
             }
             else if (type == "zoom")
             {

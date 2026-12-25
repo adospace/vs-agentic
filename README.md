@@ -87,6 +87,7 @@ The debugger tools are off until you turn them on under **Debugger** in **Tools 
   - **Rename** (or F2), **Pin to top**, **Archive**, and in the archive **Restore** or **Delete permanently**. Delete asks first
   - Search by session name and message content
   - See which sessions are working, waiting for you or running background tasks, and the current step
+  - **Other solutions** shows the same for the sessions of your other open Visual Studio windows
   - A session moves to the top of the list (below the pinned ones) when you send it a message
 - Old sessions are archived and then deleted after **Keep days of activity** (see above)
 

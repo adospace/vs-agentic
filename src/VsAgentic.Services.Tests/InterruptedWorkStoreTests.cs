@@ -140,6 +140,78 @@ public sealed class InterruptedWorkStoreTests : IDisposable
     }
 
     [Fact]
+    public void Finds_the_work_of_a_chat_closed_here_and_keeps_it()
+    {
+        var store = Start(1);
+        var closed = Work(5, false, "Run the tests");
+        closed.ClosedByUser = true;
+        store.Save(Folder, "a", closed, released: true);
+        store.Save(Folder, "b", Work(6, true), released: true);
+        // The chat is open again, in a new window.
+        store.Save(Folder, "c", Work(5));
+
+        for (var i = 0; i < 2; i++)
+        {
+            var found = store.FindStopped(Folder, 5);
+            Assert.NotNull(found);
+            Assert.True(found!.ClosedByUser);
+            Assert.Equal("Run the tests", Assert.Single(found.BackgroundWork));
+        }
+
+        store.Forget(Folder, 5);
+        Assert.Null(store.FindStopped(Folder, 5));
+        Assert.False(store.FindStopped(Folder, 6)!.ClosedByUser);
+    }
+
+    [Fact]
+    public void Finds_nothing_for_work_that_runs_or_a_chat_open_elsewhere()
+    {
+        var first = Start(1);
+        first.Save(Folder, "a", Work(5, true));
+        Assert.Null(first.FindStopped(Folder, 5));
+
+        first.Save(Folder, "a", Work(5, true), released: true);
+        first.Save(Folder, "b", Work(5));
+        Assert.Null(Start(2).FindStopped(Folder, 5));
+        Assert.NotNull(first.FindStopped(Folder, 5));
+    }
+
+    [Fact]
+    public void Texts_say_whether_the_chat_or_Visual_Studio_closed()
+    {
+        var work = Work(5, false, "Run the tests");
+        Assert.StartsWith("Visual Studio closed", ResumeMessage.Build(work));
+        Assert.Contains("Visual Studio was closed", ResumeMessage.BuildNote(work));
+
+        work.ClosedByUser = true;
+        Assert.StartsWith("The chat was closed", ResumeMessage.Build(work));
+        Assert.Contains("the chat was closed", ResumeMessage.BuildNote(work));
+    }
+
+    [Fact]
+    public void Note_says_the_work_no_longer_runs()
+    {
+        var note = ResumeMessage.BuildNote(Work(5, false, "Run the tests"));
+        Assert.Contains("no longer runs:\n\n- Run the tests\n\n", note);
+        Assert.DoesNotContain("not finished", note);
+
+        note = ResumeMessage.BuildNote(Work(5, true));
+        Assert.Contains("last answer was not finished", note);
+        Assert.DoesNotContain("background", note);
+    }
+
+    [Fact]
+    public void Close_question_lists_at_most_five_lines()
+    {
+        var question = ResumeMessage.BuildCloseQuestion(Work(5, true, "a", "b", "c", "d", "e", "f"), "Claude");
+        Assert.Contains("• The answer in progress\n• a\n", question);
+        Assert.Contains("• d\n• and 2 more\n", question);
+        Assert.DoesNotContain("• e", question);
+
+        Assert.DoesNotContain("more", ResumeMessage.BuildCloseQuestion(Work(5, false, "a"), "Claude"));
+    }
+
+    [Fact]
     public void Message_names_the_stopped_work()
     {
         var text = ResumeMessage.Build(Work(5, true, "Run the full\r\n  browser suite", " "));

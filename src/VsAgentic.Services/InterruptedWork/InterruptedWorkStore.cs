@@ -103,6 +103,25 @@ public sealed class InterruptedWorkStore
     }
 
     /// <summary>
+    /// The newest stopped work of one chat, which stays in the store. Null when
+    /// there is none, or when another Visual Studio has the chat open.
+    /// </summary>
+    public InterruptedWorkRecord? FindStopped(string folderPath, int sessionId)
+    {
+        var records = Read(folderPath)
+            .Select(f => f.Record)
+            .Where(r => r.SessionId == sessionId)
+            .ToList();
+        if (records.Any(r => IsOwnerRunning(r) && !IsOwn(r)))
+            return null;
+
+        return records
+            .Where(r => !IsOwnerRunning(r) && r.HasWork())
+            .OrderByDescending(r => r.SavedUtc)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
     /// Takes the stopped work of a chat out of the store. False when another
     /// Visual Studio took it first, or has the chat open: it must not be
     /// resumed here then.

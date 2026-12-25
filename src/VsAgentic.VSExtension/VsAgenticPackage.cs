@@ -603,6 +603,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             return;
         }
 
+        // This message says what the chat's own notice would.
+        viewModel.ClearStoppedWork();
+
         // Not awaited: it returns when the turn ends, and the next chat must
         // not wait for that.
         _ = JoinableTaskFactory.RunAsync(async () =>
@@ -650,6 +653,29 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             OLEMSGICON.OLEMSGICON_WARNING,
             OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
             // Cancelling is the safe answer, so it is the one Enter picks.
+            OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+
+        return answer == (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES;
+    }
+
+    /// <summary>
+    /// Asks before the user closes a chat that still works: the work ends with
+    /// the window. True when it may close, also when there is nothing to lose.
+    /// </summary>
+    private bool ConfirmChatClose(ChatSessionViewModel viewModel, SessionInfo session)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        // Work that stops with Visual Studio or the solution is offered again.
+        if (_isSwitchingWorkspace || VsShellUtilities.ShutdownToken.IsCancellationRequested) return true;
+        if (_interruptedWork?.GetWork(viewModel) is not { } work) return true;
+
+        var answer = VsShellUtilities.ShowMessageBox(
+            this,
+            ResumeMessage.BuildCloseQuestion(work, "Claude"),
+            $"Close the chat \"{session.Name}\"?",
+            OLEMSGICON.OLEMSGICON_WARNING,
+            OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
             OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
 
         return answer == (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES;
@@ -1211,10 +1237,18 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         session.IsActive = false;
                         _instance?._attention?.Untrack(viewModel);
                         // Before Dispose, which ends the work.
-                        _instance?._interruptedWork?.Untrack(viewModel, interrupted:
-                            _instance._isSwitchingWorkspace || VsShellUtilities.ShutdownToken.IsCancellationRequested);
+                        _instance?._interruptedWork?.Untrack(viewModel,
+                            _instance._isSwitchingWorkspace || VsShellUtilities.ShutdownToken.IsCancellationRequested
+                                ? ChatCloseReason.Interrupted
+                                : chatWindow.ClosedByUser ? ChatCloseReason.ClosedByUser : ChatCloseReason.Removed);
                         viewModel.Dispose();
                     };
+                    chatWindow.ConfirmClose = () => _instance?.ConfirmChatClose(viewModel, session) ?? true;
+
+                    if (session.PersistedId is { } stoppedId && session.FolderPath is { } stoppedFolder
+                        && _instance._interruptedWork is { } tracker
+                        && await tracker.FindStoppedAsync(stoppedFolder, stoppedId) is { } stopped)
+                        viewModel.ShowStoppedWork(stopped);
                 }
 
                 if (window.Frame is IVsWindowFrame frame)

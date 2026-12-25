@@ -60,9 +60,16 @@ public partial class InterruptedWorkViewModel : ObservableObject
             // Without a session there is nothing to continue: it was deleted,
             // or archived, which puts it away as well.
             if (byId.TryGetValue(work.SessionId, out var session))
+            {
+                // Closed by the user, who was asked first. The chat itself
+                // shows what stopped when it is opened again.
+                if (work.ClosedByUser) continue;
                 Chats.Add(new InterruptedChatViewModel(session, work, folderPath, NotifyCommands));
+            }
             else
+            {
                 store.Forget(folderPath, work.SessionId);
+            }
         }
     }
 
@@ -120,10 +127,15 @@ public partial class InterruptedChatViewModel : ObservableObject
         FolderPath = folderPath;
         _selectionChanged = selectionChanged;
 
+        Stopped = DescribeStopped(work);
+    }
+
+    internal static IReadOnlyList<string> DescribeStopped(InterruptedWorkRecord work)
+    {
         var lines = ResumeMessage.Describe(work).ToList();
         if (work.IsAnswering || lines.Count == 0)
             lines.Insert(0, work.IsAnswering ? "Answer not finished" : "Background work");
-        Stopped = lines;
+        return lines;
     }
 
     public SessionInfo Session { get; }

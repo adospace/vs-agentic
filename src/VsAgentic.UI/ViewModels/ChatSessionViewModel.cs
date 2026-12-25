@@ -386,6 +386,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         // A suggestion answers the turn before; the next turn makes it stale.
         if (value) PromptSuggestion = null;
+
+        StoppedWorkBanner?.ResumeCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -1849,7 +1851,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // "/clear" goes to the CLI, which starts a new conversation in this
         // window. What Visual Studio shows of the old one goes with it.
         if (IsClearCommand(typed))
+        {
             IdeContext?.ConversationCleared();
+            ClearStoppedWork();
+        }
 
         var attachments = PendingAttachments.ToList();
         var images = attachments.OfType<ChatImageAttachment>().ToList();
@@ -1916,7 +1921,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await RunTurnAsync(sentMessage, sentImages, queued: null);
+        await RunTurnAsync(WithStoppedWorkNote(typed, sentMessage), sentImages, queued: null);
     }
 
     /// <summary>

@@ -31,5 +31,11 @@ public sealed class InterruptedWorkRecord
 
     public DateTime SavedUtc { get; set; }
 
+    /// <summary>
+    /// True when the user closed the chat, false when Visual Studio closed or
+    /// crashed with it.
+    /// </summary>
+    public bool ClosedByUser { get; set; }
+
     public bool HasWork() => IsAnswering || BackgroundWork.Count > 0;
 }

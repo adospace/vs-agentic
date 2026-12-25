@@ -11,6 +11,19 @@ using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.VSExtension;
 
+/// <summary>Why a chat window closes.</summary>
+internal enum ChatCloseReason
+{
+    /// <summary>Visual Studio or the solution closes.</summary>
+    Interrupted,
+
+    /// <summary>The user closed the window.</summary>
+    ClosedByUser,
+
+    /// <summary>The session was deleted or archived; its work goes with it.</summary>
+    Removed,
+}
+
 /// <summary>
 /// Saves what the open chats are working on, while they work, so the next
 /// Visual Studio can offer to resume it. Used on the UI thread.
@@ -67,12 +80,30 @@ internal sealed class InterruptedWorkTracker : IDisposable
         Save(tracked, tracked.TakeSnapshot());
     }
 
-    /// <param name="interrupted">
-    /// True when the chat closes because Visual Studio or the solution does.
-    /// False when the user closed the chat, which also ends its work, but by
-    /// choice.
-    /// </param>
-    public void Untrack(ChatSessionViewModel chat, bool interrupted)
+    /// <summary>
+    /// The work that would stop if the chat closed now. Null when there is none,
+    /// and while Windows shuts down: nothing may hold that up.
+    /// </summary>
+    public InterruptedWorkRecord? GetWork(ChatSessionViewModel chat)
+    {
+        if (_windowsIsEnding || !_chats.TryGetValue(chat, out var tracked)) return null;
+
+        var work = tracked.TakeSnapshot();
+        return work.HasWork() ? work : null;
+    }
+
+    /// <summary>
+    /// The work that stopped when the chat was last open, or null. Read after
+    /// the writes asked for so far, so a chat closed just now is included.
+    /// </summary>
+    public Task<InterruptedWorkRecord?> FindStoppedAsync(string folderPath, int sessionId)
+    {
+        InterruptedWorkRecord? found = null;
+        Enqueue(() => found = _store.FindStopped(folderPath, sessionId));
+        return _writes.ContinueWith(_ => found, TaskScheduler.Default);
+    }
+
+    public void Untrack(ChatSessionViewModel chat, ChatCloseReason reason)
     {
         if (!_chats.TryGetValue(chat, out var tracked)) return;
 
@@ -83,8 +114,11 @@ internal sealed class InterruptedWorkTracker : IDisposable
 
         // The last state saved counts once Windows is ending.
         var state = _windowsIsEnding ? tracked.Saved : tracked.TakeSnapshot();
-        if (interrupted && state is not null && state.HasWork())
+        if (reason != ChatCloseReason.Removed && state is not null && state.HasWork())
+        {
+            state.ClosedByUser = reason == ChatCloseReason.ClosedByUser;
             Enqueue(() => _store.Save(tracked.FolderPath, tracked.Key, state, released: true));
+        }
         else
             Enqueue(() => _store.Delete(tracked.FolderPath, tracked.SessionId, tracked.Key));
     }
@@ -93,7 +127,7 @@ internal sealed class InterruptedWorkTracker : IDisposable
     {
         SystemEvents.SessionEnding -= OnSessionEnding;
         foreach (var chat in _chats.Keys.ToList())
-            Untrack(chat, interrupted: true);
+            Untrack(chat, ChatCloseReason.Interrupted);
         Flush();
     }
 
@@ -156,7 +190,7 @@ internal sealed class InterruptedWorkTracker : IDisposable
         _writes = _writes.ContinueWith(_ =>
         {
             try { write(); }
-            catch (Exception ex) { _logFailure("Could not save the work in progress of a chat", ex); }
+            catch (Exception ex) { _logFailure("Could not save or read the work in progress of a chat", ex); }
         }, TaskScheduler.Default);
     }
 

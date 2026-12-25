@@ -162,6 +162,9 @@ public partial class SessionListViewModel : ObservableObject
 
     public ICollectionView FilteredSessions { get; }
 
+    /// <summary>Chats whose work stopped with Visual Studio, above the list.</summary>
+    public InterruptedWorkViewModel InterruptedWork { get; } = new();
+
     [ObservableProperty]
     private SessionInfo? _selectedSession;
 

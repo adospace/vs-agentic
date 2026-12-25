@@ -1,0 +1,69 @@
+<UserControl x:Class="VsAgentic.VSExtension.ToolWindows.Banners.StoppedWorkBannerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vs="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/VsAgentic.VSExtension;component/ToolWindows/Banners/BannerStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- Not a prompt: the chat goes on while it is shown. -->
+    <Border Style="{StaticResource BannerCardBorderStyle}">
+        <StackPanel>
+            <TextBlock Text="{Binding Title}"
+                       FontWeight="SemiBold"
+                       FontSize="13"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                       Margin="12,10,12,4"
+                       TextWrapping="Wrap"/>
+
+            <!-- Scrolls when many agents stopped, so the buttons stay in view. -->
+            <ScrollViewer MaxHeight="120"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False"
+                          Margin="12,0,12,4">
+                <ItemsControl ItemsSource="{Binding Stopped}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="•"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                                           Margin="0,0,6,2"/>
+                                <TextBlock Text="{Binding Mode=OneWay}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                                           Margin="0,0,0,2"
+                                           TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <TextBlock Text="{Binding SubText}"
+                       FontSize="11"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
+                       Margin="12,0,12,8"
+                       TextWrapping="Wrap"/>
+
+            <!-- Wraps in a narrow chat window instead of cutting off a button. -->
+            <WrapPanel HorizontalAlignment="Right"
+                       Margin="6,0,12,10">
+                <Button Content="Resume"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding ResumeCommand}"
+                        ToolTip="Ask the agent to continue the stopped work"/>
+                <Button Content="Dismiss"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding DismissCommand}"
+                        ToolTip="Hide this notice"/>
+            </WrapPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

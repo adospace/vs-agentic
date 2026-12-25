@@ -386,6 +386,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         // A suggestion answers the turn before; the next turn makes it stale.
         if (value) PromptSuggestion = null;
+
+        StoppedWorkBanner?.ResumeCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -656,6 +658,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         chatService.TaskProgressSummary += OnChatServiceTaskProgressSummary;
         if (chatService is ISharedInstructions sharedInstructions)
             sharedInstructions.SharedInstructionsNotLoaded += OnSharedInstructionsNotLoaded;
+        if (chatService is IConversationIdentity identity)
+            identity.ConversationIdChanged += OnConversationIdChanged;
 
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
@@ -1730,6 +1734,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     private bool IsStopPending => _sendCts?.IsCancellationRequested == true;
 
+    /// <summary>Whether a turn runs that the user has not stopped.</summary>
+    public bool IsAnswering => IsBusy && !IsStopPending;
+
     /// <summary>
     /// Images and files pasted into the input box, waiting to go out with the
     /// next message. One list rather than two so the strip above the input keeps
@@ -1844,7 +1851,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // "/clear" goes to the CLI, which starts a new conversation in this
         // window. What Visual Studio shows of the old one goes with it.
         if (IsClearCommand(typed))
+        {
             IdeContext?.ConversationCleared();
+            ClearStoppedWork();
+        }
 
         var attachments = PendingAttachments.ToList();
         var images = attachments.OfType<ChatImageAttachment>().ToList();
@@ -1911,7 +1921,19 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await RunTurnAsync(sentMessage, sentImages, queued: null);
+        await RunTurnAsync(WithStoppedWorkNote(typed, sentMessage), sentImages, queued: null);
+    }
+
+    /// <summary>
+    /// Sends a message the user did not type, and leaves the input box as it
+    /// is. Does nothing while the chat works. Returns when the turn ends.
+    /// </summary>
+    public async Task SendPreparedMessageAsync(string message)
+    {
+        if (IsBusy || _inUnsolicitedTurn || _chatService is null) return;
+
+        await ShowUserMessageAsync(message, sentImages: null);
+        await RunTurnAsync(message, sentImages: null, queued: null);
     }
 
     /// <summary>
@@ -2489,6 +2511,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
     }
 
+    // Saved as soon as it is known, not only after the first answer: if Visual
+    // Studio ends before that, the chat can still continue the conversation.
+    private void OnConversationIdChanged() => PersistConversationHistoryFireAndForget();
+
     private void PersistConversationHistoryFireAndForget()
     {
         var store = ActiveStore;
@@ -2607,6 +2633,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
+                if (_chatService is IConversationIdentity identity)
+                    identity.ConversationIdChanged -= OnConversationIdChanged;
             }
             // Static: without this, a closed session stays reachable from the catalog.
             ClaudeModelCatalog.ReportedChanged -= OnReportedModelsChanged;

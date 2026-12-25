@@ -17,6 +17,13 @@ public partial class SessionInfo : ObservableObject
     /// </summary>
     public int? PersistedId { get; set; }
 
+    /// <summary>
+    /// The folder the session is saved in. <see cref="PersistedId"/> is only
+    /// unique inside it, and the list can move on to another folder while the
+    /// session is still open.
+    /// </summary>
+    public string? FolderPath { get; set; }
+
     [ObservableProperty]
     private string _name = "New Session";
 
@@ -161,6 +168,9 @@ public partial class SessionListViewModel : ObservableObject
     public ObservableCollection<SessionInfo> Sessions { get; } = new();
 
     public ICollectionView FilteredSessions { get; }
+
+    /// <summary>Chats whose work stopped with Visual Studio, above the list.</summary>
+    public InterruptedWorkViewModel InterruptedWork { get; } = new();
 
     [ObservableProperty]
     private SessionInfo? _selectedSession;
@@ -359,16 +369,37 @@ public partial class SessionListViewModel : ObservableObject
     {
         if (_sessionStore is null || _folderPath is null) return;
 
-        var entries = await _sessionStore.GetSessionIndexAsync(_folderPath);
+        var folderPath = _folderPath;
+        var entries = await _sessionStore.GetSessionIndexAsync(folderPath);
+
+        // The list moved on to another folder in the meantime.
+        if (_folderPath != folderPath) return;
+
+        // A session created while the list was loading may have a window by
+        // now, which belongs to this very object.
+        var known = Sessions
+            .Where(s => s.PersistedId.HasValue && s.FolderPath == folderPath)
+            .ToDictionary(s => s.PersistedId!.Value);
+        var selected = SelectedSession;
+
         Sessions.Clear();
 
         foreach (var entry in entries
                      .OrderByDescending(e => e.IsPinned)
                      .ThenByDescending(e => e.LastActivityUtc))
         {
+            if (known.TryGetValue(entry.Id, out var existing))
+            {
+                known.Remove(entry.Id);
+                existing.IsArchived = entry.ArchivedUtc.HasValue;
+                Sessions.Add(existing);
+                continue;
+            }
+
             var info = new SessionInfo
             {
                 PersistedId = entry.Id,
+                FolderPath = folderPath,
                 Name = entry.Title,
                 HasCustomTitle = entry.TitleIsCustom,
                 IsPinned = entry.IsPinned,
@@ -379,6 +410,13 @@ public partial class SessionListViewModel : ObservableObject
 
             Sessions.Add(info);
         }
+
+        // Created after the index was read, so the index does not have it yet.
+        foreach (var created in known.Values.Where(s => s.IsActive))
+            InsertNewest(created);
+
+        if (selected is not null && Sessions.Contains(selected))
+            SelectedSession = selected;
 
         // A new workspace brings new sessions, which the term in the box has
         // not been looked up in yet.
@@ -403,16 +441,89 @@ public partial class SessionListViewModel : ObservableObject
         {
             try
             {
-                var entry = await _sessionStore.CreateSessionAsync(_folderPath, session.Name);
+                var folderPath = _folderPath;
+                var entry = await _sessionStore.CreateSessionAsync(folderPath, session.Name);
+                session.FolderPath = folderPath;
                 session.PersistedId = entry.Id;
             }
             catch { /* best effort — session works in-memory even if persistence fails */ }
         }
 
-        // Newest first, but below whatever the user pinned.
-        Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), session);
-        SelectedSession = session;
+        // The list moved on to another folder while the session was created.
+        // The user asked for a chat, so it goes along.
+        if (session.FolderPath is not null && session.FolderPath != _folderPath)
+        {
+            await MoveNewSessionAsync(session);
+        }
+        else
+        {
+            InsertNewest(session);
+            SelectedSession = session;
+        }
+
         SessionOpenRequested?.Invoke(session);
+    }
+
+    /// <summary>
+    /// Moves a session without any messages from the folder it was created in to
+    /// the folder the list shows now. Returns false, and changes nothing, when
+    /// the session has messages or the new folder cannot take it. The session
+    /// must have no window: a chat works in the folder it was opened for.
+    /// </summary>
+    public async Task<bool> MoveNewSessionAsync(SessionInfo session)
+    {
+        if (_sessionStore is not { } store || _folderPath is not { } target) return false;
+        if (session.FolderPath is not { } source || session.PersistedId is not int sourceId) return false;
+        if (source == target) return true;
+
+        try
+        {
+            if ((await store.GetMessagesAsync(source, sourceId)).Count > 0) return false;
+
+            // The number in the name counts the sessions of one folder.
+            var count = (await store.GetSessionIndexAsync(target)).Count;
+            var entry = await store.CreateSessionAsync(target, $"Chat {count + 1}");
+
+            session.FolderPath = target;
+            session.PersistedId = entry.Id;
+            session.Name = entry.Title;
+            session.LastActivity = DateTime.Now;
+            session.IsActive = true;
+        }
+        catch
+        {
+            return false;
+        }
+
+        try { await store.DeleteSessionAsync(source, sourceId); }
+        catch { /* best effort — an empty session is left in the old folder */ }
+
+        // Not when the list moved on once more; opening the chat moves it again.
+        if (_folderPath == target)
+        {
+            InsertNewest(session);
+            SelectedSession = session;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a new session at the top, but below whatever the user pinned. Also
+    /// replaces the row the list has for it when it was loaded in the meantime.
+    /// </summary>
+    private void InsertNewest(SessionInfo session)
+    {
+        var rows = Sessions
+            .Where(s => s == session
+                || (session.PersistedId.HasValue
+                    && s.PersistedId == session.PersistedId
+                    && s.FolderPath == session.FolderPath))
+            .ToList();
+        foreach (var row in rows)
+            Sessions.Remove(row);
+
+        Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), session);
     }
 
     /// <summary>
@@ -454,16 +565,16 @@ public partial class SessionListViewModel : ObservableObject
         // A row already in place does not move, so the list raises no change.
         UpdatePinnedBoundary();
 
-        if (session.PersistedId.HasValue && _sessionStore is not null && _folderPath is not null)
+        if (session.PersistedId.HasValue && _sessionStore is not null && session.FolderPath is { } folderPath)
         {
             try
             {
-                var index = await _sessionStore.GetSessionIndexAsync(_folderPath);
+                var index = await _sessionStore.GetSessionIndexAsync(folderPath);
                 var entry = index.FirstOrDefault(e => e.Id == session.PersistedId.Value);
                 if (entry is not null)
                 {
                     entry.IsPinned = session.IsPinned;
-                    await _sessionStore.UpdateSessionAsync(_folderPath, entry);
+                    await _sessionStore.UpdateSessionAsync(folderPath, entry);
                 }
             }
             catch { /* best effort — the order still holds for this session */ }
@@ -554,11 +665,11 @@ public partial class SessionListViewModel : ObservableObject
         // row in or out of the current search results.
         FilteredSessions.Refresh();
 
-        if (session.PersistedId.HasValue && _sessionStore is not null && _folderPath is not null)
+        if (session.PersistedId.HasValue && _sessionStore is not null && session.FolderPath is { } folderPath)
         {
             try
             {
-                var index = await _sessionStore.GetSessionIndexAsync(_folderPath);
+                var index = await _sessionStore.GetSessionIndexAsync(folderPath);
                 var entry = index.FirstOrDefault(e => e.Id == session.PersistedId.Value);
                 if (entry is not null)
                 {
@@ -566,7 +677,7 @@ public partial class SessionListViewModel : ObservableObject
                     // must not reorder the list.
                     entry.Title = newName;
                     entry.TitleIsCustom = true;
-                    await _sessionStore.UpdateSessionAsync(_folderPath, entry);
+                    await _sessionStore.UpdateSessionAsync(folderPath, entry);
                 }
             }
             catch { /* best effort — the new name still shows in this session */ }
@@ -583,11 +694,11 @@ public partial class SessionListViewModel : ObservableObject
         Sessions.Remove(session);
         SessionRemoved?.Invoke(session);
 
-        if (session.PersistedId.HasValue && _sessionStore is not null && _folderPath is not null)
+        if (session.PersistedId.HasValue && _sessionStore is not null && session.FolderPath is { } folderPath)
         {
             try
             {
-                await _sessionStore.DeleteSessionAsync(_folderPath, session.PersistedId.Value);
+                await _sessionStore.DeleteSessionAsync(folderPath, session.PersistedId.Value);
             }
             catch { /* best effort */ }
         }
@@ -642,11 +753,11 @@ public partial class SessionListViewModel : ObservableObject
         if (SelectedSession == session)
             SelectedSession = null;
 
-        if (session.PersistedId.HasValue && _sessionStore is not null && _folderPath is not null)
+        if (session.PersistedId.HasValue && _sessionStore is not null && session.FolderPath is { } folderPath)
         {
             try
             {
-                await _sessionStore.SetSessionArchivedAsync(_folderPath, session.PersistedId.Value, archived);
+                await _sessionStore.SetSessionArchivedAsync(folderPath, session.PersistedId.Value, archived);
             }
             catch { /* best effort — the list still reflects the choice for this run */ }
         }

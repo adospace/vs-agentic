@@ -979,12 +979,28 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // Slow path: create a new tool window + WebView2 + restore messages.
         // Serialize with a gate so we never create multiple windows concurrently
         // (concurrent WebView2 init deadlocks the UI thread).
-        // Use WaitAsync(0) to drop rapid clicks rather than queue them up.
-        if (!await _openSessionGate.WaitAsync(0))
+        // Use WaitAsync(0) to drop rapid clicks rather than queue them up. A new
+        // session waits: dropped, it would stay in the list without a window.
+        if (session.IsActive)
+            await _openSessionGate.WaitAsync(_instance.DisposalToken);
+        else if (!await _openSessionGate.WaitAsync(0))
             return;
 
         try
         {
+            // The chat this call waited for may have been this one.
+            if (_instance._sessionWindowMap.ContainsKey(session.Id)) return;
+
+            // The list moved on to another folder, so this session is no longer
+            // in it, and a chat opened now would work in the wrong folder. A new
+            // session goes along to the folder the list shows now.
+            if (session.FolderPath is { } folder
+                && !string.Equals(folder, _instance._solutionDirectory, StringComparison.OrdinalIgnoreCase)
+                && !(session.IsActive
+                    && _instance._sessionListViewModel is { } sessions
+                    && await sessions.MoveNewSessionAsync(session)))
+                return;
+
             var windowId = _instance._nextWindowId++;
             _instance._sessionWindowMap[session.Id] = windowId;
 
@@ -1023,9 +1039,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     };
 
                     // Enable persistence on the view model
-                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && _instance._solutionDirectory is not null)
+                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && session.FolderPath is not null)
                     {
-                        viewModel.EnablePersistence(_instance._sessionStore, _instance._solutionDirectory, session.PersistedId.Value);
+                        viewModel.EnablePersistence(_instance._sessionStore, session.FolderPath, session.PersistedId.Value);
 
                         // Restore messages from a previously saved session
                         if (!session.IsActive)
@@ -1138,53 +1154,98 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     /// <summary>
     /// Switches the session list to a new workspace directory.
     /// Closes idle chat windows and keeps busy (waiting for AI) ones open.
+    /// A new chat without messages moves to the solution that opens: the user
+    /// started it while Visual Studio was still loading that solution.
     /// </summary>
     private async Task SwitchWorkspaceAsync(string newSolutionDirectory)
     {
         if (_sessionStore is null || _sessionListViewModel is null) return;
-        if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
 
         await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-        // Close idle chat windows, keep busy ones
-        var sessionsToClose = new List<string>();
-        foreach (var kvp in _sessionWindowMap)
+        var chatsToMove = new List<(SessionInfo Session, UnsentInput Input, bool HadFocus)>();
+
+        // A chat window that is opening now is finished first. Its session belongs
+        // to the current folder, and the window is then closed like the others.
+        await _openSessionGate.WaitAsync(DisposalToken);
+        try
         {
-            var window = FindToolWindow(typeof(ChatSessionToolWindow), kvp.Value, false);
-            if (window is ChatSessionToolWindow chatWindow
-                && chatWindow.ChatControl.DataContext is ChatSessionViewModel vm
-                && vm.IsBusy)
+            if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
+
+            var noSolutionYet = string.Equals(
+                _solutionDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                StringComparison.OrdinalIgnoreCase);
+
+            // Close idle chat windows, keep busy ones
+            var sessionsToClose = new List<string>();
+            // A copy: a window that closes removes itself from the map.
+            foreach (var kvp in _sessionWindowMap.ToList())
             {
-                // Session is busy (waiting for AI response) — keep it open
-                continue;
+                var window = FindToolWindow(typeof(ChatSessionToolWindow), kvp.Value, false);
+                if (window is ChatSessionToolWindow chatWindow
+                    && chatWindow.ChatControl.DataContext is ChatSessionViewModel vm
+                    && vm.IsBusy)
+                {
+                    // Session is busy (waiting for AI response) — keep it open
+                    continue;
+                }
+
+                if (noSolutionYet
+                    && window is ChatSessionToolWindow { ChatControl: { DataContext: ChatSessionViewModel idle } control }
+                    && idle.SessionInfo is { HasCustomTitle: false, IsPinned: false, IsArchived: false } session
+                    && idle.GetUnsentInputOfNewChat() is { } input)
+                {
+                    chatsToMove.Add((session, input, control.IsKeyboardFocusWithin));
+                }
+
+                // Idle session — close the window
+                if (window?.Frame is IVsWindowFrame frame)
+                {
+                    frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+                }
+                sessionsToClose.Add(kvp.Key);
             }
 
-            // Idle session — close the window
-            if (window?.Frame is IVsWindowFrame frame)
+            foreach (var id in sessionsToClose)
             {
-                frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+                _sessionWindowMap.Remove(id);
             }
-            sessionsToClose.Add(kvp.Key);
-        }
 
-        foreach (var id in sessionsToClose)
+            // Switch to the new workspace
+            _solutionDirectory = newSolutionDirectory;
+
+            // Together with the directory, so a new session is created here from
+            // now on, and a chat that waits for the gate finds both changed.
+            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
+        }
+        finally
         {
-            _sessionWindowMap.Remove(id);
+            _openSessionGate.Release();
         }
-
-        // Switch to the new workspace
-        _solutionDirectory = newSolutionDirectory;
 
         try
         {
-            await _sessionStore.EnsureWorkspaceAsync(_solutionDirectory);
+            await _sessionStore.EnsureWorkspaceAsync(newSolutionDirectory);
+
+            // Before the clean-up, so the sessions of the old folder do not stay
+            // in the list while it runs.
+            await _sessionListViewModel.LoadSessionsAsync();
+
+            foreach (var (session, input, hadFocus) in chatsToMove)
+            {
+                if (!await _sessionListViewModel.MoveNewSessionAsync(session)) continue;
+
+                await OpenOrActivateSessionAsync(session);
+                if (_chatWindows.TryGetValue(session.Id, out var moved))
+                    moved.ChatControl.SetUnsentInput(input, hadFocus);
+            }
 
             // The clean-up at start-up only covered the folder known when the
             // package loaded. That is the user profile when the package loads
             // before the solution, which is the usual order.
             await PurgeOldSessionsAsync();
 
-            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
             await _sessionListViewModel.LoadSessionsAsync();
         }
         catch (Exception ex)

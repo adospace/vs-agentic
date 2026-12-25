@@ -78,7 +78,8 @@ internal static class VirtualDesktops
 
             _manager ??= (IVirtualDesktopManager)Activator.CreateInstance(
                 Type.GetTypeFromCLSID(new Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a"))!)!;
-            if (_manager.GetWindowDesktopId(window, out var own) == 0 && own == desktop) return;
+            if (_manager.GetWindowDesktopId(window, out var own) == 0
+                && (own == desktop || own == Guid.Empty)) return; // empty: on no desktop, so shown on all
 
             var result = _manager.MoveWindowToDesktop(window, ref desktop);
             if (result != 0)

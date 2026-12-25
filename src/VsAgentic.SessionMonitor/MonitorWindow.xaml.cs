@@ -23,15 +23,17 @@ namespace VsAgentic.SessionMonitor;
 internal partial class MonitorWindow : Window
 {
     private const double MinFullWidth = 240;
-    private const double MinFullHeight = 110;
+    private const double MinFullHeight = 160;
 
     private readonly OtherSolutionsViewModel _view = new();
+    private readonly MonitorHistory _history = new();
     private readonly MonitorLifetime _lifetime = new();
     private readonly InstanceReader _reader;
     private readonly string _settingsPath;
     private readonly MonitorSettings _settings;
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _messageTimer;
+    private IReadOnlyList<LiveInstanceState> _instances = Array.Empty<LiveInstanceState>();
     private IntPtr _handle;
     private bool _placed;
 
@@ -49,6 +51,9 @@ internal partial class MonitorWindow : Window
         InitializeComponent();
         MonitorTheme.Apply(Resources);
         DataContext = _view;
+        RecentList.ItemsSource = _history.Events;
+        _history.Events.CollectionChanged += (_, _) => ShowRecentHint();
+        ShowRecentHint();
 
         _view.OpenRequested += OpenSession;
         _view.PropertyChanged += (_, e) =>
@@ -74,10 +79,12 @@ internal partial class MonitorWindow : Window
         var round = 2;
         DwmSetWindowAttribute(_handle, 33, ref round, sizeof(int));
 
+        TaskbarButton.Hide(HwndSource.FromHwnd(_handle));
         ApplyMode();
+        ApplyRecent();
         PlaceFirst();
         VirtualDesktops.Watch(() => Dispatcher.BeginInvoke(
-            new Action(() => VirtualDesktops.MoveToCurrent(_handle))));
+            new Action(FollowDesktop)));
         _reader.Start();
     }
 
@@ -94,16 +101,49 @@ internal partial class MonitorWindow : Window
     public void ShowToUser()
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        VirtualDesktops.MoveToCurrent(_handle);
+        FollowDesktop();
         KeepOnScreen();
         Activate();
+    }
+
+    // Without a taskbar button the window shows on every desktop by itself. The
+    // move is for the case that Windows gave it one again.
+    private void FollowDesktop()
+    {
+        VirtualDesktops.MoveToCurrent(_handle);
+        TaskbarButton.Remove(_handle);
     }
 
     private void OnRead(IReadOnlyList<LiveInstanceState> instances)
     {
         var now = DateTime.UtcNow;
+        _instances = instances;
         _view.Update(instances, now);
+        _history.Update(instances, now);
         if (_lifetime.Update(instances.Count, now)) Close();
+    }
+
+    private void OnEventClick(object sender, RoutedEventArgs e)
+    {
+        var picked = (MonitorEvent)((FrameworkElement)sender).DataContext;
+        var instance = _instances.FirstOrDefault(i => i.ProcessId == picked.ProcessId);
+        if (instance is null)
+        {
+            ShowMessage($"The Visual Studio window of {picked.SolutionName} is closed.");
+            return;
+        }
+        if (instance.Sessions.All(s => s.Id != picked.SessionId))
+        {
+            ShowMessage("This session is no longer open.");
+            return;
+        }
+        OpenSession(new LiveSessionRow
+        {
+            ProcessId = instance.ProcessId,
+            WindowHandle = instance.WindowHandle,
+            SessionId = picked.SessionId,
+            SolutionName = picked.SolutionName
+        });
     }
 
     private void OpenSession(LiveSessionRow row)
@@ -156,6 +196,25 @@ internal partial class MonitorWindow : Window
 
     private void OnSizeClick(object sender, RoutedEventArgs e) => ToggleMode();
 
+    private void OnRecentClick(object sender, RoutedEventArgs e)
+    {
+        _settings.ShowRecent = !_settings.ShowRecent;
+        ApplyRecent();
+        RememberPlace();
+    }
+
+    private void ApplyRecent()
+    {
+        var show = _settings.ShowRecent;
+        RecentBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        RecentRow.Height = show ? new GridLength(2, GridUnitType.Star) : GridLength.Auto;
+        RecentGlyph.Data = Geometry.Parse(show ? "M1,3 L5,7 L9,3" : "M3,1 L7,5 L3,9");
+        AutomationProperties.SetHelpText(RecentButton, show ? "Hide the recent events" : "Show the recent events");
+    }
+
+    private void ShowRecentHint() =>
+        RecentHint.Visibility = _history.Events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void ToggleMode()
@@ -182,6 +241,11 @@ internal partial class MonitorWindow : Window
         ResizeMode = strip ? ResizeMode.CanMinimize : ResizeMode.CanResize;
         MinWidth = strip ? 0 : MinFullWidth;
         MinHeight = strip ? 0 : MinFullHeight;
+
+        // The strip has no second line; its counts are beside the name.
+        TitleText.Text = strip ? "VsAgentic" : "VsAgentic Monitor";
+        StripCounts.Visibility = strip ? Visibility.Visible : Visibility.Collapsed;
+        FullCounts.Visibility = strip ? Visibility.Collapsed : Visibility.Visible;
 
         SizeGlyph.Data = Geometry.Parse(strip ? "M1,3 L5,7 L9,3" : "M1,7 L5,3 L9,7");
         var name = strip ? "Show the sessions" : "Show only the counts";

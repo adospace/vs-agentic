@@ -251,7 +251,9 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 
 Go to **View → Other Windows → VsAgentic Monitor**. A small window opens that stays on top and follows you to every virtual desktop. It lists the sessions of all open Visual Studio windows that work, wait for you or have just finished, the most urgent first. Click a session to switch to its Visual Studio window and open it there.
 
-The arrow button, or a double-click on the top row, folds the window to a strip with only the counts. Drag the top row to move the window. It remembers its place and size.
+**Recent** under the list shows the last 50 changes since the window opened: when a session started, waited for you, finished, was viewed or was closed. Click an entry to open its session. Click **Recent** to hide or show the section.
+
+The arrow button, or a double-click on the top row, folds the window to a strip with only the counts. Drag the top row to move the window. It remembers its place and size. It has no button on the taskbar.
 
 There is one monitor window for all Visual Studio windows. It closes itself two minutes after the last of them closes.
 

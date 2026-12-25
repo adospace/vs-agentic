@@ -30,6 +30,7 @@
   <!-- The logic of the monitor window. The program itself is not referenced:
        it has its own copy of the live session types. -->
   <ItemGroup>
+    <Compile Include="..\VsAgentic.SessionMonitor\MonitorHistory.cs" Link="SessionMonitor\MonitorHistory.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\MonitorLifetime.cs" Link="SessionMonitor\MonitorLifetime.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\MonitorSettings.cs" Link="SessionMonitor\MonitorSettings.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\WindowPlacement.cs" Link="SessionMonitor\WindowPlacement.cs" />

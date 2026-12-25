@@ -8,7 +8,7 @@ namespace VsAgentic.SessionMonitor;
 internal sealed class MonitorSettings
 {
     public const double DefaultWidth = 360;
-    public const double DefaultHeight = 300;
+    public const double DefaultHeight = 400;
 
     /// <summary>The top left corner in physical pixels; null before the first run.</summary>
     public int? Left { get; set; }
@@ -20,6 +20,9 @@ internal sealed class MonitorSettings
 
     /// <summary>Whether only the counts show.</summary>
     public bool IsStrip { get; set; }
+
+    /// <summary>Whether the last events show under the sessions.</summary>
+    public bool ShowRecent { get; set; } = true;
 
     public static string GetPath(string rootSuffix) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

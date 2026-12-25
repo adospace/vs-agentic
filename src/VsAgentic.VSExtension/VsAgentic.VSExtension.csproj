@@ -41,7 +41,40 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VsAgentic.UI\VsAgentic.UI.csproj" />
+    <!-- Built first, not linked: EmbedSessionMonitor below packs the program. -->
+    <ProjectReference Include="..\VsAgentic.SessionMonitor\VsAgentic.SessionMonitor.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <Private>false</Private>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <!-- Keeps the VSSDK from adding its files to the .vsix a second time. -->
+      <IncludeOutputGroupsInVSIX></IncludeOutputGroupsInVSIX>
+      <IncludeOutputGroupsInVSIXLocalOnly></IncludeOutputGroupsInVSIXLocalOnly>
+    </ProjectReference>
   </ItemGroup>
+
+  <!--
+    The bin folder of the session monitor as one embedded resource, the same way
+    VsAgentic.Services embeds the MCP helper. EmbeddedProgram.Extract unpacks it
+    outside the extension folder, so an open window does not block an update.
+  -->
+  <Target Name="EmbedSessionMonitor"
+          BeforeTargets="PrepareForBuild"
+          DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <_MonitorSourceDir>$(MSBuildThisFileDirectory)..\VsAgentic.SessionMonitor\bin\$(Configuration)\net472\</_MonitorSourceDir>
+      <_MonitorZipPath>$(IntermediateOutputPath)vsagentic-monitor.zip</_MonitorZipPath>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_MonitorSourceDir)vsagentic-monitor.exe')"
+           Text="Session monitor not found at $(_MonitorSourceDir). Build VsAgentic.SessionMonitor first." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Delete Files="$(_MonitorZipPath)" />
+    <ZipDirectory SourceDirectory="$(_MonitorSourceDir)" DestinationFile="$(_MonitorZipPath)" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_MonitorZipPath)">
+        <LogicalName>vsagentic-monitor.zip</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <Reference Include="System.Net.Http" />

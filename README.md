@@ -87,6 +87,8 @@ The debugger tools are off until you turn them on under **Debugger** in **Tools 
   - **Rename** (or F2), **Pin to top**, **Archive**, and in the archive **Restore** or **Delete permanently**. Delete asks first
   - Search by session name and message content
   - See which sessions are working, waiting for you or running background tasks, and the current step
+  - **Other solutions** shows the same for the sessions of your other open Visual Studio windows; click one to switch to its window and open it there
+  - **VsAgentic Monitor** shows the sessions of all open solutions in a small window outside Visual Studio (see [Watch all solutions in one window](#watch-all-solutions-in-one-window))
   - A session moves to the top of the list (below the pinned ones) when you send it a message
 - Old sessions are archived and then deleted after **Keep days of activity** (see above)
 
@@ -245,6 +247,16 @@ Go to **View → Other Windows → VsAgentic** to open a new chat session.
 
 A **VsAgentic Sessions** panel will also appear (docked next to Solution Explorer by default) where you can manage all your conversations.
 
+### Watch all solutions in one window
+
+Go to **View → Other Windows → VsAgentic Monitor**. A small window opens that stays on top and follows you to every virtual desktop. It lists the sessions of all open Visual Studio windows that work, wait for you or have just finished, the most urgent first. Click a session to switch to its Visual Studio window and open it there.
+
+**Recent** under the list shows the last 50 changes since the window opened: when a session started, waited for you, finished, was viewed or was closed. Click an entry to open its session. Click **Recent** to hide or show the section.
+
+The arrow button, or a double-click on the top row, folds the window to a strip with only the counts. Drag the top row to move the window. It remembers its place and size. It has no button on the taskbar.
+
+There is one monitor window for all Visual Studio windows. It closes itself two minutes after the last of them closes.
+
 ### Troubleshooting
 
 To check the setup, type `/doctor` in a chat, or click **…** next to **Check setup** in **Tools → Options → VsAgentic**. The check looks at the CLI, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files, and offers a button for each problem it can fix. Nothing is sent to Claude.
@@ -313,6 +325,7 @@ src/VsAgentic.slnx
 ├── VsAgentic.UI/                           # Shared WPF controls, ViewModels, Markdown renderer (WebView2)
 ├── VsAgentic.Services/                     # Core service layer — CLI integration, session store, IDE tools
 ├── VsAgentic.Services.McpPermissionServer/ # MCP server that gives Claude the Visual Studio tools
+├── VsAgentic.SessionMonitor/               # The monitor window outside Visual Studio
 ├── VsAgentic.Services.Tests/               # Unit tests
 └── VsAgentic.Console/                      # Console host (for development & testing)
 ```

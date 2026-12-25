@@ -192,8 +192,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             {
                 await CloseSessionWindowAsync(session);
                 // After the window, whose work ends with it.
-                if (session.PersistedId is { } id && _solutionDirectory is not null)
-                    _sessionListViewModel?.InterruptedWork.Drop(_solutionDirectory, id);
+                if (session.PersistedId is { } id && session.FolderPath is { } folder)
+                    _sessionListViewModel?.InterruptedWork.Drop(folder, id);
             });
         };
 
@@ -1092,6 +1092,12 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             // The chat this call waited for may have been this one.
             if (_instance._sessionWindowMap.ContainsKey(session.Id)) return;
 
+            // The list moved on to another folder, so this session is no longer
+            // in it, and a chat opened now would work in the wrong folder.
+            if (session.FolderPath is { } folder
+                && !string.Equals(folder, _instance._solutionDirectory, StringComparison.OrdinalIgnoreCase))
+                return;
+
             var windowId = _instance._nextWindowId++;
             _instance._sessionWindowMap[session.Id] = windowId;
 
@@ -1130,9 +1136,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     };
 
                     // Enable persistence on the view model
-                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && _instance._solutionDirectory is not null)
+                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && session.FolderPath is not null)
                     {
-                        viewModel.EnablePersistence(_instance._sessionStore, _instance._solutionDirectory, session.PersistedId.Value);
+                        viewModel.EnablePersistence(_instance._sessionStore, session.FolderPath, session.PersistedId.Value);
 
                         // Restore messages from a previously saved session
                         if (!session.IsActive)
@@ -1154,8 +1160,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     viewModel.SessionInfo = session;
                     viewModel.HasCustomTitle = session.HasCustomTitle;
                     _instance._attention?.Track(viewModel, session);
-                    if (session.PersistedId is { } persistedId && _instance._solutionDirectory is { } folder)
-                        _instance._interruptedWork?.Track(viewModel, folder, persistedId);
+                    if (session.PersistedId is { } persistedId && session.FolderPath is { } sessionFolder)
+                        _instance._interruptedWork?.Track(viewModel, sessionFolder, persistedId);
 
                     // A rename in the session list flows into the open window:
                     // caption and generated-title suppression follow the new name.
@@ -1254,15 +1260,19 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private async Task SwitchWorkspaceAsync(string newSolutionDirectory)
     {
         if (_sessionStore is null || _sessionListViewModel is null) return;
-        if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
 
         await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-        // Close idle chat windows, keep busy ones
-        var sessionsToClose = new List<string>();
-        _isSwitchingWorkspace = true;
+        // A chat window that is opening now is finished first. Its session belongs
+        // to the current folder, and the window is then closed like the others.
+        await _openSessionGate.WaitAsync(DisposalToken);
         try
         {
+            if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
+
+            // Close idle chat windows, keep busy ones
+            var sessionsToClose = new List<string>();
+            _isSwitchingWorkspace = true;
             // A copy: a window that closes removes itself from the map.
             foreach (var kvp in _sessionWindowMap.ToList())
             {
@@ -1282,30 +1292,33 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 }
                 sessionsToClose.Add(kvp.Key);
             }
+
+            foreach (var id in sessionsToClose)
+            {
+                _sessionWindowMap.Remove(id);
+            }
+
+            // Switch to the new workspace
+            _solutionDirectory = newSolutionDirectory;
         }
         finally
         {
             _isSwitchingWorkspace = false;
+            _openSessionGate.Release();
         }
-
-        foreach (var id in sessionsToClose)
-        {
-            _sessionWindowMap.Remove(id);
-        }
-
-        // Switch to the new workspace
-        _solutionDirectory = newSolutionDirectory;
 
         try
         {
             await _sessionStore.EnsureWorkspaceAsync(_solutionDirectory);
+
+            // Before the clean-up, so a new session is created here from now on.
+            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
 
             // The clean-up at start-up only covered the folder known when the
             // package loaded. That is the user profile when the package loads
             // before the solution, which is the usual order.
             await PurgeOldSessionsAsync();
 
-            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
             await _sessionListViewModel.LoadSessionsAsync();
             await LoadInterruptedWorkAsync();
         }

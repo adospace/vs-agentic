@@ -532,6 +532,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     public string WorkingDirectory { get; }
 
+    /// <summary>The id of the CLI session, or null before the first message.</summary>
+    public string? CliSessionId => _chatService?.CliSessionId;
+
     /// <summary>
     /// The <see cref="SessionInfo"/> entry in the session list that owns this view model.
     /// When set, cost is updated on the entry after each completed message exchange,

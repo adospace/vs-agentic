@@ -275,6 +275,9 @@ public partial class ChatSessionControl : UserControl
         // Re-apply when VS theme changes
         VSColorTheme.ThemeChanged += OnThemeChanged;
 
+        // A file link is looked up in the folder this session worked in.
+        ChatWebView.SessionIdProvider = () => viewModel.CliSessionId;
+
         // Ctrl+wheel and Ctrl+/- over the chat itself are seen by the browser,
         // not by WPF; the page relays them.
         ChatWebView.ZoomChangeRequested += OnZoomChangeRequested;

@@ -20,6 +20,7 @@ using Serilog;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.Diagnostics;
 using VsAgentic.Services.IdeContext;
+using VsAgentic.Services.LiveSessions;
 using VsAgentic.VSExtension.Editor;
 using VsAgentic.VSExtension.IdeContext;
 using VsAgentic.VSExtension.LiveSessions;
@@ -58,6 +59,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private EditorContextTracker? _editorContext;
     private AttentionNotifier? _attention;
     private LiveSessionPublisher? _liveSessions;
+    private OpenSessionServer? _openSessionServer;
 
     // Shared by every chat: each one's MCP server offers these providers' tools.
     private readonly List<IIdeContextProvider> _ideContextProviders = new();
@@ -409,7 +411,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         try
         {
             _liveSessions = new LiveSessionPublisher(
-                new VsAgentic.Services.LiveSessions.LiveSessionRegistry(),
+                new LiveSessionRegistry(),
                 _sessionListViewModel.OtherSolutions,
                 GetSolutionName,
                 // Without a solution the folder is the user profile, which is
@@ -426,7 +428,80 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
             Log.Warning(ex, "[LiveSessions] Could not start");
             _liveSessions?.Dispose();
             _liveSessions = null;
+            return;
         }
+
+        _sessionListViewModel.OtherSolutions.OpenRequested += OpenSessionElsewhere;
+
+        try
+        {
+            _openSessionServer = new OpenSessionServer(
+                System.Diagnostics.Process.GetCurrentProcess().Id,
+                OpenSessionForOtherInstanceAsync,
+                (message, ex) => Log.Warning(ex, "[LiveSessions] {Message}", message));
+            _openSessionServer.Start();
+        }
+        catch (Exception ex)
+        {
+            // The other instances can still bring this window to the front.
+            Log.Warning(ex, "[LiveSessions] Could not listen for requests to open a session");
+            _openSessionServer?.Dispose();
+            _openSessionServer = null;
+        }
+    }
+
+    /// <summary>
+    /// Shows a session of another Visual Studio there: brings its window to the
+    /// front and asks it to open the session.
+    /// </summary>
+    private void OpenSessionElsewhere(LiveSessionRow row)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        // First, and from here: this process is in front because of the click,
+        // so Windows lets it choose the next window. The other one could not.
+        if (!MainWindowAttention.BringOtherToFront(row.WindowHandle, row.ProcessId))
+        {
+            Log.Warning("[LiveSessions] Could not bring the window of process {ProcessId} to the front", row.ProcessId);
+            SetStatusBarText($"VsAgentic: Could not switch to the Visual Studio window of {row.SolutionName}");
+        }
+
+        JoinableTaskFactory.RunAsync(async () =>
+        {
+            try
+            {
+                var result = await Task.Run(() => OpenSessionRequest.SendAsync(
+                    row.ProcessId, row.SessionId, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)));
+                if (result != OpenSessionResult.Failed) return;
+                Log.Warning("[LiveSessions] Process {ProcessId} could not open the session", row.ProcessId);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "[LiveSessions] Process {ProcessId} did not open the session", row.ProcessId);
+            }
+
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            SetStatusBarText($"VsAgentic: Could not open the session in {row.SolutionName}");
+        }).FileAndForget("VsAgentic/OpenSessionElsewhere");
+    }
+
+    /// <summary>
+    /// Shows a session the user picked in another Visual Studio, which has
+    /// brought this window to the front already.
+    /// </summary>
+    private async Task<OpenSessionResult> OpenSessionForOtherInstanceAsync(string sessionId)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+
+        if (_liveSessions?.FindSession(sessionId) is not { } session)
+        {
+            // Closed since the other instance last read the list.
+            SetStatusBarText("VsAgentic: That session is no longer open");
+            return OpenSessionResult.NotOpen;
+        }
+
+        await OpenOrActivateSessionAsync(session);
+        return OpenSessionResult.Opened;
     }
 
     private static long GetMainWindowHandle()
@@ -1478,6 +1553,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
             _attention?.Dispose();
             _attention = null;
+
+            _openSessionServer?.Dispose();
+            _openSessionServer = null;
 
             _liveSessions?.Dispose();
             _liveSessions = null;

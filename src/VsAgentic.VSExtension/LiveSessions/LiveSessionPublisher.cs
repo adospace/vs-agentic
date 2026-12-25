@@ -174,6 +174,13 @@ internal sealed class LiveSessionPublisher : IDisposable
         ScheduleWrite();
     }
 
+    /// <summary>The open session other instances see under this ID, if it is still open.</summary>
+    public SessionInfo? FindSession(string id)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        return _tracked.Values.FirstOrDefault(t => t.Session.Id == id)?.Session;
+    }
+
     /// <summary>Call when the solution opens, closes or changes.</summary>
     public void OnSolutionChanged()
     {

@@ -792,54 +792,62 @@
                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel Margin="6,4">
-                                    <imaging:CrispImage x:Name="RowIcon"
-                                                        DockPanel.Dock="Left"
-                                                        Width="12" Height="12"
-                                                        Margin="0,2,6,0"
-                                                        VerticalAlignment="Top"
-                                                        Moniker="{x:Static catalog:KnownMonikers.StatusRunning}"
-                                                        IsHitTestVisible="False" />
-                                    <!-- The context and the time stand on their own at the
-                                         right, so a long title or step cannot cut them off. -->
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right"
-                                                       Text="{Binding Context, Mode=OneWay}"
-                                                       FontSize="11" Opacity="0.7"
-                                                       Margin="8,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       Typography.NumeralAlignment="Tabular"
-                                                       ToolTip="Context in use" />
-                                            <TextBlock Text="{Binding Title, Mode=OneWay}"
-                                                       ToolTip="{Binding Title, Mode=OneWay}"
-                                                       FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </DockPanel>
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right"
-                                                       Text="{Binding Duration, Mode=OneWay}"
-                                                       FontSize="11" Opacity="0.7"
-                                                       Margin="8,0,0,0"
-                                                       Typography.NumeralAlignment="Tabular"
-                                                       ToolTip="Time in this state" />
-                                            <TextBlock x:Name="RowDetail"
-                                                       Text="{Binding Detail, Mode=OneWay}"
-                                                       ToolTip="{Binding Detail, Mode=OneWay}"
-                                                       FontSize="11" Opacity="0.7"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </DockPanel>
-                                    </StackPanel>
-                                </DockPanel>
+                                <!-- Shows the session in its own Visual Studio. -->
+                                <Button Style="{StaticResource SectionHeaderButtonStyle}"
+                                        Command="{Binding DataContext.OpenSessionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip="Open this session in its Visual Studio window"
+                                        AutomationProperties.Name="{Binding AccessibleName}"
+                                        AutomationProperties.HelpText="Open this session in its Visual Studio window">
+                                    <DockPanel Margin="2,0">
+                                        <imaging:CrispImage x:Name="RowIcon"
+                                                            DockPanel.Dock="Left"
+                                                            Width="12" Height="12"
+                                                            Margin="0,2,6,0"
+                                                            VerticalAlignment="Top"
+                                                            Moniker="{x:Static catalog:KnownMonikers.StatusRunning}"
+                                                            IsHitTestVisible="False" />
+                                        <!-- The context and the time stand on their own at the
+                                             right, so a long title or step cannot cut them off. -->
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding Row.Context, Mode=OneWay}"
+                                                           FontSize="11" Opacity="0.7"
+                                                           Margin="8,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           ToolTip="Context in use" />
+                                                <TextBlock Text="{Binding Row.Title, Mode=OneWay}"
+                                                           ToolTip="{Binding Row.Title, Mode=OneWay}"
+                                                           FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding Row.Duration, Mode=OneWay}"
+                                                           FontSize="11" Opacity="0.7"
+                                                           Margin="8,0,0,0"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           ToolTip="Time in this state" />
+                                                <TextBlock x:Name="RowDetail"
+                                                           Text="{Binding Row.Detail, Mode=OneWay}"
+                                                           ToolTip="{Binding Row.Detail, Mode=OneWay}"
+                                                           FontSize="11" Opacity="0.7"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
                                 <!-- The same icons as the rows of this window. -->
                                 <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Activity}" Value="Background">
+                                    <DataTrigger Binding="{Binding Row.Activity}" Value="Background">
                                         <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusRunningNoColor}" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding Activity}" Value="Done">
+                                    <DataTrigger Binding="{Binding Row.Activity}" Value="Done">
                                         <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusOK}" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding Activity}" Value="Waiting">
+                                    <DataTrigger Binding="{Binding Row.Activity}" Value="Waiting">
                                         <Setter TargetName="RowIcon" Property="Moniker" Value="{x:Static catalog:KnownMonikers.StatusHelp}" />
                                         <Setter TargetName="RowDetail" Property="Opacity" Value="1" />
                                         <Setter TargetName="RowDetail" Property="FontWeight" Value="SemiBold" />

@@ -60,6 +60,24 @@ internal static class MainWindowAttention
         SetForegroundWindow(hwnd);
     }
 
+    /// <summary>
+    /// Brings the main window of another Visual Studio to the front, restoring
+    /// it if it is minimized. Windows switches to its virtual desktop. Works
+    /// only while this process is in front, so call it straight from the click.
+    /// </summary>
+    /// <returns>False when the window is gone or Windows refused.</returns>
+    public static bool BringOtherToFront(long windowHandle, int processId)
+    {
+        var hwnd = new IntPtr(windowHandle);
+
+        // Windows reuses handles, so the window may be another program's by now.
+        if (GetWindowThreadProcessId(hwnd, out var owner) == 0 || owner != (uint)processId) return false;
+
+        // Async: an instance that hangs must not hang this one.
+        if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
+        return SetForegroundWindow(hwnd);
+    }
+
     private static IntPtr MainWindowHandle =>
         Application.Current?.MainWindow is { } window ? new WindowInteropHelper(window).Handle : IntPtr.Zero;
 
@@ -101,6 +119,10 @@ internal static class MainWindowAttention
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 
     /// <summary>
     /// The AppUserModelID this process shows under on the taskbar, if Visual

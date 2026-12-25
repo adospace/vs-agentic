@@ -866,6 +866,20 @@ public partial class ChatSessionControl : UserControl
         }));
     }
 
+    /// <summary>
+    /// Puts the unsent input of another chat into this one, with the caret at
+    /// the end of the text.
+    /// </summary>
+    public void SetUnsentInput(UnsentInput input, bool focus)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        vm.SetUnsentInput(input);
+        InputTextBox.CaretIndex = InputTextBox.Text.Length;
+        if (focus)
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => InputTextBox.Focus()));
+    }
+
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is ChatSessionViewModel vm &&

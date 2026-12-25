@@ -377,6 +377,7 @@ public partial class SessionListViewModel : ObservableObject
         var known = Sessions
             .Where(s => s.PersistedId.HasValue && s.FolderPath == folderPath)
             .ToDictionary(s => s.PersistedId!.Value);
+        var selected = SelectedSession;
 
         Sessions.Clear();
 
@@ -386,6 +387,7 @@ public partial class SessionListViewModel : ObservableObject
         {
             if (known.TryGetValue(entry.Id, out var existing))
             {
+                known.Remove(entry.Id);
                 existing.IsArchived = entry.ArchivedUtc.HasValue;
                 Sessions.Add(existing);
                 continue;
@@ -405,6 +407,13 @@ public partial class SessionListViewModel : ObservableObject
 
             Sessions.Add(info);
         }
+
+        // Created after the index was read, so the index does not have it yet.
+        foreach (var created in known.Values.Where(s => s.IsActive))
+            InsertNewest(created);
+
+        if (selected is not null && Sessions.Contains(selected))
+            SelectedSession = selected;
 
         // A new workspace brings new sessions, which the term in the box has
         // not been looked up in yet.
@@ -437,21 +446,81 @@ public partial class SessionListViewModel : ObservableObject
             catch { /* best effort — session works in-memory even if persistence fails */ }
         }
 
-        if (session.FolderPath is not null)
+        // The list moved on to another folder while the session was created.
+        // The user asked for a chat, so it goes along.
+        if (session.FolderPath is not null && session.FolderPath != _folderPath)
         {
-            // The list moved on to another folder while the session was
-            // created. It stays, empty, in the folder it was created in.
-            if (session.FolderPath != _folderPath) return;
-
-            // The list was loaded in the meantime and already has a row for it.
-            if (Sessions.FirstOrDefault(s => s.PersistedId == session.PersistedId) is { } loaded)
-                Sessions.Remove(loaded);
+            await MoveNewSessionAsync(session);
+        }
+        else
+        {
+            InsertNewest(session);
+            SelectedSession = session;
         }
 
-        // Newest first, but below whatever the user pinned.
-        Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), session);
-        SelectedSession = session;
         SessionOpenRequested?.Invoke(session);
+    }
+
+    /// <summary>
+    /// Moves a session without any messages from the folder it was created in to
+    /// the folder the list shows now. Returns false, and changes nothing, when
+    /// the session has messages or the new folder cannot take it. The session
+    /// must have no window: a chat works in the folder it was opened for.
+    /// </summary>
+    public async Task<bool> MoveNewSessionAsync(SessionInfo session)
+    {
+        if (_sessionStore is not { } store || _folderPath is not { } target) return false;
+        if (session.FolderPath is not { } source || session.PersistedId is not int sourceId) return false;
+        if (source == target) return true;
+
+        try
+        {
+            if ((await store.GetMessagesAsync(source, sourceId)).Count > 0) return false;
+
+            // The number in the name counts the sessions of one folder.
+            var count = (await store.GetSessionIndexAsync(target)).Count;
+            var entry = await store.CreateSessionAsync(target, $"Chat {count + 1}");
+
+            session.FolderPath = target;
+            session.PersistedId = entry.Id;
+            session.Name = entry.Title;
+            session.LastActivity = DateTime.Now;
+            session.IsActive = true;
+        }
+        catch
+        {
+            return false;
+        }
+
+        try { await store.DeleteSessionAsync(source, sourceId); }
+        catch { /* best effort — an empty session is left in the old folder */ }
+
+        // Not when the list moved on once more; opening the chat moves it again.
+        if (_folderPath == target)
+        {
+            InsertNewest(session);
+            SelectedSession = session;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a new session at the top, but below whatever the user pinned. Also
+    /// replaces the row the list has for it when it was loaded in the meantime.
+    /// </summary>
+    private void InsertNewest(SessionInfo session)
+    {
+        var rows = Sessions
+            .Where(s => s == session
+                || (session.PersistedId.HasValue
+                    && s.PersistedId == session.PersistedId
+                    && s.FolderPath == session.FolderPath))
+            .ToList();
+        foreach (var row in rows)
+            Sessions.Remove(row);
+
+        Sessions.Insert(Sessions.TakeWhile(s => s.IsPinned).Count(), session);
     }
 
     /// <summary>

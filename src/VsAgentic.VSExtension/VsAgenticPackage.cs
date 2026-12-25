@@ -460,7 +460,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // First, and from here: this process is in front because of the click,
         // so Windows lets it choose the next window. The other one could not.
-        if (!MainWindowAttention.BringOtherToFront(row.WindowHandle, row.ProcessId))
+        if (!InstanceWindow.BringToFront(row.WindowHandle, row.ProcessId))
         {
             Log.Warning("[LiveSessions] Could not bring the window of process {ProcessId} to the front", row.ProcessId);
             SetStatusBarText($"VsAgentic: Could not switch to the Visual Studio window of {row.SolutionName}");
@@ -855,6 +855,41 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (vm is not null && vm.Sessions.Count == 0)
         {
             vm.NewSessionCommand.Execute(null);
+        }
+    }
+
+    /// <summary>
+    /// Opens the monitor window, a program of its own that also outlives this
+    /// Visual Studio. When it is already open, the new process only shows it.
+    /// </summary>
+    public static async Task ShowMonitorAsync()
+    {
+        if (_instance is not { } package) return;
+
+        await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        try
+        {
+            var rootSuffix = package.GetRootSuffix();
+            await Task.Run(() =>
+            {
+                var path = VsAgentic.Services.EmbeddedProgram.Extract(
+                    typeof(VsAgenticPackage).Assembly, "vsagentic-monitor.zip", "vsagentic-monitor.exe", logger: null);
+                // Through the shell, so it does not inherit the open handles of
+                // Visual Studio and keep them open after Visual Studio closes.
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = path,
+                    Arguments = rootSuffix,
+                    WorkingDirectory = Path.GetDirectoryName(path),
+                    UseShellExecute = true
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Monitor] Could not open the monitor window");
+            await package.JoinableTaskFactory.SwitchToMainThreadAsync();
+            package.SetStatusBarText("VsAgentic: Could not open the monitor window. The log has the details");
         }
     }
 

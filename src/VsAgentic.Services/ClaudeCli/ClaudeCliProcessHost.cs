@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -561,70 +560,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
     /// </summary>
     internal static string ResolveHelperExePath(ILogger? logger)
     {
-        // The helper's entire bin folder (exe + its net472 dependencies like
-        // System.Text.Json, Microsoft.Bcl.AsyncInterfaces, ...) is embedded in
-        // this assembly as a zip so VSIX packaging can't lose it. We extract
-        // into a per-content-hash subdirectory of %LOCALAPPDATA%\VsAgentic\helpers
-        // so that two IDE instances running DIFFERENT extension versions don't
-        // fight over the same DLLs (the running helper.exe holds file locks on
-        // them). This matters during dev when an Experimental Instance loads a
-        // new build while a normal instance is still using the prior one.
-        // A .extracted marker per hash dir confirms a complete extraction.
-        const string ResourceName = "vsagentic-mcp-permissions.zip";
-        const string HelperFileName = "vsagentic-mcp-permissions.exe";
-        const string MarkerFileName = ".extracted";
-        var asm = typeof(ClaudeCliProcessHost).Assembly;
-        var helpersRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VsAgentic", "helpers");
-
-        byte[] zipBytes;
-        using (var src = asm.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException(
-                $"Embedded resource '{ResourceName}' not found in {asm.FullName}"))
-        using (var ms = new MemoryStream())
-        {
-            src.CopyTo(ms);
-            zipBytes = ms.ToArray();
-        }
-
-        string expectedHash;
-        using (var sha = System.Security.Cryptography.SHA256.Create())
-        {
-            var bytes = sha.ComputeHash(zipBytes);
-            var sb = new StringBuilder(bytes.Length * 2);
-            foreach (var b in bytes) sb.Append(b.ToString("x2"));
-            expectedHash = sb.ToString();
-        }
-
-        var hashSuffix = expectedHash.Substring(0, 16);
-        var helperDir = Path.Combine(helpersRoot, hashSuffix);
-        var helperPath = Path.Combine(helperDir, HelperFileName);
-        var markerPath = Path.Combine(helperDir, MarkerFileName);
-
-        if (File.Exists(markerPath) && File.Exists(helperPath))
-            return helperPath;
-
-        Directory.CreateDirectory(helperDir);
-        using (var zipStream = new MemoryStream(zipBytes, writable: false))
-        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: false))
-        {
-            foreach (var entry in archive.Entries)
-            {
-                if (string.IsNullOrEmpty(entry.Name)) continue; // skip directory entries
-                var destPath = Path.Combine(helperDir, entry.FullName);
-                var destDir = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir);
-                using var entryStream = entry.Open();
-                using var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                entryStream.CopyTo(fs);
-            }
-        }
-        File.WriteAllText(markerPath, expectedHash);
-        logger?.LogInformation("[ClaudeCli] Extracted permission helper to: {Path} (hash {Hash})",
-            helperPath, expectedHash.Substring(0, 12));
-
-        return helperPath;
+        return EmbeddedProgram.Extract(
+            typeof(ClaudeCliProcessHost).Assembly,
+            "vsagentic-mcp-permissions.zip",
+            "vsagentic-mcp-permissions.exe",
+            logger);
     }
 
     /// <summary>

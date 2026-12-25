@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The window outside Visual Studio that shows the sessions of every open
+    solution. A program of its own, because it has to outlive the Visual Studio
+    that opened it. VsAgentic.VSExtension embeds the bin folder of this project
+    and extracts it at runtime, as VsAgentic.Services does with the MCP helper.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>vsagentic-monitor</AssemblyName>
+    <RootNamespace>VsAgentic.SessionMonitor</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>monitor.ico</ApplicationIcon>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <!--
+    The live session files are compiled in rather than referenced: a reference
+    to VsAgentic.Services or VsAgentic.UI would bring along the CLI host, the
+    WebView2 control and the MCP helper, none of which this window uses.
+  -->
+  <ItemGroup>
+    <Compile Include="..\VsAgentic.Services\LiveSessions\InstanceWindow.cs" Link="Shared\InstanceWindow.cs" />
+    <Compile Include="..\VsAgentic.Services\LiveSessions\LiveInstanceState.cs" Link="Shared\LiveInstanceState.cs" />
+    <Compile Include="..\VsAgentic.Services\LiveSessions\LiveSessionOverview.cs" Link="Shared\LiveSessionOverview.cs" />
+    <Compile Include="..\VsAgentic.Services\LiveSessions\LiveSessionRegistry.cs" Link="Shared\LiveSessionRegistry.cs" />
+    <Compile Include="..\VsAgentic.Services\LiveSessions\OpenSessionRequest.cs" Link="Shared\OpenSessionRequest.cs" />
+    <Compile Include="..\VsAgentic.UI\ViewModels\OtherSolutionsViewModel.cs" Link="Shared\OtherSolutionsViewModel.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The WPF project type leaves this one out of the implicit usings. -->
+    <Using Include="System.IO" />
+    <Resource Include="monitor.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!-- Not pinned to 10.0.0 as in the extension: this program does not load
+         the copy Visual Studio ships, so it can take the security fixes. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

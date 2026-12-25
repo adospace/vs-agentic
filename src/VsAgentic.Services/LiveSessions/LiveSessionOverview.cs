@@ -21,9 +21,12 @@ public sealed class LiveSessionRow
     /// <summary>Context in use, e.g. "22%"; empty before the first turn.</summary>
     public string Context { get; init; } = string.Empty;
 
-    /// <summary>The second line of the row: solution, status and time.</summary>
+    /// <summary>
+    /// The second line of the row: solution and status. The time is not part
+    /// of it, so it stays visible when a long status is cut off.
+    /// </summary>
     public string Detail => string.Join(" · ",
-        new[] { SolutionName, Status, Duration }.Where(s => s.Length > 0));
+        new[] { SolutionName, Status }.Where(s => s.Length > 0));
 }
 
 /// <summary>

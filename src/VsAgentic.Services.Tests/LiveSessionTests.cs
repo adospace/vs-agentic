@@ -248,7 +248,7 @@ public class LiveSessionOverviewTests
     }
 
     [Fact]
-    public void Detail_names_the_solution_the_status_and_the_time()
+    public void Detail_names_the_solution_and_the_status_and_the_time_stands_apart()
     {
         var rows = LiveSessionOverview.BuildRows(new[]
         {
@@ -256,8 +256,10 @@ public class LiveSessionOverviewTests
             Instance("", Session("b", LiveActivity.Waiting, 65))
         }, Now);
 
-        Assert.Equal("No solution · Waiting for you · 1 h 5 min", rows[0].Detail);
-        Assert.Equal("ProjectA · Reading files… · 5 min", rows[1].Detail);
+        Assert.Equal("No solution · Waiting for you", rows[0].Detail);
+        Assert.Equal("1 h 5 min", rows[0].Duration);
+        Assert.Equal("ProjectA · Reading files…", rows[1].Detail);
+        Assert.Equal("5 min", rows[1].Duration);
     }
 
     [Fact]

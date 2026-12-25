@@ -786,7 +786,10 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                    <!-- The rows inherit the text color from here: the TextBlock
+                         style of this control does not reach into a template. -->
+                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False"
+                                  Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel Margin="6,4">
@@ -797,21 +800,35 @@
                                                         VerticalAlignment="Top"
                                                         Moniker="{x:Static catalog:KnownMonikers.StatusRunning}"
                                                         IsHitTestVisible="False" />
-                                    <TextBlock DockPanel.Dock="Right"
-                                               Text="{Binding Context, Mode=OneWay}"
-                                               FontSize="11" Opacity="0.7"
-                                               Margin="8,0,0,0"
-                                               VerticalAlignment="Top"
-                                               Typography.NumeralAlignment="Tabular"
-                                               ToolTip="Context in use" />
+                                    <!-- The context and the time stand on their own at the
+                                         right, so a long title or step cannot cut them off. -->
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title, Mode=OneWay}"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="RowDetail"
-                                                   Text="{Binding Detail, Mode=OneWay}"
-                                                   FontSize="11" Opacity="0.7"
-                                                   TextTrimming="CharacterEllipsis" />
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding Context, Mode=OneWay}"
+                                                       FontSize="11" Opacity="0.7"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       ToolTip="Context in use" />
+                                            <TextBlock Text="{Binding Title, Mode=OneWay}"
+                                                       ToolTip="{Binding Title, Mode=OneWay}"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding Duration, Mode=OneWay}"
+                                                       FontSize="11" Opacity="0.7"
+                                                       Margin="8,0,0,0"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       ToolTip="Time in this state" />
+                                            <TextBlock x:Name="RowDetail"
+                                                       Text="{Binding Detail, Mode=OneWay}"
+                                                       ToolTip="{Binding Detail, Mode=OneWay}"
+                                                       FontSize="11" Opacity="0.7"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </DockPanel>
                                 <!-- The same icons as the rows of this window. -->

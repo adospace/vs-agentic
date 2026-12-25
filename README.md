@@ -82,6 +82,7 @@ The debugger tools are off until you turn them on under **Debugger** in **Tools 
 ### 💬 Persistent Chat Sessions
 - Sessions are saved per-workspace under `%AppData%\VsAgentic\workspaces\`
 - Conversation history is fully restored when you reopen VS
+- If Visual Studio closes or crashes while Claude works, **VsAgentic Sessions** lists the interrupted chats and the work that stopped when you open the solution again. Select chats and choose **Resume** to continue them, or **Skip** to drop them. Nothing is sent before you choose
 - Auto-generated session titles based on your first message
 - Manage sessions from the **VsAgentic Sessions** panel:
   - **Rename** (or F2), **Pin to top**, **Archive**, and in the archive **Restore** or **Delete permanently**. Delete asks first

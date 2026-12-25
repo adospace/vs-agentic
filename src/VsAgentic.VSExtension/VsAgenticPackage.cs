@@ -38,7 +38,7 @@ namespace VsAgentic.VSExtension;
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]
 [Guid("c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f")]
-public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
+public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolutionEvents7
 {
     private static VsAgenticPackage? _instance;
 
@@ -272,6 +272,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (await GetServiceAsync(typeof(SVsSolution)) is IVsSolution solutionService)
         {
             solutionService.AdviseSolutionEvents(this, out _solutionEventsCookie);
+
+            // A solution or folder that opened since the folder was read above
+            // raised its event before anyone listened.
+            if (GetSolutionDirectory() is { } openDirectory)
+                await SwitchWorkspaceAsync(openDirectory);
         }
 
         Initialized?.Invoke();
@@ -429,7 +434,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             solution.GetSolutionInfo(out _, out string solutionFile, out _);
             if (!string.IsNullOrEmpty(solutionFile))
-                return Path.GetFileNameWithoutExtension(solutionFile);
+            {
+                // With Open Folder this is the folder itself, whose name can
+                // have a dot in it.
+                return Directory.Exists(solutionFile)
+                    ? new DirectoryInfo(solutionFile).Name
+                    : Path.GetFileNameWithoutExtension(solutionFile);
+            }
         }
         return null;
     }
@@ -1225,6 +1236,37 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     int IVsSolutionEvents.OnQueryUnloadProject(IVsHierarchy pRealHierarchy, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnBeforeUnloadProject(IVsHierarchy pRealHierarchy, IVsHierarchy pStubHierarchy) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnQueryCloseSolution(object pUnkReserved, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
+
+    // --- IVsSolutionEvents7 implementation ---
+
+    // A folder opened with Open Folder is the workspace, like the folder of a
+    // solution. Visual Studio reports it here and not as an opened solution.
+    void IVsSolutionEvents7.OnAfterOpenFolder(string folderPath)
+    {
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            // The solution service writes the folder with a trailing backslash.
+            // Its form is preferred, so one folder does not get two session lists.
+            var newDir = GetSolutionDirectory()
+                ?? folderPath.TrimEnd('\\', '/') + "\\";
+            await SwitchWorkspaceAsync(newDir);
+        });
+    }
+
+    void IVsSolutionEvents7.OnBeforeCloseFolder(string folderPath) { }
+    void IVsSolutionEvents7.OnQueryCloseFolder(string folderPath, ref int pfCancel) { }
+
+    void IVsSolutionEvents7.OnAfterCloseFolder(string folderPath)
+    {
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            await SwitchWorkspaceAsync(fallback);
+        });
+    }
+
+    void IVsSolutionEvents7.OnAfterLoadAllDeferredProjects() { }
 
     private void OnFileLinkRequested(string rawPath, FileLinkAction action)
     {

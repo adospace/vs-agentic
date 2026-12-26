@@ -2018,9 +2018,18 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         try
         {
-            await foreach (var _ in _chatService!.SendMessageAsync(message, sentImages, queued?.Id, token))
+            try
             {
-                // Output is handled by listener callbacks
+                await foreach (var _ in _chatService!.SendMessageAsync(message, sentImages, queued?.Id, token))
+                {
+                    // Output is handled by listener callbacks
+                }
+            }
+            finally
+            {
+                // The turn can end before the UI thread has shown its last
+                // text. All that follows reads what those callbacks set.
+                await DispatcherOrder.PostedEventsAsync(UiDispatcher);
             }
 
             // Cancelled with ×, or the CLI stopped before a turn read it.
@@ -2544,11 +2553,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private static T ParseEnum<T>(string value) where T : struct
         => Enum.TryParse<T>(value, ignoreCase: true, out var result) ? result : default;
 
+    private static System.Windows.Threading.Dispatcher UiDispatcher
+        => Application.Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+
     private static void Dispatch(Action action)
     {
-        var dispatcher = Application.Current?.Dispatcher
-            ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
-
+        var dispatcher = UiDispatcher;
         if (dispatcher.CheckAccess())
             action();
         else

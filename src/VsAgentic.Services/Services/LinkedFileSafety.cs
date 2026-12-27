@@ -163,6 +163,86 @@ public static class LinkedFileSafety
     }
 
     /// <summary>
+    /// True when <paramref name="path"/> is inside <paramref name="root"/>, or
+    /// inside another worktree of the same repository (the main one included).
+    /// Claude often works in a worktree next to the open solution. The rules
+    /// of <see cref="IsInside"/> apply there too, and a worktree that is or
+    /// contains <paramref name="userProfile"/> does not count.
+    /// </summary>
+    public static bool IsInsideRepository(string root, string path, string userProfile)
+    {
+        if (IsInside(root, path)) return true;
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(path)) return false;
+        if (TryFinalPath(path) is not { } finalPath || GitCommonFolder(root) is not { } common) return false;
+
+        for (var dir = new DirectoryInfo(finalPath); dir is not null; dir = dir.Parent)
+        {
+            if (GitCommonFolder(dir.FullName) is { } other
+                && string.Equals(other, common, StringComparison.OrdinalIgnoreCase))
+                return !IsUserWide(dir.FullName, userProfile) && IsInside(dir.FullName, path);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The .git folder that <paramref name="folder"/>, the top of a worktree,
+    /// shares with the other worktrees of its repository. Null when it is not
+    /// the top of one. A linked worktree has a .git file that names its entry
+    /// in the repository's .git\worktrees. A folder can hold any such file, so
+    /// it counts only when the entry is really there and names the folder back.
+    /// </summary>
+    private static string? GitCommonFolder(string folder)
+    {
+        try
+        {
+            var git = Path.Combine(folder, ".git");
+            if (Directory.Exists(git)) return TryFinalPath(git);
+            if (!File.Exists(git)) return null;
+
+            const string prefix = "gitdir:";
+            var line = FirstLine(git);
+            if (!line.StartsWith(prefix, StringComparison.Ordinal)) return null;
+            if (ResolvePointer(folder, line.Substring(prefix.Length)) is not { } entry) return null;
+
+            // A submodule has a .git file too, but no commondir.
+            var commonFile = Path.Combine(entry, "commondir");
+            var backFile = Path.Combine(entry, "gitdir");
+            if (!File.Exists(commonFile) || !File.Exists(backFile)) return null;
+
+            if (ResolvePointer(entry, FirstLine(commonFile)) is not { } common) return null;
+            if (!string.Equals(Path.GetDirectoryName(entry), Path.Combine(common, "worktrees"), StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return ResolvePointer(entry, FirstLine(backFile)) is { } back
+                && string.Equals(back, TryFinalPath(git), StringComparison.OrdinalIgnoreCase)
+                    ? common
+                    : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static string FirstLine(string file)
+    {
+        using var reader = new StreamReader(file);
+        return reader.ReadLine() ?? "";
+    }
+
+    /// <summary>
+    /// The final path of what a git file names, relative to
+    /// <paramref name="folder"/> or absolute. Null when it does not exist, and
+    /// for a network path: looking it up would connect to that host.
+    /// </summary>
+    private static string? ResolvePointer(string folder, string target)
+    {
+        target = target.Trim().Replace('/', '\\');
+        if (target.Length == 0 || target.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        return TryFinalPath(Path.Combine(folder, target));
+    }
+
+    /// <summary>
     /// The path the file system finally resolves <paramref name="path"/> to:
     /// links followed, the drive letter of a mapped or substituted drive
     /// replaced. Null when it cannot be resolved.

@@ -875,9 +875,14 @@ public partial class ChatSessionControl : UserControl
         if (DataContext is not ChatSessionViewModel vm) return;
 
         vm.SetUnsentInput(input);
-        InputTextBox.CaretIndex = InputTextBox.Text.Length;
-        if (focus)
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => InputTextBox.Focus()));
+
+        // Later, because the box of a window that has just opened may not have
+        // the text yet, and the caret would stay at the start.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (focus) InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
+        }));
     }
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)

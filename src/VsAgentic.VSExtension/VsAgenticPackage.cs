@@ -167,6 +167,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         _sessionListViewModel = new SessionListViewModel();
         _sessionListViewModel.ConfirmDelete = ConfirmSessionDelete;
+        _sessionListViewModel.GetOpenSessions = () => _chatWindows.Values
+            .Select(w => (w.ChatControl.DataContext as ChatSessionViewModel)?.SessionInfo)
+            .OfType<SessionInfo>()
+            .ToList();
 
         // Initialize persistence and load saved sessions
         await InitializeSessionPersistenceAsync();

@@ -212,6 +212,16 @@ public sealed class InterruptedWorkStoreTests : IDisposable
     }
 
     [Fact]
+    public void Archive_question_does_not_offer_to_continue()
+    {
+        var question = ResumeMessage.BuildArchiveQuestion(Work(5, true, "a"), "Claude");
+        Assert.Contains("when you archive it:\n\n• The answer in progress\n• a", question);
+        Assert.DoesNotContain("continue", question);
+
+        Assert.EndsWith("you can ask Claude to continue.", ResumeMessage.BuildCloseQuestion(Work(5, true), "Claude"));
+    }
+
+    [Fact]
     public void Message_names_the_stopped_work()
     {
         var text = ResumeMessage.Build(Work(5, true, "Run the full\r\n  browser suite", " "));

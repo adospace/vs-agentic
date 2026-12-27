@@ -70,20 +70,30 @@ public static class ResumeMessage
     }
 
     /// <summary>The question before the user closes a chat that works.</summary>
-    public static string BuildCloseQuestion(InterruptedWorkRecord work, string agentName)
+    public static string BuildCloseQuestion(InterruptedWorkRecord work, string agentName) =>
+        BuildQuestion(work, agentName, "close")
+        + $"\n\nWhen you open the chat again, you can ask {agentName} to continue.";
+
+    /// <summary>
+    /// The question before the user archives a chat that works. It promises no
+    /// notice later: the saved work of an archived chat is dropped.
+    /// </summary>
+    public static string BuildArchiveQuestion(InterruptedWorkRecord work, string agentName) =>
+        BuildQuestion(work, agentName, "archive");
+
+    private static string BuildQuestion(InterruptedWorkRecord work, string agentName, string verb)
     {
         var lines = Describe(work).ToList();
         if (work.IsAnswering)
             lines.Insert(0, "The answer in progress");
 
         var text = new StringBuilder();
-        text.Append(agentName).Append(" is still working in this chat. This work stops when you close it:\n");
+        text.Append(agentName).Append(" is still working in this chat. This work stops when you ").Append(verb).Append(" it:\n");
         foreach (var line in lines.Take(MaxLinesInQuestion))
             text.Append("\n• ").Append(line);
         if (lines.Count > MaxLinesInQuestion)
             text.Append("\n• and ").Append(lines.Count - MaxLinesInQuestion).Append(" more");
 
-        text.Append("\n\nWhen you open the chat again, you can ask ").Append(agentName).Append(" to continue.");
         return text.ToString();
     }
 

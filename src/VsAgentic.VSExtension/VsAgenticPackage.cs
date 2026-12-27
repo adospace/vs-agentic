@@ -174,6 +174,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         _sessionListViewModel = new SessionListViewModel();
         _sessionListViewModel.ConfirmDelete = ConfirmSessionDelete;
+        _sessionListViewModel.ConfirmArchive = ConfirmSessionArchive;
 
         // Initialize persistence and load saved sessions
         await InitializeSessionPersistenceAsync();
@@ -670,10 +671,35 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (_isSwitchingWorkspace || VsShellUtilities.ShutdownToken.IsCancellationRequested) return true;
         if (_interruptedWork?.GetWork(viewModel) is not { } work) return true;
 
+        return AskToStopWork(
+            $"Close the chat \"{session.Name}\"?", ResumeMessage.BuildCloseQuestion(work, "Claude"));
+    }
+
+    /// <summary>
+    /// Asks before the user archives a chat that still works: archiving closes
+    /// its window. True when there is nothing to lose.
+    /// </summary>
+    private bool ConfirmSessionArchive(SessionInfo session)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        if (!_chatWindows.TryGetValue(session.Id, out var window)
+            || window.ChatControl.DataContext is not ChatSessionViewModel viewModel
+            || _interruptedWork?.GetWork(viewModel) is not { } work)
+            return true;
+
+        return AskToStopWork(
+            $"Archive the chat \"{session.Name}\"?", ResumeMessage.BuildArchiveQuestion(work, "Claude"));
+    }
+
+    private bool AskToStopWork(string title, string question)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
         var answer = VsShellUtilities.ShowMessageBox(
             this,
-            ResumeMessage.BuildCloseQuestion(work, "Claude"),
-            $"Close the chat \"{session.Name}\"?",
+            question,
+            title,
             OLEMSGICON.OLEMSGICON_WARNING,
             OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
             OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);

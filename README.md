@@ -249,7 +249,7 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 
 ### Watch all solutions in one window
 
-Go to **View → Other Windows → VsAgentic Monitor**. A small window opens that stays on top and follows you to every virtual desktop. It lists the sessions of all open Visual Studio windows that work, wait for you or have just finished, the most urgent first. Click a session to switch to its Visual Studio window and open it there.
+Go to **View → Other Windows → VsAgentic Monitor**. A small window opens that stays on top and follows you to every virtual desktop. It lists the open sessions of all Visual Studio windows, the most urgent first: those that wait for you, have just finished or work. Idle sessions come last, in gray, and **Draft** marks one with a message you have not sent. Click a session to switch to its Visual Studio window and open it there.
 
 **Recent** under the list shows the last 50 changes since the window opened: when a session started, waited for you, finished, was viewed or was closed. Click an entry to open its session. Click **Recent** to hide or show the section.
 

@@ -1726,7 +1726,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     // end: the message would join the calls Stop has cancelled.
     private bool CanSend() =>
         (!IsBusy || (_chatService?.CanQueueMessages == true && !IsStopPending))
-        && (!string.IsNullOrWhiteSpace(InputText) || PendingAttachments.Count > 0);
+        && HasDraft;
+
+    /// <summary>Whether the input box holds text or attachments that are not sent.</summary>
+    public bool HasDraft => !string.IsNullOrWhiteSpace(InputText) || PendingAttachments.Count > 0;
 
     private bool IsStopPending => _sendCts?.IsCancellationRequested == true;
 

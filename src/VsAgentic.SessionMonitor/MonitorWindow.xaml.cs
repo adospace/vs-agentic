@@ -25,7 +25,7 @@ internal partial class MonitorWindow : Window
     private const double MinFullWidth = 240;
     private const double MinFullHeight = 160;
 
-    private readonly OtherSolutionsViewModel _view = new();
+    private readonly OtherSolutionsViewModel _view = new(includeIdle: true);
     private readonly MonitorHistory _history = new();
     private readonly MonitorLifetime _lifetime = new();
     private readonly InstanceReader _reader;

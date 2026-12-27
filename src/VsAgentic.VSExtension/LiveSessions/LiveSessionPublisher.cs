@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Threading;
@@ -136,7 +137,8 @@ internal sealed class LiveSessionPublisher : IDisposable
         var tracked = new Tracked(viewModel, session)
         {
             Activity = ToLiveActivity(session),
-            SinceUtc = DateTime.UtcNow
+            SinceUtc = DateTime.UtcNow,
+            HasDraft = viewModel.HasDraft
         };
 
         tracked.SessionHandler = (_, e) =>
@@ -155,10 +157,14 @@ internal sealed class LiveSessionPublisher : IDisposable
         {
             if (e.PropertyName == nameof(ChatSessionViewModel.ContextFraction))
                 OnChanged(tracked);
+            else if (e.PropertyName == nameof(ChatSessionViewModel.InputText))
+                OnDraftChanged(tracked);
         };
+        tracked.AttachmentsHandler = (_, _) => OnDraftChanged(tracked);
 
         session.PropertyChanged += tracked.SessionHandler;
         viewModel.PropertyChanged += tracked.ViewModelHandler;
+        viewModel.PendingAttachments.CollectionChanged += tracked.AttachmentsHandler;
         _tracked[viewModel] = tracked;
         ScheduleWrite();
     }
@@ -170,6 +176,7 @@ internal sealed class LiveSessionPublisher : IDisposable
 
         tracked.Session.PropertyChanged -= tracked.SessionHandler;
         viewModel.PropertyChanged -= tracked.ViewModelHandler;
+        viewModel.PendingAttachments.CollectionChanged -= tracked.AttachmentsHandler;
         _tracked.Remove(viewModel);
         ScheduleWrite();
     }
@@ -189,6 +196,15 @@ internal sealed class LiveSessionPublisher : IDisposable
     }
 
     private void OnChanged(Tracked tracked) => ScheduleWrite();
+
+    // Runs on every key; only the first and the last one change the state.
+    private void OnDraftChanged(Tracked tracked)
+    {
+        var hasDraft = tracked.ViewModel.HasDraft;
+        if (hasDraft == tracked.HasDraft) return;
+        tracked.HasDraft = hasDraft;
+        ScheduleWrite();
+    }
 
     private void ScheduleWrite()
     {
@@ -281,7 +297,8 @@ internal sealed class LiveSessionPublisher : IDisposable
             Activity = tracked.Activity,
             ActivitySinceUtc = tracked.SinceUtc,
             Status = tracked.Session.ActivityStatus,
-            ContextFraction = fraction > 0 ? fraction : null
+            ContextFraction = fraction > 0 ? fraction : null,
+            HasDraft = tracked.ViewModel.HasDraft
         };
     }
 
@@ -373,6 +390,7 @@ internal sealed class LiveSessionPublisher : IDisposable
         {
             tracked.Session.PropertyChanged -= tracked.SessionHandler;
             tracked.ViewModel.PropertyChanged -= tracked.ViewModelHandler;
+            tracked.ViewModel.PendingAttachments.CollectionChanged -= tracked.AttachmentsHandler;
         }
         _tracked.Clear();
 
@@ -400,7 +418,9 @@ internal sealed class LiveSessionPublisher : IDisposable
         public SessionInfo Session { get; }
         public LiveActivity Activity { get; set; }
         public DateTime SinceUtc { get; set; }
+        public bool HasDraft { get; set; }
         public PropertyChangedEventHandler? SessionHandler { get; set; }
         public PropertyChangedEventHandler? ViewModelHandler { get; set; }
+        public NotifyCollectionChangedEventHandler? AttachmentsHandler { get; set; }
     }
 }

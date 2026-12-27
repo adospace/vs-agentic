@@ -111,7 +111,7 @@ public class SessionMonitorTests
     }
 
     [Fact]
-    public void Records_a_closed_session_only_when_it_was_in_the_list()
+    public void Records_a_closed_session_unless_it_was_idle()
     {
         var history = new MonitorHistory();
         history.Update(new[] { Instance(("a", LiveActivity.Done), ("b", LiveActivity.Idle)) }, Start);

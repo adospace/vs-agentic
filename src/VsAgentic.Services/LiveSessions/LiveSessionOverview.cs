@@ -40,17 +40,23 @@ public static class LiveSessionOverview
     /// <summary>
     /// The sessions that do something, most urgent first: waiting for the
     /// user, then finished and not yet seen, then working. Within each group
-    /// the one that has been in its state longest comes first. Idle sessions
-    /// are left out; they need nothing from the user.
+    /// the one that has been in its state longest comes first.
     /// </summary>
+    /// <param name="includeIdle">
+    /// Adds the idle sessions at the end: first those with an unsent message,
+    /// then the others, the one used last first. They are left out otherwise;
+    /// they need nothing from the user.
+    /// </param>
     public static IReadOnlyList<LiveSessionRow> BuildRows(
-        IEnumerable<LiveInstanceState> instances, DateTime nowUtc)
+        IEnumerable<LiveInstanceState> instances, DateTime nowUtc, bool includeIdle = false)
     {
         return instances
             .SelectMany(i => i.Sessions.Select(s => (Instance: i, Session: s)))
-            .Where(x => x.Session.Activity != LiveActivity.Idle)
-            .OrderBy(x => Rank(x.Session.Activity))
-            .ThenBy(x => x.Session.ActivitySinceUtc)
+            .Where(x => includeIdle || x.Session.Activity != LiveActivity.Idle)
+            .OrderBy(x => Rank(x.Session))
+            .ThenBy(x => x.Session.Activity == LiveActivity.Idle
+                ? -x.Session.ActivitySinceUtc.Ticks
+                : x.Session.ActivitySinceUtc.Ticks)
             .ThenBy(x => SolutionName(x.Instance), StringComparer.CurrentCultureIgnoreCase)
             .Select(x => new LiveSessionRow
             {
@@ -102,13 +108,13 @@ public static class LiveSessionOverview
         return minutes == 0 ? $"{hours} h" : $"{hours} h {minutes} min";
     }
 
-    private static int Rank(LiveActivity activity) => activity switch
+    private static int Rank(LiveSessionState session) => session.Activity switch
     {
         LiveActivity.Waiting => 0,
         LiveActivity.Done => 1,
         LiveActivity.Working => 2,
         LiveActivity.Background => 3,
-        _ => 4
+        _ => session.HasDraft ? 4 : 5
     };
 
     private static string SolutionName(LiveInstanceState instance)
@@ -120,7 +126,7 @@ public static class LiveSessionOverview
         LiveActivity.Working => NonEmpty(session.Status, "Working"),
         LiveActivity.Background => "Running in background",
         LiveActivity.Done => "Finished",
-        _ => string.Empty
+        _ => session.HasDraft ? "Draft" : "Idle"
     };
 
     private static string NonEmpty(string? value, string fallback)

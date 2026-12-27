@@ -11,7 +11,12 @@ namespace VsAgentic.UI.ViewModels;
 /// </summary>
 public partial class OtherSolutionsViewModel : ObservableObject
 {
-    /// <summary>The sessions that do something, most urgent first.</summary>
+    private readonly bool _includeIdle;
+
+    /// <param name="includeIdle">Whether the idle sessions show too, after the others.</param>
+    public OtherSolutionsViewModel(bool includeIdle = false) => _includeIdle = includeIdle;
+
+    /// <summary>The sessions, most urgent first.</summary>
     public ObservableCollection<OtherSessionViewModel> Rows { get; } = new();
 
     /// <summary>Raised when the user picks a session to show in its own instance.</summary>
@@ -42,7 +47,7 @@ public partial class OtherSolutionsViewModel : ObservableObject
     /// <summary>Brings the section up to date with a new read of the other instances.</summary>
     public void Update(IReadOnlyList<LiveInstanceState> instances, DateTime nowUtc)
     {
-        var rows = LiveSessionOverview.BuildRows(instances, nowUtc);
+        var rows = LiveSessionOverview.BuildRows(instances, nowUtc, _includeIdle);
         UpdateRows(rows);
         OnPropertyChanged(nameof(HasRows));
         Summary = LiveSessionOverview.Summarize(rows);

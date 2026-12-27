@@ -236,6 +236,26 @@ public class LiveSessionOverviewTests
     }
 
     [Fact]
+    public void Idle_sessions_come_last_when_asked_for_drafts_first_and_do_not_count()
+    {
+        var draft = Session("draft", LiveActivity.Idle, 50);
+        draft.HasDraft = true;
+        var busy = Session("busy", LiveActivity.Working, 1, "Reading files…");
+        busy.HasDraft = true;
+
+        var rows = LiveSessionOverview.BuildRows(new[]
+        {
+            Instance("ProjectA", Session("old", LiveActivity.Idle, 30), Session("recent", LiveActivity.Idle, 2)),
+            Instance("ProjectB", draft, busy)
+        }, Now, includeIdle: true);
+
+        Assert.Equal(new[] { "busy", "draft", "recent", "old" }, rows.Select(r => r.Title));
+        Assert.Equal(new[] { "Reading files…", "Draft", "Idle", "Idle" }, rows.Select(r => r.Status));
+        Assert.Equal("1 working", LiveSessionOverview.Summarize(rows));
+        Assert.Equal("Nothing running", LiveSessionOverview.Summarize(rows.Skip(1).ToList()));
+    }
+
+    [Fact]
     public void Within_a_group_the_longest_waiting_comes_first()
     {
         var rows = LiveSessionOverview.BuildRows(new[]

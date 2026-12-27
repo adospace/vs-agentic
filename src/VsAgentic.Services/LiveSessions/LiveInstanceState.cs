@@ -83,4 +83,10 @@ public sealed class LiveSessionState
 
     /// <summary>Share of the context window in use, 0 to 1; null before the first turn.</summary>
     public double? ContextFraction { get; set; }
+
+    /// <summary>
+    /// Whether the message box holds text or attachments that are not sent.
+    /// The text itself stays in its instance.
+    /// </summary>
+    public bool HasDraft { get; set; }
 }

@@ -43,6 +43,16 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Solution and title of a session; an idle one steps back. -->
+        <Style x:Key="RowText" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Row.Activity}" Value="{x:Static live:LiveActivity.Idle}">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="FlatButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
@@ -164,7 +174,7 @@
                                Foreground="{DynamicResource MutedBrush}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Text" Value="No session is working or waiting for you." />
+                                <Setter Property="Text" Value="No session is open." />
                                 <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding HasRows}" Value="False">
@@ -205,7 +215,7 @@
                                                            ToolTip="{Binding Row.SolutionName, Mode=OneWay}"
                                                            FontWeight="SemiBold"
                                                            MaxWidth="110"
-                                                           TextTrimming="CharacterEllipsis" />
+                                                           Style="{StaticResource RowText}" />
                                             </Grid>
                                             <StackPanel>
                                                 <DockPanel>
@@ -219,7 +229,7 @@
                                                                Margin="8,0,0,0" />
                                                     <TextBlock Text="{Binding Row.Title, Mode=OneWay}"
                                                                ToolTip="{Binding Row.Title, Mode=OneWay}"
-                                                               TextTrimming="CharacterEllipsis" />
+                                                               Style="{StaticResource RowText}" />
                                                 </DockPanel>
                                                 <DockPanel>
                                                     <TextBlock DockPanel.Dock="Right"
@@ -256,7 +266,7 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- What became of the sessions that left the list. -->
+                <!-- What happened to the sessions. -->
                 <DockPanel Grid.Row="1">
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,1,0,0">
                         <Button x:Name="RecentButton"

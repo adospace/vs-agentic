@@ -31,8 +31,8 @@ internal sealed class MonitorEvent
 }
 
 /// <summary>
-/// The last changes of the sessions, newest first. A session leaves the list of
-/// the monitor when it has nothing more to say; this tells what became of it.
+/// The last changes of the sessions, newest first. The list of the monitor shows
+/// only how the sessions are now; this tells what happened to them.
 /// </summary>
 internal sealed class MonitorHistory
 {
@@ -101,7 +101,7 @@ internal sealed class MonitorHistory
         if (before is null) return;
         foreach (var session in before.Sessions)
         {
-            // An idle session was not in the list, so nothing went away.
+            // An idle session that closes had nothing left to do or to show.
             if (session.Activity != LiveActivity.Idle && now.Sessions.All(s => s.Id != session.Id))
                 events.Add(Create(before, session, "Session closed", LiveActivity.Idle, nowUtc));
         }

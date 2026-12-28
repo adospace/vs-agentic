@@ -230,6 +230,18 @@ public class VsAgenticOptionsPage : DialogPage
     public bool NotifyWhenComplete { get; set; } = true;
 
     [Category("Notifications")]
+    [DisplayName("Waiting for input - say it aloud")]
+    [Description("Say aloud that a session waits for you, for example \"Claude asks for permission\", when Visual Studio is not the active window. With more than one chat open, the name of the chat is said too. Uses an English voice installed in Windows; nothing is sent anywhere.")]
+    [DefaultValue(false)]
+    public bool SpeakWhenWaiting { get; set; }
+
+    [Category("Notifications")]
+    [DisplayName("Completed - say it aloud")]
+    [Description("Say aloud \"Claude has finished\" when a turn finishes and Visual Studio is not the active window. With more than one chat open, the name of the chat is said too. Uses an English voice installed in Windows; nothing is sent anywhere.")]
+    [DefaultValue(false)]
+    public bool SpeakWhenComplete { get; set; }
+
+    [Category("Notifications")]
     [DisplayName("Flash the taskbar button")]
     [Description("Flash the Visual Studio button on the taskbar while a session waits for you or has a finished turn you have not seen, and Visual Studio is not the active window. To see the button from another virtual desktop, set Windows to show taskbar windows on all desktops.")]
     [DefaultValue(true)]

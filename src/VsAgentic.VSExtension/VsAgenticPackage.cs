@@ -389,6 +389,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         _attention = new AttentionNotifier(
             optionsPage,
             toast,
+            new VsAgentic.Services.Speech.WindowsSpeaker(LogFailure),
             GetSolutionName,
             session => OpenOrActivateSessionAsync(session),
             LogFailure);

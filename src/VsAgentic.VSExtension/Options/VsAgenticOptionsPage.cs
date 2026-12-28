@@ -108,7 +108,7 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Claude CLI")]
     [DisplayName("Allow Remote Control")]
-    [Description("False (default): chats do not offer Remote Control. True: each chat gets a Remote button under the input. Turned on there, it opens a session that the Claude app on your phone or claude.ai joins, and messages sent from there run in that chat in Visual Studio, with the chat's permissions. Anyone signed in to your Claude account can send them. Each chat has to turn it on separately. Turning this off ends Remote Control in every open chat.")]
+    [Description("False (default): chats do not offer Remote Control. True: you can turn on Remote Control in each chat, under the input. It opens a session that the Claude app on your phone or claude.ai joins, and messages sent from there run in that chat in Visual Studio, with the chat's permissions. Anyone signed in to your Claude account can send them. Turning this off ends Remote Control in every open chat.")]
     [DefaultValue(false)]
     public bool AllowRemoteControl { get; set; }
 

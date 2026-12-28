@@ -22,7 +22,7 @@ internal sealed class ConnectAgentDialog : DialogWindow
     public ConnectAgentDialog(bool isAllowed)
     {
         _isAllowed = isAllowed;
-        Title = "Connect another agent";
+        Title = "Set up access from another agent";
         Width = 720;
         Height = 560;
         MinWidth = 420;
@@ -163,7 +163,7 @@ internal sealed class ConnectAgentDialog : DialogWindow
     }
 }
 
-/// <summary>Shows the "…" button on the Connect another agent row of the options grid.</summary>
+/// <summary>Shows the "…" button on the "Set up access from another agent" row of the options grid.</summary>
 internal sealed class ConnectAgentEditor : UITypeEditor
 {
     public override UITypeEditorEditStyle GetEditStyle(ITypeDescriptorContext? context) => UITypeEditorEditStyle.Modal;

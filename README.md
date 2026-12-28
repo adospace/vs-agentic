@@ -54,7 +54,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 - **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip
 - **Let Claude read the debugger** — `Off` (default), `WhereItStopped` or `WhereItStoppedAndValues`. See [Visual Studio tools for Claude](#-visual-studio-tools-for-claude)
 - **Let other agents use Visual Studio tools** — off by default. See [Use the tools from other agents](#use-the-tools-from-other-agents)
-- **Connect another agent…** — click **…** for the command that adds the tools to Claude Code in a terminal, Codex or VS Code
+- **Set up access from another agent…** — click **…** for the command that adds the tools to Claude Code in a terminal, Codex or VS Code
 - **Keep days of activity** — a session with no activity for this many days is archived, and an archived session is deleted after the same time (default 30; 0 turns the cleanup off)
 
 ### 🧰 Built-in Agentic Tools
@@ -84,8 +84,8 @@ The debugger tools are off until you turn them on under **Debugger** in **Tools 
 #### Use the tools from other agents
 Claude Code in a terminal, Codex, an agent in VS Code and other MCP clients can use the same tools while Visual Studio is open:
 
-1. In **Tools → Options → VsAgentic → General → Other agents**, set **Let other agents use Visual Studio tools** to `True` and click **OK**.
-2. Click **…** next to **Connect another agent…**, copy the command for your agent and run it once.
+1. In **Tools → Options → VsAgentic → General → Visual Studio tools for other agents**, set **Let other agents use Visual Studio tools** to `True` and click **OK**.
+2. Click **…** next to **Set up access from another agent…**, copy the command for your agent and run it once.
 3. Start the agent in the folder of your solution. When it calls a tool for the first time, a window with **Allow** and **Deny** opens above all other windows.
 
 **Allow** is valid until you close Visual Studio or turn the option off. `get_debug_values` asks on every call. When several Visual Studio windows are open, the agent gets the one whose solution contains its folder.

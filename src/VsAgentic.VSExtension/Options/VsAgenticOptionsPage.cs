@@ -249,16 +249,16 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(DebuggerAccessLevel.Off)]
     public DebuggerAccessLevel DebuggerAccess { get; set; } = DebuggerAccessLevel.Off;
 
-    [Category("Other agents")]
+    [Category("Visual Studio tools for other agents")]
     [DisplayName("Let other agents use Visual Studio tools")]
     [Description("Off (default): only VsAgentic chats have the tools. On: also Claude Code in a terminal, Codex and other agents on this computer. Visual Studio asks you about each agent. The Debugger setting applies to them too.")]
     [DefaultValue(false)]
     public bool AllowOtherAgents { get; set; }
 
     // A button, like Check setup.
-    [Category("Other agents")]
-    [DisplayName("Connect another agent…")]
-    [Description("Click the … button for the command that adds the Visual Studio tools to Claude Code, Codex or VS Code.")]
+    [Category("Visual Studio tools for other agents")]
+    [DisplayName("Set up access from another agent…")]
+    [Description("Click the … button for the command that adds the Visual Studio tools to Claude Code in a terminal, Codex or VS Code. This does not let VsAgentic run or control other agents.")]
     [Editor(typeof(ConnectAgentEditor), typeof(System.Drawing.Design.UITypeEditor))]
     [TypeConverter(typeof(SetupCheckConverter))]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -269,7 +269,7 @@ public class VsAgenticOptionsPage : DialogPage
         set { }
     }
 
-    private const string ConnectAgentPrompt = "Click … to see the commands";
+    private const string ConnectAgentPrompt = "Click … to see the setup commands";
 
     [Category("Sessions")]
     [DisplayName("Keep days of activity")]

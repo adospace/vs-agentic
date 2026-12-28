@@ -33,6 +33,7 @@
     <Compile Include="..\VsAgentic.SessionMonitor\MonitorHistory.cs" Link="SessionMonitor\MonitorHistory.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\MonitorLifetime.cs" Link="SessionMonitor\MonitorLifetime.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\MonitorSettings.cs" Link="SessionMonitor\MonitorSettings.cs" />
+    <Compile Include="..\VsAgentic.SessionMonitor\VisualStudioColors.cs" Link="SessionMonitor\VisualStudioColors.cs" />
     <Compile Include="..\VsAgentic.SessionMonitor\WindowPlacement.cs" Link="SessionMonitor\WindowPlacement.cs" />
   </ItemGroup>
 

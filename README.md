@@ -255,6 +255,8 @@ Go to **View → Other Windows → VsAgentic Monitor**. A small window opens tha
 
 The arrow button, or a double-click on the top row, folds the window to a strip with only the counts. Drag the top row to move the window. It remembers its place and size. It has no button on the taskbar.
 
+The window takes the colors of the Visual Studio theme. When the open Visual Studio windows have different themes, it takes those of the one you used last. To pick other colors, right-click the window and choose **Use Windows theme**, **Light theme** or **Dark theme**.
+
 There is one monitor window for all Visual Studio windows. It closes itself two minutes after the last of them closes.
 
 ### Troubleshooting

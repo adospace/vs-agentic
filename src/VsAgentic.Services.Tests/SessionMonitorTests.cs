@@ -146,15 +146,67 @@ public class SessionMonitorTests
         Assert.Equal("Continued", history.Events[0].Text);
     }
 
+    private static LiveInstanceState Themed(string background, DateTime? activated, string text = "#F0F0F0", string muted = "#B8B8B8", string edge = "#555555") => new()
+    {
+        ProcessStartUtc = Start,
+        ActivatedUtc = activated,
+        Colors = new LiveInstanceColors { Background = background, Text = text, MutedText = muted, Edge = edge }
+    };
+
+    [Fact]
+    public void Takes_the_colors_of_the_instance_used_last()
+    {
+        var colors = VisualStudioColors.OfLastUsed(new[]
+        {
+            Themed("#101010", Start.AddMinutes(1)),
+            Themed("#202020", Start.AddMinutes(3)),
+            Themed("#303030", null),
+            new LiveInstanceState { ActivatedUtc = Start.AddMinutes(9) } // an older version
+        });
+        Assert.Equal(new Rgb(0x20, 0x20, 0x20), colors!.Window);
+        Assert.Equal(new Rgb(0xF0, 0xF0, 0xF0), colors.Text);
+        Assert.False(colors.IsLight);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("#12345")]
+    [InlineData("#GG0000")]
+    [InlineData(null)]
+    public void Takes_no_colors_it_cannot_read(string? background)
+    {
+        Assert.Null(VisualStudioColors.OfLastUsed(new[] { Themed(background!, Start) }));
+        Assert.Null(VisualStudioColors.OfLastUsed(Array.Empty<LiveInstanceState>()));
+    }
+
+    [Theory]
+    [InlineData("#000000", "#00FF41", "#003B00", "#001000", false)]
+    [InlineData("#FFFFFF", "#1B1B1B", "#DDDDDD", "#F0F0F0", true)]
+    [InlineData("#808080", "#808080", "#808080", "#808080", true)]
+    public void Keeps_every_theme_readable(string background, string text, string muted, string edge, bool light)
+    {
+        var colors = VisualStudioColors.OfLastUsed(new[] { Themed(background, Start, text, muted, edge) })!;
+        Assert.Equal(light, colors.IsLight);
+        Assert.True(colors.Text.Contrast(colors.Window) >= 4.5);
+        Assert.True(colors.Muted.Contrast(colors.Window) >= 4.5);
+        Assert.True(colors.Edge.Contrast(colors.Window) >= 1.5);
+        Assert.True(colors.ReadableHere(new Rgb(0x60, 0xB4, 0xFF)).Contrast(colors.Window) >= 4.5);
+    }
+
+    [Fact]
+    public void Follows_the_theme_of_Visual_Studio_until_the_user_picks_another() =>
+        Assert.Equal(MonitorColors.VisualStudio, new MonitorSettings().Colors);
+
     [Fact]
     public void Remembers_its_settings()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "monitor.json");
         try
         {
-            new MonitorSettings { Left = -5, Top = 7, Width = 400, Height = 250, IsStrip = true, ShowRecent = false }.Save(path);
+            new MonitorSettings { Left = -5, Top = 7, Width = 400, Height = 250, IsStrip = true, ShowRecent = false, Colors = MonitorColors.Dark }.Save(path);
             var read = MonitorSettings.Load(path);
             Assert.False(read.ShowRecent);
+            Assert.Equal(MonitorColors.Dark, read.Colors);
             Assert.Equal((-5, 7, 400d, 250d, true), (read.Left!.Value, read.Top!.Value, read.Width, read.Height, read.IsStrip));
         }
         finally

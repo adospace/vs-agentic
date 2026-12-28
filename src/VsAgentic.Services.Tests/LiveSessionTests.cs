@@ -42,6 +42,21 @@ public class LiveSessionRegistryTests : IDisposable
     };
 
     [Fact]
+    public void Reads_the_colors_and_the_last_use_of_an_instance()
+    {
+        _running.Add(2);
+        var instance = Instance(2, "ProjectB");
+        instance.ActivatedUtc = Start.AddMinutes(5);
+        instance.Colors = new LiveInstanceColors { Background = "#000000", Text = "#00FF41" };
+        Registry().Write(instance);
+
+        var other = Assert.Single(Registry().ReadOthers(ownProcessId: 1, rootSuffix: ""));
+
+        Assert.Equal(Start.AddMinutes(5), other.ActivatedUtc);
+        Assert.Equal(("#000000", "#00FF41"), (other.Colors!.Background, other.Colors.Text));
+    }
+
+    [Fact]
     public void Reads_what_another_instance_wrote()
     {
         _running.UnionWith(new[] { 1, 2 });

@@ -56,7 +56,25 @@ public sealed class LiveInstanceState
 
     public DateTime UpdatedUtc { get; set; }
 
+    /// <summary>When the user last switched to this instance; null when they have not.</summary>
+    public DateTime? ActivatedUtc { get; set; }
+
+    /// <summary>The colors of its theme; null from a version that does not write them.</summary>
+    public LiveInstanceColors? Colors { get; set; }
+
     public List<LiveSessionState> Sessions { get; set; } = new();
+}
+
+/// <summary>
+/// Colors of the theme of a Visual Studio instance, as "#RRGGBB", for a window
+/// outside it that wants to look the same.
+/// </summary>
+public sealed class LiveInstanceColors
+{
+    public string Background { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public string MutedText { get; set; } = string.Empty;
+    public string Edge { get; set; } = string.Empty;
 }
 
 /// <summary>One open session of a Visual Studio instance.</summary>

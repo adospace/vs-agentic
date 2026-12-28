@@ -4,6 +4,18 @@ using System.Text.Json;
 
 namespace VsAgentic.SessionMonitor;
 
+/// <summary>The colors the user picked. The numbers are in the settings file.</summary>
+internal enum MonitorColors
+{
+    /// <summary>The theme of the Visual Studio used last.</summary>
+    VisualStudio = 0,
+
+    /// <summary>Light or dark as Windows says.</summary>
+    Windows = 1,
+    Light = 2,
+    Dark = 3
+}
+
 /// <summary>What the window remembers between runs.</summary>
 internal sealed class MonitorSettings
 {
@@ -23,6 +35,8 @@ internal sealed class MonitorSettings
 
     /// <summary>Whether the last events show under the sessions.</summary>
     public bool ShowRecent { get; set; } = true;
+
+    public MonitorColors Colors { get; set; }
 
     public static string GetPath(string rootSuffix) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

@@ -1,10 +1,14 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.LiveSessions;
 using VsAgentic.UI.ViewModels;
+using VsAgentic.VSExtension.ToolWindows;
 using Task = System.Threading.Tasks.Task;
 
 namespace VsAgentic.VSExtension.LiveSessions;
@@ -46,6 +50,8 @@ internal sealed class LiveSessionPublisher : IDisposable
     private readonly DispatcherTimer _readTimer;
     private readonly DispatcherTimer _refreshTimer;
     private FileSystemWatcher? _watcher;
+    private DateTime? _activatedUtc;
+    private LiveInstanceColors? _colors;
     private bool _reading;
     private bool _readAgain;
     private bool _disposed;
@@ -104,6 +110,13 @@ internal sealed class LiveSessionPublisher : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
 
+        if (Application.Current is { } app)
+        {
+            if (app.MainWindow?.IsActive == true) _activatedUtc = DateTime.UtcNow;
+            app.Activated += OnActivated;
+        }
+        VSColorTheme.ThemeChanged += OnThemeChanged;
+        ReadColors();
         WriteNow();
 
         try
@@ -195,6 +208,62 @@ internal sealed class LiveSessionPublisher : IDisposable
         ScheduleWrite();
     }
 
+    private void OnActivated(object? sender, EventArgs e)
+    {
+        _activatedUtc = DateTime.UtcNow;
+        ScheduleWrite();
+    }
+
+    // Later, when the resources of the new theme are in place.
+    private void OnThemeChanged(ThemeChangedEventArgs e) =>
+        _ = _writeTimer.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_disposed) return;
+            ReadColors();
+            ScheduleWrite();
+        }));
+
+    /// <summary>Takes the colors the chat window uses for the same parts.</summary>
+    private void ReadColors()
+    {
+        try
+        {
+            var background = Themed(EnvironmentColors.ToolWindowBackgroundColorKey);
+
+            // Some colors of the shell palette are partly transparent. They
+            // are laid over the background, because the file has none of that.
+            string Get(string shellColor, ThemeResourceKey fallback)
+            {
+                var color = ShellPalette.TryGetColor(shellColor) ?? Themed(fallback);
+                var share = color.A / 255.0;
+                byte Mix(byte top, byte bottom) => (byte)Math.Round(top * share + bottom * (1 - share));
+                return ToHex(Color.FromRgb(
+                    Mix(color.R, background.R), Mix(color.G, background.G), Mix(color.B, background.B)));
+            }
+
+            _colors = new LiveInstanceColors
+            {
+                Background = ToHex(background),
+                Text = Get("TextFillPrimary", EnvironmentColors.ToolWindowTextColorKey),
+                MutedText = Get("TextFillSecondary", EnvironmentColors.CommandBarTextInactiveColorKey),
+                Edge = Get("ControlStrokeDefault", EnvironmentColors.ToolWindowBorderColorKey)
+            };
+        }
+        catch (Exception ex)
+        {
+            // The monitor window then uses other colors; the sessions matter more.
+            _log("Could not read the colors of the theme", ex);
+        }
+
+        static Color Themed(ThemeResourceKey key)
+        {
+            var color = VSColorTheme.GetThemedColor(key);
+            return Color.FromRgb(color.R, color.G, color.B);
+        }
+
+        static string ToHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    }
+
     private void OnChanged(Tracked tracked) => ScheduleWrite();
 
     // Runs on every key; only the first and the last one change the state.
@@ -231,6 +300,8 @@ internal sealed class LiveSessionPublisher : IDisposable
             SolutionName = _solutionName() ?? string.Empty,
             SolutionPath = _solutionPath() ?? string.Empty,
             UpdatedUtc = DateTime.UtcNow,
+            ActivatedUtc = _activatedUtc,
+            Colors = _colors,
             Sessions = _tracked.Values.Select(ToState).ToList()
         };
 
@@ -374,6 +445,9 @@ internal sealed class LiveSessionPublisher : IDisposable
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_disposed) return;
         _disposed = true;
+
+        VSColorTheme.ThemeChanged -= OnThemeChanged;
+        if (Application.Current is { } app) app.Activated -= OnActivated;
 
         _writeTimer.Stop();
         _readTimer.Stop();

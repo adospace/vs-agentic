@@ -35,6 +35,12 @@ internal sealed class InstanceReader : IDisposable
         _refreshTimer.Tick += (_, _) => { StartWatcher(); ReadNow(); };
     }
 
+    /// <summary>
+    /// Reads the instances at once, for the colors the window opens with. The
+    /// window would otherwise open in other colors and change them.
+    /// </summary>
+    public IReadOnlyList<LiveInstanceState> ReadFirst() => _registry.ReadOthers(_processId, _rootSuffix);
+
     public void Start()
     {
         StartWatcher();

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -34,6 +35,8 @@ internal partial class MonitorWindow : Window
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _messageTimer;
     private IReadOnlyList<LiveInstanceState> _instances = Array.Empty<LiveInstanceState>();
+    // Those of the last Visual Studio stay when it closes.
+    private VisualStudioColors? _visualStudioColors;
     private IntPtr _handle;
     private bool _placed;
 
@@ -49,7 +52,8 @@ internal partial class MonitorWindow : Window
         _messageTimer.Tick += (_, _) => ShowMessage(null);
 
         InitializeComponent();
-        MonitorTheme.Apply(Resources);
+        _visualStudioColors = VisualStudioColors.OfLastUsed(_reader.ReadFirst());
+        ApplyColors();
         DataContext = _view;
         RecentList.ItemsSource = _history.Events;
         _history.Events.CollectionChanged += (_, _) => ShowRecentHint();
@@ -118,6 +122,11 @@ internal partial class MonitorWindow : Window
     {
         var now = DateTime.UtcNow;
         _instances = instances;
+        if (VisualStudioColors.OfLastUsed(instances) is { } colors && colors != _visualStudioColors)
+        {
+            _visualStudioColors = colors;
+            ApplyColors();
+        }
         _view.Update(instances, now);
         _history.Update(instances, now);
         if (_lifetime.Update(instances.Count, now)) Close();
@@ -184,6 +193,23 @@ internal partial class MonitorWindow : Window
         MessageText.Text = text ?? string.Empty;
         MessageText.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
         if (text is not null) _messageTimer.Start();
+    }
+
+    // ---- colors ----
+
+    private void OnColorsClick(object sender, RoutedEventArgs e)
+    {
+        _settings.Colors = (MonitorColors)((FrameworkElement)sender).Tag;
+        ApplyColors();
+        Save();
+    }
+
+    private void ApplyColors()
+    {
+        MonitorTheme.Apply(Resources, _settings.Colors, _visualStudioColors);
+        // The menu is a window of its own and does not find the colors here.
+        MonitorTheme.Apply(ColorsMenu.Resources, _settings.Colors, _visualStudioColors);
+        foreach (MenuItem item in ColorsMenu.Items) item.IsChecked = (MonitorColors)item.Tag == _settings.Colors;
     }
 
     // ---- size and place ----
@@ -340,7 +366,7 @@ internal partial class MonitorWindow : Window
         }
         catch (Exception ex)
         {
-            MonitorLog.Write("Could not save the place of the window", ex);
+            MonitorLog.Write("Could not save the settings of the window", ex);
         }
     }
 
@@ -348,7 +374,7 @@ internal partial class MonitorWindow : Window
 
     // Both events can come on another thread.
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke(new Action(() => MonitorTheme.Apply(Resources)));
+        Dispatcher.BeginInvoke(new Action(ApplyColors));
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke(new Action(KeepOnScreen));

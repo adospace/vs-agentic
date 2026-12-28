@@ -2,6 +2,7 @@
         x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:VsAgentic.SessionMonitor"
         xmlns:live="clr-namespace:VsAgentic.Services.LiveSessions"
         Title="VsAgentic Monitor"
         Icon="monitor.ico"
@@ -97,9 +98,138 @@
             <Setter Property="Stroke" Value="{DynamicResource TextBrush}" />
             <Setter Property="StrokeThickness" Value="1.2" />
         </Style>
+
+        <!-- The empty part of a scroll bar: a click moves by a page. -->
+        <Style x:Key="ScrollPage" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ColorsItem" TargetType="MenuItem">
+            <Setter Property="IsCheckable" Value="True" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="4" Padding="8,5,16,5">
+                            <DockPanel>
+                                <Path x:Name="Check"
+                                      DockPanel.Dock="Left"
+                                      Width="10"
+                                      Height="10"
+                                      Margin="0,0,8,0"
+                                      VerticalAlignment="Center"
+                                      Visibility="Hidden"
+                                      Stroke="{DynamicResource TextBrush}"
+                                      StrokeThickness="1.5"
+                                      Data="M1,5.5 L4,8.5 L9,2" />
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <!-- In a contrast theme the hover color is that of the window. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource Self}}" Value="True" />
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Back" Property="TextElement.FontWeight" Value="Bold" />
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The one of Windows is white in every theme. Only vertical ones show here. -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="MinWidth" Value="10" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb MinHeight="24">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border Background="Transparent" Padding="2,1">
+                                                    <Border x:Name="Bar"
+                                                            Background="{DynamicResource MutedBrush}"
+                                                            CornerRadius="3"
+                                                            Opacity="0.6" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bar" Property="Opacity" Value="1" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Bar" Property="Opacity" Value="1" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+        <Border.ContextMenu>
+            <ContextMenu x:Name="ColorsMenu">
+                <ContextMenu.Template>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{DynamicResource WindowBrush}"
+                                BorderBrush="{DynamicResource EdgeBrush}"
+                                BorderThickness="1"
+                                Padding="3">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </ContextMenu.Template>
+                <MenuItem Style="{StaticResource ColorsItem}"
+                          Header="Use _Visual Studio theme"
+                          Tag="{x:Static local:MonitorColors.VisualStudio}"
+                          Click="OnColorsClick" />
+                <MenuItem Style="{StaticResource ColorsItem}"
+                          Header="Use _Windows theme"
+                          Tag="{x:Static local:MonitorColors.Windows}"
+                          Click="OnColorsClick" />
+                <MenuItem Style="{StaticResource ColorsItem}"
+                          Header="_Light theme"
+                          Tag="{x:Static local:MonitorColors.Light}"
+                          Click="OnColorsClick" />
+                <MenuItem Style="{StaticResource ColorsItem}"
+                          Header="_Dark theme"
+                          Tag="{x:Static local:MonitorColors.Dark}"
+                          Click="OnColorsClick" />
+            </ContextMenu>
+        </Border.ContextMenu>
         <DockPanel>
             <!-- The strip: all that shows in the small size. Drag it to move the
                  window, double-click it to change the size. -->

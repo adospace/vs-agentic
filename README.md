@@ -325,7 +325,6 @@ src/VsAgentic.slnx
 - Your code is sent to **Anthropic** via the Claude Code CLI to fulfill requests. Review [Anthropic's privacy policy](https://www.anthropic.com/privacy) before use on sensitive or proprietary codebases.
 - **No Claude API keys are stored or required.** Authentication is handled entirely by the Claude Code CLI via your Claude subscription.
 - **Dictation** sends each recording to the speech provider you choose, and to no one else. With OpenAI or Azure Speech the recording leaves your machine. With WindowsSpeech or a local server it stays on the computer. The provider key is stored in Windows Credential Manager under your account.
-
 - **Reading aloud** and the spoken announcements use the voices installed in Windows. The speech is made on the computer; no text is sent anywhere.
 - Session history (messages) is stored **locally** in `%AppData%\VsAgentic\` and never leaves your machine.
 

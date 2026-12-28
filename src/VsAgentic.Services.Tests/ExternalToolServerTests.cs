@@ -243,7 +243,8 @@ public sealed class ExternalToolServerTests : IDisposable
         using var pipe = new NamedPipeClientStream(
             ".", instance.RootElement.GetProperty("pipe").GetString()!, PipeDirection.InOut, PipeOptions.Asynchronous);
         pipe.Connect(2000);
-        using var writer = new StreamWriter(pipe) { AutoFlush = true };
+        // Not disposed: the server closes the pipe, and Dispose would flush to it.
+        var writer = new StreamWriter(pipe) { AutoFlush = true };
         await writer.WriteLineAsync("{\"secret\":\"x\",\"client\":\"y\"}");
         Assert.Null(await Limit(new StreamReader(pipe).ReadLineAsync()));
         Assert.Empty(_approval.Asked);

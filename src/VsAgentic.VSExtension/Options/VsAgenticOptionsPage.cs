@@ -249,7 +249,7 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Reading replies aloud")]
     [DisplayName("Voice")]
-    [Description("The voice that reads a reply when you press the speaker button on it. The list shows the voices installed in Windows; add more under Settings > Time & language > Speech. Choose one for the language Claude answers in. Empty: a voice for the language Windows is shown in. The speech is made on this computer; nothing is sent anywhere.")]
+    [Description("The Windows voice that reads a reply when you press its speaker button. Choose one for the language Claude answers in. Empty: a voice for the display language of Windows. Add voices in Windows Settings > Time & language > Speech. The speech is made on this computer; nothing is sent.")]
     [DefaultValue("")]
     [TypeConverter(typeof(InstalledVoiceConverter))]
     public string ReadingVoice { get; set; } = "";

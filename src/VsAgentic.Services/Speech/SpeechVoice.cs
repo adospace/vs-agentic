@@ -34,6 +34,32 @@ public sealed class SpeechVoice
     }
 
     /// <summary>
+    /// The voice to read a text with: the one with the name, else one for the
+    /// language, else null (the Windows default).
+    /// </summary>
+    public static SpeechVoice? ForReading(IReadOnlyList<SpeechVoice> voices, string? name, string language, string? defaultId)
+    {
+        name = (name ?? "").Trim();
+        return (name.Length > 0 ? voices.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)) : null)
+            ?? ForLanguage(voices, language, defaultId);
+    }
+
+    /// <summary>
+    /// The names to choose from. Windows lists some voices twice, the older one
+    /// as "Microsoft Zira Desktop"; that one is left out next to "Microsoft Zira".
+    /// </summary>
+    public static IReadOnlyList<string> Names(IReadOnlyList<SpeechVoice> voices)
+    {
+        const string older = " Desktop";
+        var names = voices.Select(v => v.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return names
+            .Where(n => !n.EndsWith(older, StringComparison.OrdinalIgnoreCase)
+                || !names.Contains(n.Substring(0, n.Length - older.Length), StringComparer.OrdinalIgnoreCase))
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
     /// The language of a voice from its "Language" attribute: hexadecimal
     /// Windows language ids, the main one first ("409;9"). Empty when it is not one.
     /// </summary>

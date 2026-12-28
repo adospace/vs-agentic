@@ -142,6 +142,14 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return page?.Shortcut ?? VsAgentic.Services.Dictation.DictationShortcut.Default;
     }
 
+    /// <summary>The voice and speed for reading replies; read at each start, so a change applies at once.</summary>
+    internal static (string Voice, int Speed) GetReadingVoice()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var page = _instance?.OptionsPage;
+        return (page?.ReadingVoice ?? "", page?.ReadingSpeed ?? 0);
+    }
+
     internal static void ShowDictationOptions()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
@@ -389,7 +397,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         _attention = new AttentionNotifier(
             optionsPage,
             toast,
-            new VsAgentic.Services.Speech.WindowsSpeaker(LogFailure),
+            new VsAgentic.Services.Speech.WindowsSpeaker(LogFailure, interruptsReading: true),
             GetSolutionName,
             session => OpenOrActivateSessionAsync(session),
             LogFailure);
@@ -1399,6 +1407,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (disposing)
         {
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
+            ToolWindows.ReplyReader.StopCurrent();
 
             _editorContext?.Dispose();
             _editorContext = null;

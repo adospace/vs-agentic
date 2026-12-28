@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace VsAgentic.Services.Speech;
 
 /// <summary>
@@ -26,10 +28,15 @@ public sealed class WindowsSpeaker : IDisposable
     private const int PurgeBeforeSpeak = 2;
     private const int IsNotXml = 16;
 
+    // SpeechVoicePriority: SVPAlert speaks over a normal voice, which then goes on.
+    private const int AlertPriority = 1;
+
     private readonly Action<string, Exception?> _log;
+    private readonly bool _interruptsReading;
     private readonly object _gate = new();
     private Task _work = Task.CompletedTask;
     private bool _disposed;
+    private int _reading;
 
     // Used only by the queued work, one piece at a time.
     private dynamic? _voice;
@@ -38,7 +45,20 @@ public sealed class WindowsSpeaker : IDisposable
     private readonly List<SpeechVoice> _voices = new();
     private readonly Dictionary<string, object> _tokens = new();
 
-    public WindowsSpeaker(Action<string, Exception?> log) => _log = log;
+    /// <param name="interruptsReading">
+    /// True for short announcements: they are said over a speaker that reads a
+    /// longer text, which waits and then goes on. Otherwise Windows holds them
+    /// back until the reading ends.
+    /// </param>
+    public WindowsSpeaker(Action<string, Exception?> log, bool interruptsReading = false)
+    {
+        _log = log;
+        _interruptsReading = interruptsReading;
+    }
+
+    /// <summary>The voices installed in Windows. Blocks while Windows lists them.</summary>
+    public static IReadOnlyList<SpeechVoice> InstalledVoices() =>
+        ListVoices((_, _) => { }).Select(v => v.Voice).ToList();
 
     /// <summary>
     /// Says the text after anything still being said, with a voice for the
@@ -48,37 +68,80 @@ public sealed class WindowsSpeaker : IDisposable
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
-        Enqueue("Could not speak", () =>
+        LogFailure("Could not speak", Enqueue(() =>
         {
             var voice = EnsureVoice();
-            var id = SpeechVoice.ForLanguage(_voices, language, _defaultVoiceId)?.Id;
-            if (id is not null && id != _currentVoiceId)
-            {
-                voice.Voice = (dynamic)_tokens[id];
-                _currentVoiceId = id;
-            }
+            UseVoice(voice, SpeechVoice.ForLanguage(_voices, language, _defaultVoiceId));
             voice.Speak(text, SpeakAsync | IsNotXml);
-        });
+        }));
+    }
+
+    /// <summary>
+    /// Reads a text, in place of anything still being said. The task ends when
+    /// the text has been read, stopped or replaced; it fails when Windows
+    /// cannot speak.
+    /// </summary>
+    /// <param name="voiceName">
+    /// Name of the voice. Empty, or a voice that is not installed, uses one for
+    /// the language Windows is shown in.
+    /// </param>
+    /// <param name="speed">-10 (slowest) to 10 (fastest).</param>
+    public async Task ReadAsync(string text, string voiceName, int speed)
+    {
+        var reading = Interlocked.Increment(ref _reading);
+
+        await Enqueue(() =>
+        {
+            // Stopped or replaced before it began.
+            if (reading != Volatile.Read(ref _reading)) return;
+
+            var voice = EnsureVoice();
+            StopNow();
+            UseVoice(voice, SpeechVoice.ForReading(_voices, voiceName, CultureInfo.CurrentUICulture.Name, _defaultVoiceId));
+            voice.Rate = Math.Max(-10, Math.Min(10, speed));
+            voice.Speak(text, SpeakAsync | IsNotXml);
+        }).ConfigureAwait(false);
+
+        var done = false;
+        while (!done && reading == Volatile.Read(ref _reading))
+        {
+            await Task.Delay(200).ConfigureAwait(false);
+            // Nothing runs after Dispose, so this must not wait for it.
+            done = true;
+            await Enqueue(() => done = (bool)_voice!.WaitUntilDone(0)).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Stops at once and drops what was still to be said.</summary>
-    public void Stop() => Enqueue("Could not stop speaking", StopNow);
+    public void Stop()
+    {
+        Interlocked.Increment(ref _reading);
+        LogFailure("Could not stop speaking", Enqueue(StopNow));
+    }
 
     private void StopNow() => _voice?.Speak("", SpeakAsync | PurgeBeforeSpeak | IsNotXml);
 
-    private void Enqueue(string failure, Action action)
+    private void UseVoice(dynamic voice, SpeechVoice? chosen)
+    {
+        if (chosen is null || chosen.Id == _currentVoiceId) return;
+        voice.Voice = (dynamic)_tokens[chosen.Id];
+        _currentVoiceId = chosen.Id;
+    }
+
+    /// <summary>Runs the action after the ones before it, whether or not they failed.</summary>
+    private Task Enqueue(Action action)
     {
         lock (_gate)
         {
-            if (_disposed) return;
-            _work = _work.ContinueWith(_ => Run(failure, action), CancellationToken.None,
+            if (_disposed) return Task.CompletedTask;
+            return _work = _work.ContinueWith(_ => action(), CancellationToken.None,
                 TaskContinuationOptions.None, TaskScheduler.Default);
         }
     }
 
-    private void Run(string failure, Action action)
+    private async void LogFailure(string failure, Task work)
     {
-        try { action(); }
+        try { await work.ConfigureAwait(false); }
         catch (Exception ex) { _log(failure, ex); }
     }
 
@@ -88,16 +151,29 @@ public sealed class WindowsSpeaker : IDisposable
 
         dynamic voice = Create("SAPI.SpVoice");
         _defaultVoiceId = _currentVoiceId = (string?)voice.Voice?.Id;
-        foreach (var category in VoiceCategories)
+        if (_interruptsReading) voice.Priority = AlertPriority;
+        foreach (var (installed, token) in ListVoices(_log))
         {
-            // Either key may be missing; the voices of the other one still count.
-            Run("Could not list the voices in " + category, () => AddVoices(category));
+            _voices.Add(installed);
+            _tokens[installed.Id] = token;
         }
         _voice = voice;
         return voice;
     }
 
-    private void AddVoices(string categoryId)
+    private static List<(SpeechVoice Voice, object Token)> ListVoices(Action<string, Exception?> log)
+    {
+        var found = new List<(SpeechVoice, object)>();
+        foreach (var category in VoiceCategories)
+        {
+            // Either key may be missing; the voices of the other one still count.
+            try { AddVoices(category, found); }
+            catch (Exception ex) { log("Could not list the voices in " + category, ex); }
+        }
+        return found;
+    }
+
+    private static void AddVoices(string categoryId, List<(SpeechVoice, object)> found)
     {
         dynamic category = Create("SAPI.SpObjectTokenCategory");
         category.SetId(categoryId, false);
@@ -105,11 +181,9 @@ public sealed class WindowsSpeaker : IDisposable
         for (var i = 0; i < (int)tokens.Count; i++)
         {
             dynamic token = tokens.Item(i);
-            var id = (string)token.Id;
-            if (_tokens.ContainsKey(id)) continue;
-            _tokens[id] = token;
-            _voices.Add(new SpeechVoice(id, (string)token.GetAttribute("Name"),
-                SpeechVoice.ParseLanguage((string)token.GetAttribute("Language"))));
+            var voice = new SpeechVoice((string)token.Id, (string)token.GetAttribute("Name"),
+                SpeechVoice.ParseLanguage((string)token.GetAttribute("Language")));
+            found.Add((voice, (object)token));
         }
     }
 
@@ -121,7 +195,7 @@ public sealed class WindowsSpeaker : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            Enqueue("Could not stop speaking", StopNow);
+            Stop();
             _disposed = true;
         }
     }

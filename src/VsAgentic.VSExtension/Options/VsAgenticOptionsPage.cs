@@ -247,6 +247,19 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(true)]
     public bool FlashTaskbarButton { get; set; } = true;
 
+    [Category("Reading replies aloud")]
+    [DisplayName("Voice")]
+    [Description("The voice that reads a reply when you press the speaker button on it. The list shows the voices installed in Windows; add more under Settings > Time & language > Speech. Choose one for the language Claude answers in. Empty: a voice for the language Windows is shown in. The speech is made on this computer; nothing is sent anywhere.")]
+    [DefaultValue("")]
+    [TypeConverter(typeof(InstalledVoiceConverter))]
+    public string ReadingVoice { get; set; } = "";
+
+    [Category("Reading replies aloud")]
+    [DisplayName("Speed")]
+    [Description("How fast a reply is read, from -10 (slowest) to 10 (fastest). 0 is the normal speed of the voice. Applies from the next reply.")]
+    [DefaultValue(0)]
+    public int ReadingSpeed { get; set; }
+
     [Category("Editor context")]
     [DisplayName("Suggest the active file and selection")]
     [Description("Offer the file open in the editor, and the lines selected in it, as a faded chip above the chat input. Nothing is sent until you click the chip; it then goes out with the next message like an attached file. Selected text is sent as well, so unsaved changes reach Claude too.")]

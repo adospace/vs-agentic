@@ -23,6 +23,21 @@ public class SpeechVoiceTests
         => Assert.Null(SpeechVoice.ForLanguage(new[] { Lado, Unknown }, "en", "lado"));
 
     [Theory]
+    [InlineData("Microsoft Lado", "en-US", "lado")]
+    [InlineData(" microsoft lado ", "en-US", "lado")]
+    [InlineData("", "sl-SI", "lado")]
+    [InlineData("Not installed", "en-US", "david")]
+    public void A_reply_is_read_by_the_named_voice_or_one_for_the_language(string name, string language, string expected)
+        => Assert.Equal(expected, SpeechVoice.ForReading(new[] { Lado, David, Hazel }, name, language, null)!.Id);
+
+    [Fact]
+    public void The_older_copy_of_a_voice_is_not_offered()
+    {
+        var voices = new[] { David, new SpeechVoice("d2", "Microsoft David Desktop", "en-US"), new SpeechVoice("h2", "Microsoft Helena Desktop", "es-ES"), Lado };
+        Assert.Equal(new[] { "Microsoft David", "Microsoft Helena Desktop", "Microsoft Lado" }, SpeechVoice.Names(voices));
+    }
+
+    [Theory]
     [InlineData("409", "en-US")]
     [InlineData("424", "sl-SI")]
     [InlineData("809;9", "en-GB")]

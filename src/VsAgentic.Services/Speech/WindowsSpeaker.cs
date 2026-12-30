@@ -83,7 +83,12 @@ public sealed class WindowsSpeaker : IDisposable
         if (name.Length == 0 && _currentOutputId is null) return;
 
         var chosen = ListOutputs((object)voice).FirstOrDefault(o => o.Name == name);
-        if (chosen.Id == _currentOutputId) return;
+
+        // Windows turns the choice into a number in its list of speakers, and
+        // the numbers move when one is connected or removed. So choose again
+        // even when the name is the same, but not while speaking: that would
+        // cut the speech off.
+        if (chosen.Id == _currentOutputId && !(bool)voice.WaitUntilDone(0)) return;
 
         // Null is the Windows default.
         voice.AudioOutput = (dynamic?)chosen.Token;

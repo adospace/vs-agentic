@@ -1495,7 +1495,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     /// comes from Claude's reply, so only files in the repository (or the
     /// solution folder) open, a plain document opens at once, anything else
     /// is confirmed with its full path and program first, and a program or a
-    /// script never runs.
+    /// script never runs. The user can turn the question off for web pages.
     /// </summary>
     private void OpenWithDefaultApp(string resolved)
     {
@@ -1521,7 +1521,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             return;
         }
 
-        if (decision == DefaultAppDecision.Confirm)
+        var isWebPage = LinkedFileSafety.IsWebPage(resolved);
+        var options = isWebPage ? GetDialogPage(typeof(VsAgenticOptionsPage)) as VsAgenticOptionsPage : null;
+        if (decision == DefaultAppDecision.Confirm && options is not { OpenHtmlWithoutAsking: true })
         {
             if (FileOpening.DefaultApp(Path.GetExtension(resolved)) is not { } program)
             {
@@ -1529,18 +1531,35 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                 return;
             }
 
-            var answer = VsShellUtilities.ShowMessageBox(
-                this,
-                $"{resolved}\n\nProgram: {program.Name}" +
-                (program.Executable is { } exe ? $"\n{exe}" : "") +
-                "\n\nThe link comes from Claude's reply. This file type is not a plain document, " +
-                "and the program may do more than show it.",
-                $"Open {name} with {program.Name}?",
-                OLEMSGICON.OLEMSGICON_WARNING,
-                OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
-                // Not opening is the safe answer, so it is the one Enter picks.
-                OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
-            if (answer != (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES) return;
+            var question = $"Open {name} with {program.Name}?";
+            var details = $"{resolved}\n\nProgram: {program.Name}" +
+                (program.Executable is { } exe ? $"\n{exe}" : "");
+
+            if (options is not null)
+            {
+                var dialog = new OpenWebPageDialog(question, details +
+                    "\n\nThe link comes from Claude's reply. A web page can run scripts in the browser.");
+                if (dialog.ShowModal() != true) return;
+                if (dialog.DontAskAgain)
+                {
+                    options.OpenHtmlWithoutAsking = true;
+                    try { options.SaveSettingsToStorage(); } catch { /* kept for this run even if saving fails */ }
+                }
+            }
+            else
+            {
+                var answer = VsShellUtilities.ShowMessageBox(
+                    this,
+                    details +
+                    "\n\nThe link comes from Claude's reply. This file type is not a plain document, " +
+                    "and the program may do more than show it.",
+                    question,
+                    OLEMSGICON.OLEMSGICON_WARNING,
+                    OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                    // Not opening is the safe answer, so it is the one Enter picks.
+                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+                if (answer != (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES) return;
+            }
         }
 
         using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))

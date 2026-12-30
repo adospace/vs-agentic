@@ -60,6 +60,19 @@ public class LinkedFileSafetyTests
         Assert.Equal(DefaultAppDecision.Confirm, LinkedFileSafety.Classify(path));
     }
 
+    [Theory]
+    [InlineData(@"C:\r\page.html", true)]
+    [InlineData(@"C:\r\PAGE.HTM", true)]
+    [InlineData(@"C:\r\page.html.exe", false)]
+    [InlineData(@"C:\r\page.hta", false)]
+    [InlineData(@"C:\r\page.mhtml", false)]
+    [InlineData(@"C:\r\icon.svg", false)]
+    [InlineData(@"C:\r\html", false)]
+    public void IsWebPage_IsHtmlOnly(string path, bool expected)
+    {
+        Assert.Equal(expected, LinkedFileSafety.IsWebPage(path));
+    }
+
     [Fact]
     public void IsInside_AcceptsFilesUnderTheRootOnly()
     {

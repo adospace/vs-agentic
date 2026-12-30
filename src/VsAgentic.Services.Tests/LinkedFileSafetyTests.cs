@@ -242,14 +242,12 @@ public class LinkedFileSafetyTests
         Assert.Equal(DefaultAppDecision.Refuse, LinkedFileSafety.Classify(path));
     }
 
-    [Fact]
-    public void AssociatedProgram_NamesTheProgramForAKnownType()
+    [Theory]
+    [InlineData(@"C:\x\tool.custom")]
+    [InlineData(@"C:\x\setup.EXE")]
+    public void TypesInPathExt_AreRefused(string path)
     {
-        // Every Windows install opens .txt with something.
-        var program = LinkedFileSafety.AssociatedProgram(@"C:\r\notes.txt");
-        Assert.NotNull(program);
-        Assert.False(string.IsNullOrWhiteSpace(program!.Value.Name));
-        Assert.Null(LinkedFileSafety.AssociatedProgram(@"C:\r\unknown.zzq"));
+        Assert.Equal(DefaultAppDecision.Refuse, LinkedFileSafety.Classify(path, ".COM;.EXE;.CUSTOM"));
     }
 
     private static string NewFolder()

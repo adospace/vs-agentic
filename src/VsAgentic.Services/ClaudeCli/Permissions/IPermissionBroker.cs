@@ -5,16 +5,15 @@ using System.Threading.Tasks;
 namespace VsAgentic.Services.ClaudeCli.Permissions;
 
 /// <summary>
-/// Mediates between the in-process MCP permission server (which receives
-/// permission asks from the Claude CLI) and the chat UI (which surfaces them
-/// to the user). Singleton.
+/// Mediates between the CLI's permission requests (<see cref="CliPermissionRequests"/>)
+/// and the chat UI (which surfaces them to the user). Singleton.
 ///
 /// Lifecycle:
-///  1. The pipe server reads a request from the MCP child and calls
-///     <see cref="SubmitAsync"/>, which raises <see cref="PermissionRequested"/>.
+///  1. A <c>can_use_tool</c> request comes from the CLI, and
+///     <see cref="SubmitAsync"/> raises <see cref="PermissionRequested"/>.
 ///  2. The UI handler shows a banner; the user clicks Allow/Deny.
 ///  3. The UI calls <see cref="Resolve"/> with the decision.
-///  4. The original task completes; the pipe server returns the result to MCP.
+///  4. The original task completes; the decision goes back to the CLI.
 /// </summary>
 public interface IPermissionBroker
 {
@@ -33,7 +32,8 @@ public interface IPermissionBroker
     /// <summary>
     /// Raised with the request id when the CLI takes back a request it no
     /// longer needs answered: its turn was interrupted, the subagent that
-    /// asked has stopped, or the request timed out on the CLI's side.
+    /// asked has stopped, or the request was answered elsewhere (Remote
+    /// Control).
     /// </summary>
     event Action<string>? PendingWithdrawn;
 

@@ -263,6 +263,113 @@ public class LinkedFileSafetyTests
         Assert.Equal(DefaultAppDecision.Refuse, LinkedFileSafety.Classify(path, ".COM;.EXE;.CUSTOM"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IsInsideRepository_AcceptsTheOtherWorktrees(bool relative)
+    {
+        var home = NewFolder();
+        try
+        {
+            var main = Path.Combine(home, "main");
+            var first = AddWorktree(main, Path.Combine(home, "wt", "first"), relative);
+            var second = AddWorktree(main, Path.Combine(home, "wt", "second"), relative);
+            var profile = Path.Combine(home, "profile");
+            Directory.CreateDirectory(profile);
+            var inMain = AddFile(main);
+            var inFirst = AddFile(first);
+            var inSecond = AddFile(second);
+
+            Assert.True(LinkedFileSafety.IsInsideRepository(main, inMain, profile));
+            Assert.True(LinkedFileSafety.IsInsideRepository(main, inFirst, profile));
+            Assert.True(LinkedFileSafety.IsInsideRepository(main, first, profile));
+            Assert.True(LinkedFileSafety.IsInsideRepository(first, inMain, profile));
+            Assert.True(LinkedFileSafety.IsInsideRepository(first, inSecond, profile));
+
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, Path.Combine(first, ".git"), profile));
+            Assert.False(LinkedFileSafety.IsInsideRepository(first, Path.Combine(main, ".git", "config"), profile));
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, Path.Combine(first, "missing.html"), profile));
+            // A worktree that holds the profile.
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, inFirst, first));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void IsInsideRepository_RefusesFoldersTheRepositoryDoesNotList()
+    {
+        var home = NewFolder();
+        try
+        {
+            var main = Path.Combine(home, "main");
+            var real = AddWorktree(main, Path.Combine(home, "real"), relative: false);
+            var profile = Path.Combine(home, "profile");
+            Directory.CreateDirectory(profile);
+
+            // Another repository, and a folder outside any.
+            var other = Path.Combine(home, "other");
+            Directory.CreateDirectory(Path.Combine(other, ".git"));
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, AddFile(other), profile));
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, AddFile(Path.Combine(home, "plain")), profile));
+
+            // Claims the entry of a real worktree.
+            var copy = Path.Combine(home, "copy");
+            var inCopy = AddFile(copy);
+            File.Copy(Path.Combine(real, ".git"), Path.Combine(copy, ".git"));
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, inCopy, profile));
+
+            // Brings its own entry, which names the repository.
+            var forged = Path.Combine(home, "forged");
+            var inForged = AddFile(forged);
+            var entry = Path.Combine(forged, "entry");
+            Directory.CreateDirectory(entry);
+            File.WriteAllText(Path.Combine(forged, ".git"), "gitdir: " + entry);
+            File.WriteAllText(Path.Combine(entry, "gitdir"), Path.Combine(forged, ".git"));
+            File.WriteAllText(Path.Combine(entry, "commondir"), Path.Combine(main, ".git"));
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, inForged, profile));
+
+            // Listed by the repository, but the folder does not name it back.
+            var victim = Path.Combine(home, "victim");
+            var inVictim = AddFile(victim);
+            var listed = Path.Combine(main, ".git", "worktrees", "victim");
+            Directory.CreateDirectory(listed);
+            File.WriteAllText(Path.Combine(listed, "gitdir"), Path.Combine(victim, ".git"));
+            File.WriteAllText(Path.Combine(listed, "commondir"), "../..");
+            Assert.False(LinkedFileSafety.IsInsideRepository(main, inVictim, profile));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    private static string AddFile(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "page.html");
+        File.WriteAllText(file, "x");
+        return file;
+    }
+
+    /// <summary>Writes the files "git worktree add" writes.</summary>
+    private static string AddWorktree(string main, string folder, bool relative)
+    {
+        var name = Path.GetFileName(folder);
+        var entry = Path.Combine(main, ".git", "worktrees", name);
+        Directory.CreateDirectory(entry);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(main, ".git", "config"), "[core]");
+        var toEntry = relative ? "../../main/.git/worktrees/" + name : entry.Replace('\\', '/');
+        var toFolder = relative ? "../../../../wt/" + name + "/.git" : folder.Replace('\\', '/') + "/.git";
+        File.WriteAllText(Path.Combine(folder, ".git"), "gitdir: " + toEntry + "\n");
+        File.WriteAllText(Path.Combine(entry, "gitdir"), toFolder + "\n");
+        File.WriteAllText(Path.Combine(entry, "commondir"), "../..\n");
+        return folder;
+    }
+
     private static string NewFolder()
     {
         var path = Path.Combine(Path.GetTempPath(), "vsagentic-link-" + Guid.NewGuid().ToString("N"));

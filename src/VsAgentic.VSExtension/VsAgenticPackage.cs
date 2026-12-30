@@ -1406,7 +1406,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                         StartExplorer($"/select,\"{resolved}\"");
                         break;
 
-                    case FileLinkAction.CopyContents when WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved):
+                    case FileLinkAction.CopyContents when WorkspaceRoot() is not { } root || !IsInRepository(root, resolved):
                         // The link comes from Claude's reply. Copying a key or
                         // a credentials file would put it in the clipboard
                         // history and the next paste.
@@ -1502,7 +1502,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         ThreadHelper.ThrowIfNotOnUIThread();
         var name = Path.GetFileName(resolved.TrimEnd('\\'));
 
-        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+        if (WorkspaceRoot() is not { } root || !IsInRepository(root, resolved))
         {
             SetStatusBarText($"VsAgentic: Not opening {name}: only files in the repository open in their app");
             return;
@@ -1578,6 +1578,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     private string? WorkspaceRoot() =>
         LinkedFileSafety.Boundary(_solutionDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
+    /// <summary>In the workspace, or in another worktree of its repository.</summary>
+    private static bool IsInRepository(string root, string path) =>
+        LinkedFileSafety.IsInsideRepository(root, path, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
     /// <summary>
     /// Turns the path of a chat link into a Windows path: drops a ":line"
     /// suffix (returned in <paramref name="lineMatch"/>), reads a file URI or
@@ -1621,7 +1625,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
         // Nothing is read from a file outside the repository: not its type's
         // program, not whether it is text.
-        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+        if (WorkspaceRoot() is not { } root || !IsInRepository(root, resolved))
             return new FileLinkInfo(true, null, null, false, null, OutsideWorkspace: true);
 
         if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, "folder");

@@ -178,6 +178,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _isSessionFocused = value;
             // Refreshes the flash, the caption and the timer behind it.
             UpdateActivityIndicator();
+            if (value) OnFocusedForConflicts();
         }
     }
 
@@ -393,6 +394,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         // A suggestion answers the turn before; the next turn makes it stale.
         if (value) PromptSuggestion = null;
+
+        OnBusyChangedForConflicts(value);
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -670,6 +673,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
+        InitializeConflicts();
     }
 
     // The CLI sends the suggestion a few seconds after the turn ends. A user
@@ -2641,6 +2645,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }
+        DisposeConflicts();
 
         // Closing the window kills the CLI, so the row must not go on claiming
         // the session works or waits.

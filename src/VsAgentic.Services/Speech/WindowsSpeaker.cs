@@ -43,6 +43,7 @@ public sealed class WindowsSpeaker : IDisposable
     private string? _defaultVoiceId;
     private string? _currentVoiceId;
     private string? _currentOutputId;
+    private bool _paused;
     private readonly List<SpeechVoice> _voices = new();
     private readonly Dictionary<string, object> _tokens = new();
 
@@ -131,7 +132,30 @@ public sealed class WindowsSpeaker : IDisposable
         LogFailure("Could not stop speaking", Enqueue(StopNow));
     }
 
-    private void StopNow() => _voice?.Speak("", SpeakAsync | PurgeBeforeSpeak | IsNotXml);
+    /// <summary>Holds the speech until <see cref="Resume"/>. A stop or a new reading ends the pause.</summary>
+    public void Pause() => LogFailure("Could not pause", Enqueue(() =>
+    {
+        // Windows counts the pauses, so there must never be two.
+        if (_paused || _voice is null) return;
+        _voice.Pause();
+        _paused = true;
+    }));
+
+    /// <summary>Goes on from where <see cref="Pause"/> stopped.</summary>
+    public void Resume() => LogFailure("Could not go on after a pause", Enqueue(ResumeNow));
+
+    private void ResumeNow()
+    {
+        if (!_paused) return;
+        _voice!.Resume();
+        _paused = false;
+    }
+
+    private void StopNow()
+    {
+        _voice?.Speak("", SpeakAsync | PurgeBeforeSpeak | IsNotXml);
+        ResumeNow();
+    }
 
     private void UseVoice(dynamic voice, SpeechVoice? chosen)
     {

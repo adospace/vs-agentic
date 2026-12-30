@@ -9,6 +9,8 @@ public partial class ChatSessionControl
     private void OnReadAloudRequested(string messageId, string text) =>
         ReplyReader.ToggleAsync(this, messageId, text).FileAndForget("VsAgentic/ReadAloud");
 
+    private void OnReadAloudPauseRequested() => ReplyReader.TogglePause(this);
+
     private void OnReadAloudOptionsRequested() =>
         ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
         {
@@ -20,10 +22,10 @@ public partial class ChatSessionControl
         }).FileAndForget("VsAgentic/ReadAloud");
 
     /// <summary>Marks the reply that is being read, and the tab of its chat, or none (null).</summary>
-    internal void ShowReading(string? messageId)
+    internal void ShowReading(string? messageId, bool paused = false)
     {
         if (DataContext is ChatSessionViewModel vm) vm.IsReadingAloud = messageId is not null;
-        ChatWebView.SetReadingAsync(messageId).FileAndForget("VsAgentic/ReadAloud");
+        ChatWebView.SetReadingAsync(messageId, paused).FileAndForget("VsAgentic/ReadAloud");
     }
 
     internal void ShowReadingError(string message)

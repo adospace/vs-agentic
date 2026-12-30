@@ -28,6 +28,7 @@ internal static class ReplyReader
         var reading = new Reading(chat, messageId);
         _current = reading;
         chat.ShowReading(messageId);
+        Serilog.Log.Information("[ReadAloud] Reading with voice {Voice} on speaker {Speaker}", voice, output);
 
         Exception? failure = null;
         try { await Speaker.ReadAsync(text, voice, speed, output); }
@@ -44,6 +45,16 @@ internal static class ReplyReader
             Serilog.Log.Warning(failure, "[ReadAloud] Could not read a reply");
             chat.ShowReadingError("Windows could not read the reply aloud: " + failure.Message);
         }
+    }
+
+    /// <summary>Pauses the reading of this chat, or lets it go on from the same place.</summary>
+    public static void TogglePause(ChatSessionControl chat)
+    {
+        if (_current is not { } reading || reading.Chat != chat) return;
+        reading.Paused = !reading.Paused;
+        if (reading.Paused) Speaker.Pause();
+        else Speaker.Resume();
+        chat.ShowReading(reading.MessageId, reading.Paused);
     }
 
     /// <summary>Stops the reading if it belongs to this chat, whose window closes.</summary>
@@ -71,5 +82,6 @@ internal static class ReplyReader
 
         public ChatSessionControl Chat { get; }
         public string MessageId { get; }
+        public bool Paused { get; set; }
     }
 }

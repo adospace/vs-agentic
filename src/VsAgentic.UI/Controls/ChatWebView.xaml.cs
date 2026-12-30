@@ -63,6 +63,9 @@ public partial class ChatWebView : UserControl
     /// <summary>Raised when the user presses the settings button on the reply that is being read.</summary>
     public event Action? ReadAloudOptionsRequested;
 
+    /// <summary>Raised when the user pauses the reply that is being read, or lets it go on.</summary>
+    public event Action? ReadAloudPauseRequested;
+
     /// <summary>
     /// Raised when the user presses "Diff" on a step that changed a file.
     /// The argument is the step id.
@@ -618,6 +621,10 @@ public partial class ChatWebView : UserControl
             {
                 ReadAloudOptionsRequested?.Invoke();
             }
+            else if (type == "readAloudPause")
+            {
+                ReadAloudPauseRequested?.Invoke();
+            }
             else if (type == "diff")
             {
                 var id = root.GetProperty("id").GetString();
@@ -851,8 +858,8 @@ public partial class ChatWebView : UserControl
     }
 
     /// <summary>Marks the reply that is being read aloud, or none (null).</summary>
-    public Task SetReadingAsync(string? id) =>
-        ExecuteScriptSafeAsync($"setReading({JsonSerializer.Serialize(id)})");
+    public Task SetReadingAsync(string? id, bool paused) =>
+        ExecuteScriptSafeAsync($"setReading({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(paused)})");
 
     private async Task ExecuteScriptSafeAsync(string script)
     {

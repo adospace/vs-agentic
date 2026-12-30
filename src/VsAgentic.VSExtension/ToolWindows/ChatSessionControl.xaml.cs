@@ -285,6 +285,7 @@ public partial class ChatSessionControl : UserControl
         // The speaker button on a reply.
         ChatWebView.ReadAloudRequested += OnReadAloudRequested;
         ChatWebView.ReadAloudOptionsRequested += OnReadAloudOptionsRequested;
+        ChatWebView.ReadAloudPauseRequested += OnReadAloudPauseRequested;
 
         // The "Diff" button on a step that changed a file.
         ChatWebView.DiffRequested += OnDiffRequested;
@@ -461,6 +462,7 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.ReadAloudRequested -= OnReadAloudRequested;
         ChatWebView.ReadAloudOptionsRequested -= OnReadAloudOptionsRequested;
+        ChatWebView.ReadAloudPauseRequested -= OnReadAloudPauseRequested;
         ReplyReader.Stop(this);
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;

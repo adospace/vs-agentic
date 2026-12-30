@@ -325,7 +325,7 @@ public class VsAgenticOptionsPage : DialogPage
 
     [Category("Speech")]
     [DisplayName("Reading voice")]
-    [Description("The Windows voice that reads a reply when you press its speaker button. Choose one for the language Claude answers in. Empty: a voice for the display language of Windows. Add voices in Windows Settings > Time & language > Speech. The speech is made on this computer; nothing is sent.")]
+    [Description("The Windows voice that reads a reply when you press its speaker button. Choose one for the language Claude answers in. Empty: a voice for the display language of Windows. Add voices in the Windows settings, on the Speech page. The speech is made on this computer; nothing is sent.")]
     [DefaultValue("")]
     [TypeConverter(typeof(InstalledVoiceConverter))]
     public string ReadingVoice { get; set; } = "";

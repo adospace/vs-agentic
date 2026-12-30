@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.IdeContext;
@@ -43,9 +44,44 @@ public class VsAgenticOptionsPage : DialogPage
     protected override void OnActivate(CancelEventArgs e)
     {
         base.OnActivate(e);
+        SelectRequested();
         if (_open) return;
         _open = true;
         _zoomWhenOpened = ZoomPercent;
+    }
+
+    private string? _selectOnOpen;
+
+    /// <summary>Selects a property the next time the page is shown, so that a link to it need not be searched for.</summary>
+    internal void SelectOnOpen(string property) => _selectOnOpen = property;
+
+    private void SelectRequested()
+    {
+        if (_selectOnOpen is not { } property) return;
+        _selectOnOpen = null;
+        if (Window is not PropertyGrid { IsHandleCreated: true } grid) return;
+
+        // After the page is laid out: the grid selects its first item on its own.
+        grid.BeginInvoke(new Action(() =>
+        {
+            var root = grid.SelectedGridItem;
+            while (root?.Parent is { } parent) root = parent;
+            if (root is null || Find(root, property) is not { } item) return;
+            if (item.Parent is { Expandable: true } group) group.Expanded = true;
+            item.Select();
+            grid.Focus();
+        }));
+    }
+
+    private static GridItem? Find(GridItem parent, string property)
+    {
+        foreach (GridItem item in parent.GridItems)
+        {
+            if (item.PropertyDescriptor?.Name == property) return item;
+            // Only the groups: the values of a property are not searched.
+            if (item.GridItemType != GridItemType.Property && Find(item, property) is { } found) return found;
+        }
+        return null;
     }
 
     protected override void OnClosed(EventArgs e)

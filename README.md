@@ -110,7 +110,7 @@ Until then — and with a Claude Code that cannot report plan limits, or when th
 Responses are rendered with full Markdown support — syntax-highlighted code blocks, tables, lists, and inline formatting — via an embedded WebView2 control.
 
 - Code blocks and block quotes have their own copy button, and pointing at inline code shows one too. Copying a message gives the Markdown it was built from, with tables and code fences intact
-- The speaker button on a reply reads it aloud, without code blocks and tables. Press it again to stop. Choose the voice and speed under **Tools → Options → VsAgentic → General → Reading replies aloud**
+- The speaker button on a reply reads it aloud, without code blocks and tables. Press it again to stop. While it reads, the tab of the chat shows a speaker, and the gear next to the button opens the voice and speed settings. They are under **Tools → Options → VsAgentic → General → Reading replies aloud**
 - File paths in the chat are links that open the file in the editor
 - **Ctrl+F** finds text in the open chat
 - The chat follows the colors of your Visual Studio theme

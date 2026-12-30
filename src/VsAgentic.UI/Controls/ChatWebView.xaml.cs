@@ -60,6 +60,9 @@ public partial class ChatWebView : UserControl
     /// </summary>
     public event Action<string, string>? ReadAloudRequested;
 
+    /// <summary>Raised when the user presses the settings button on the reply that is being read.</summary>
+    public event Action? ReadAloudOptionsRequested;
+
     /// <summary>
     /// Raised when the user presses "Diff" on a step that changed a file.
     /// The argument is the step id.
@@ -610,6 +613,10 @@ public partial class ChatWebView : UserControl
                 var text = root.GetProperty("text").GetString();
                 if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(text))
                     ReadAloudRequested?.Invoke(id!, text!);
+            }
+            else if (type == "readAloudOptions")
+            {
+                ReadAloudOptionsRequested?.Invoke();
             }
             else if (type == "diff")
             {

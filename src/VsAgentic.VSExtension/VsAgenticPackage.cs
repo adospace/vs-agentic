@@ -150,6 +150,15 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return (page?.ReadingVoice ?? "", page?.ReadingSpeed ?? 0);
     }
 
+    /// <summary>Opens the General options with the voice for reading replies selected.</summary>
+    internal static void ShowReadingOptions()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_instance?.OptionsPage is not { } page) return;
+        page.SelectOnOpen(nameof(VsAgenticOptionsPage.ReadingVoice));
+        _instance.ShowOptionPage(typeof(VsAgenticOptionsPage));
+    }
+
     internal static void ShowDictationOptions()
     {
         ThreadHelper.ThrowIfNotOnUIThread();

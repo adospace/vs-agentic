@@ -47,10 +47,12 @@
 
         <!-- Other: the toggle and a text box for an answer of one's own.
              Typing ticks the toggle (QuestionViewModel.OnOtherTextChanged). -->
+        <!-- MaxWidth on the column, not the TextBox: a stretched TextBox
+             with MaxWidth is centred in the spare width. -->
         <Grid Margin="0,4,0,2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*" MaxWidth="600"/>
             </Grid.ColumnDefinitions>
             <RadioButton Grid.Column="0"
                          Style="{StaticResource FluentRadioButtonStyle}"
@@ -83,23 +85,26 @@
                      MinWidth="80"/>
         </Grid>
 
+        <!-- Send sits on the left, under the answers, so it stays close to
+             them in a wide chat window. The hint follows it. -->
         <Grid Margin="0,6,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0"
-                       Text="{Binding ShortcutHint}"
-                       VerticalAlignment="Center"
-                       FontSize="11"
-                       Opacity="0.7"
-                       TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
-            <Button Grid.Column="1"
+            <Button Grid.Column="0"
                     Content="Send"
                     Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding SendAnswerCommand}"
                     ToolTip="Send the answer as your message"/>
+            <TextBlock Grid.Column="1"
+                       Text="{Binding ShortcutHint}"
+                       VerticalAlignment="Center"
+                       Margin="10,0,0,0"
+                       FontSize="11"
+                       Opacity="0.7"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
         </Grid>
     </StackPanel>
 </UserControl>

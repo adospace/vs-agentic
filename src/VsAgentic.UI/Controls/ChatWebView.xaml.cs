@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Web.WebView2.Core;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Services;
 using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.UI.Controls;
@@ -55,6 +56,12 @@ public partial class ChatWebView : UserControl
     /// The argument names the command: "goToChat", "newSession", "findSession".
     /// </summary>
     public event Action<string>? ShortcutRequested;
+
+    /// <summary>
+    /// Raised when Ctrl+U is pressed while the page has the focus. WPF does
+    /// not see that key, so the page forwards it.
+    /// </summary>
+    public event Action? AttachFilesRequested;
 
     /// <summary>
     /// Raised when the user presses "Run in background" on a running step.
@@ -142,6 +149,11 @@ public partial class ChatWebView : UserControl
 
             WebView.NavigationCompleted += OnNavigationCompleted;
             WebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            // Links in replies open with target=_blank. Left alone, WebView2
+            // opens them in a window of its own, a browser without the user's
+            // profile, sign-ins or extensions. They go to the default browser.
+            WebView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+            WebView.CoreWebView2.NavigationStarting += OnNavigationStarting;
 
             var html = LoadHtmlTemplate();
             WebView.NavigateToString(html);
@@ -572,6 +584,44 @@ public partial class ChatWebView : UserControl
         }
     }
 
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // No new window ever: the chat has nothing that needs one.
+        e.Handled = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        // The page itself comes from NavigateToString. A web address here is a
+        // link without a target: it would replace the chat with the page.
+        if (WebLink.ToOpenableUri(e.Uri) is null) return;
+        e.Cancel = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    /// <summary>
+    /// Hands a web or mail address to the shell, which opens the user's
+    /// default browser or mail program. Anything else is dropped.
+    /// </summary>
+    private void OpenInDefaultBrowser(string? url)
+    {
+        var uri = WebLink.ToOpenableUri(url);
+        if (uri is null)
+        {
+            Logger.LogInformation("[ChatWebView] Link not opened, only http, https and mailto go to the browser: {Url}", url);
+            return;
+        }
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] Could not open {Url} in the default browser.", uri.AbsoluteUri);
+        }
+    }
+
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var json = e.TryGetWebMessageAsString();
@@ -596,6 +646,10 @@ public partial class ChatWebView : UserControl
                 if (!string.IsNullOrEmpty(path) && action.HasValue)
                     FileLinkRequested?.Invoke(path!, action.Value);
             }
+            else if (type == "openUrl")
+            {
+                OpenInDefaultBrowser(root.GetProperty("url").GetString());
+            }
             else if (type == "zoom")
             {
                 ZoomChangeRequested?.Invoke(root.GetProperty("step").GetInt32());
@@ -605,6 +659,10 @@ public partial class ChatWebView : UserControl
                 var name = root.GetProperty("name").GetString();
                 if (!string.IsNullOrEmpty(name))
                     ShortcutRequested?.Invoke(name!);
+            }
+            else if (type == "attachFiles")
+            {
+                AttachFilesRequested?.Invoke();
             }
             else if (type == "moveToBackground")
             {

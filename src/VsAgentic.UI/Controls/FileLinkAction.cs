@@ -7,6 +7,9 @@ namespace VsAgentic.UI.Controls;
 public enum FileLinkAction
 {
     Open,
+
+    /// <summary>Open in the program Windows uses for the file type.</summary>
+    OpenWithDefaultApp,
     CopyPath,
     ShowInExplorer,
 }

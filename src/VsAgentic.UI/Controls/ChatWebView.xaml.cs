@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Web.WebView2.Core;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Services;
 using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.UI.Controls;
@@ -74,6 +75,12 @@ public partial class ChatWebView : UserControl
     public event Action<int>? ZoomChangeRequested;
 
     /// <summary>
+    /// Raised when Ctrl+U is pressed while the page has the focus. WPF does
+    /// not see that key, so the page forwards it.
+    /// </summary>
+    public event Action? AttachFilesRequested;
+
+    /// <summary>
     /// Raised when the user presses "Run in background" on a running step.
     /// The argument is the step id.
     /// </summary>
@@ -84,6 +91,18 @@ public partial class ChatWebView : UserControl
     /// The argument is the step id.
     /// </summary>
     public event Action<string>? DiffRequested;
+
+    /// <summary>
+    /// Raised when the user presses "Diff" on a file of the card that ends a
+    /// turn. The arguments are the card id and the file's place on it.
+    /// </summary>
+    public event Action<string, int>? TurnDiffRequested;
+
+    /// <summary>
+    /// Raised when the user clicks a button on a row VsAgentic wrote (the
+    /// setup check's fixes). The arguments are the row id and the action id.
+    /// </summary>
+    public event Action<string, string>? NoticeActionRequested;
 
     /// <summary>
     /// Raised when the user presses a pointer button anywhere in the rendered
@@ -147,6 +166,11 @@ public partial class ChatWebView : UserControl
 
             WebView.NavigationCompleted += OnNavigationCompleted;
             WebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            // Links in replies open with target=_blank. Left alone, WebView2
+            // opens them in a window of its own, a browser without the user's
+            // profile, sign-ins or extensions. They go to the default browser.
+            WebView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+            WebView.CoreWebView2.NavigationStarting += OnNavigationStarting;
 
             var html = LoadHtmlTemplate();
             WebView.NavigateToString(html);
@@ -171,12 +195,12 @@ public partial class ChatWebView : UserControl
         {
             var version = CoreWebView2Environment.GetAvailableBrowserVersionString();
             return string.IsNullOrEmpty(version)
-                ? new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled)
+                ? new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled, GetRuntime)
                 : new SetupCheckItem(SetupCheckStatus.Ok, title, $"Runtime {version}.");
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled);
+            return new SetupCheckItem(SetupCheckStatus.Error, title, NotInstalled, GetRuntime);
         }
         catch (Exception ex)
         {
@@ -184,9 +208,15 @@ public partial class ChatWebView : UserControl
         }
     }
 
+    /// <summary>Microsoft's download page for the Evergreen runtime.</summary>
+    public const string RuntimeDownloadUrl = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
     private const string NotInstalled =
-        "The runtime is not installed, so the chat stays empty. Install the Evergreen runtime from " +
-        "https://developer.microsoft.com/microsoft-edge/webview2/ and restart Visual Studio.";
+        "The runtime is not installed, so the chat stays empty. Click Get WebView2 to open the download page, " +
+        "install the Evergreen runtime and restart Visual Studio.";
+
+    private static readonly SetupFix GetRuntime =
+        new SetupFix(SetupFixKind.InstallWebView2, "Get WebView2", RuntimeDownloadUrl);
 
     /// <summary>
     /// Creates the WebView2 environment on a user data folder scoped to this
@@ -474,6 +504,7 @@ public partial class ChatWebView : UserControl
             IsStreaming = data.IsStreaming,
             ParentId = data.ParentId,
             Label = data.Label,
+            Actions = data.Actions,
             Images = urls
         };
     }
@@ -524,8 +555,9 @@ public partial class ChatWebView : UserControl
     {
         var assembly = Assembly.GetExecutingAssembly();
         var showdownJs = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.showdown.min.js");
+        var highlightJs = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.highlight.min.js");
         var templateHtml = ReadEmbeddedResource(assembly, "VsAgentic.UI.Assets.chat-template.html");
-        return templateHtml.Replace("{{SHOWDOWN_JS}}", showdownJs);
+        return templateHtml.Replace("{{SHOWDOWN_JS}}", showdownJs).Replace("{{HIGHLIGHT_JS}}", highlightJs);
     }
 
     private static string ReadEmbeddedResource(Assembly assembly, string resourceName)
@@ -566,6 +598,44 @@ public partial class ChatWebView : UserControl
             {
                 Logger.LogWarning(ex, "[ChatWebView] Queued script operation failed.");
             }
+        }
+    }
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // No new window ever: the chat has nothing that needs one.
+        e.Handled = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        // The page itself comes from NavigateToString. A web address here is a
+        // link without a target: it would replace the chat with the page.
+        if (WebLink.ToOpenableUri(e.Uri) is null) return;
+        e.Cancel = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    /// <summary>
+    /// Hands a web or mail address to the shell, which opens the user's
+    /// default browser or mail program. Anything else is dropped.
+    /// </summary>
+    private void OpenInDefaultBrowser(string? url)
+    {
+        var uri = WebLink.ToOpenableUri(url);
+        if (uri is null)
+        {
+            Logger.LogInformation("[ChatWebView] Link not opened, only http, https and mailto go to the browser: {Url}", url);
+            return;
+        }
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] Could not open {Url} in the default browser.", uri.AbsoluteUri);
         }
     }
 
@@ -614,9 +684,17 @@ public partial class ChatWebView : UserControl
                 if (!_findingFileNames && _fileNamesToFind.Count > 0)
                     _ = ResolveFileNamesAsync();
             }
+            else if (type == "openUrl")
+            {
+                OpenInDefaultBrowser(root.GetProperty("url").GetString());
+            }
             else if (type == "zoom")
             {
                 ZoomChangeRequested?.Invoke(root.GetProperty("step").GetInt32());
+            }
+            else if (type == "attachFiles")
+            {
+                AttachFilesRequested?.Invoke();
             }
             else if (type == "moveToBackground")
             {
@@ -629,6 +707,19 @@ public partial class ChatWebView : UserControl
                 var id = root.GetProperty("id").GetString();
                 if (!string.IsNullOrEmpty(id))
                     DiffRequested?.Invoke(id!);
+            }
+            else if (type == "turnDiff")
+            {
+                var id = root.GetProperty("id").GetString();
+                if (!string.IsNullOrEmpty(id) && root.TryGetProperty("index", out var index) && index.TryGetInt32(out var i))
+                    TurnDiffRequested?.Invoke(id!, i);
+            }
+            else if (type == "noticeAction")
+            {
+                var id = root.GetProperty("id").GetString();
+                var action = root.GetProperty("action").GetString();
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(action))
+                    NoticeActionRequested?.Invoke(id!, action!);
             }
             else if (type == "click")
             {
@@ -728,6 +819,16 @@ public partial class ChatWebView : UserControl
             $"addMessage({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(type.ToString())}, {JsonSerializer.Serialize(MaterializeImages(data))})");
     }
 
+    /// <summary>
+    /// Replaces the buttons under a row VsAgentic wrote; an empty list
+    /// removes them.
+    /// </summary>
+    public Task SetNoticeActionsAsync(string id, IReadOnlyList<ChatNoticeAction> actions)
+    {
+        return ExecuteOrQueueAsync(
+            $"setNoticeActions({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(actions)})");
+    }
+
     public Task UpdateContentAsync(string id, string content)
     {
         return ExecuteOrQueueAsync(
@@ -764,6 +865,23 @@ public partial class ChatWebView : UserControl
     {
         return ExecuteOrQueueAsync(
             $"setFileChange({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(summary)})");
+    }
+
+    /// <summary>Takes the Diff button from one file on a turn's card.</summary>
+    public Task DropTurnDiffAsync(string cardId, int index)
+    {
+        return ExecuteOrQueueAsync(
+            $"dropTurnDiff({JsonSerializer.Serialize(cardId)}, {index})");
+    }
+
+    /// <summary>
+    /// Shows what the subagent of an Agent step is doing now. The page drops
+    /// the line when the subagent ends.
+    /// </summary>
+    public Task SetStepProgressAsync(string id, string summary)
+    {
+        return ExecuteOrQueueAsync(
+            $"setStepProgress({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(summary)})");
     }
 
     public Task SetBodyAsync(string id, string body, OutputBodyMode bodyMode)
@@ -843,6 +961,16 @@ public partial class ChatWebView : UserControl
     {
         WebView.Focus();
         return ExecuteOrQueueAsync($"findNext({(direction < 0 ? -1 : 1)})");
+    }
+
+    /// <summary>
+    /// Scrolls to a message, opens what folds it away and marks its last
+    /// paragraph for a moment. For "Show in chat" on the pinned question.
+    /// </summary>
+    public Task RevealMessageAsync(string id)
+    {
+        return ExecuteOrQueueAsync(
+            $"revealMessage({JsonSerializer.Serialize(id)})");
     }
 
     public Task SetThemeColorsAsync(Dictionary<string, string> colors)

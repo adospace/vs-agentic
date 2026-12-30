@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Data;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VsAgentic.Services.Abstractions;
@@ -54,6 +55,14 @@ public partial class SessionInfo : ObservableObject
     }
 
     partial void OnLastActivityChanged(DateTime value)
+        => OnPropertyChanged(nameof(LastActivityDisplay));
+
+    /// <summary>
+    /// Makes the row compute <see cref="LastActivityDisplay"/> again. The text
+    /// depends on today's date, so it goes stale when the date changes even
+    /// though <see cref="LastActivity"/> does not.
+    /// </summary>
+    public void RefreshLastActivityDisplay()
         => OnPropertyChanged(nameof(LastActivityDisplay));
 
     [ObservableProperty]
@@ -218,7 +227,55 @@ public partial class SessionListViewModel : ObservableObject
         {
             UpdatePinnedBoundary();
             OnPropertyChanged(nameof(FilterSummary));
+            RefreshActivityTimes();
         };
+
+        _midnightTimer = new DispatcherTimer(DispatcherPriority.Background);
+        _midnightTimer.Tick += (_, _) =>
+        {
+            RefreshActivityTimes();
+            ScheduleMidnightRefresh();
+        };
+        ScheduleMidnightRefresh();
+    }
+
+    /// <summary>
+    /// The date the "Last activity" texts were last computed for.
+    /// </summary>
+    private DateTime _activityTextDate = DateTime.Today;
+
+    /// <summary>
+    /// Fires once just after local midnight, then is set for the next one.
+    /// </summary>
+    private readonly DispatcherTimer _midnightTimer;
+
+    private void ScheduleMidnightRefresh()
+    {
+        _midnightTimer.Stop();
+
+        // A second past midnight, so DateTime.Today is already the new date.
+        // Computed from the clock each time, so a shorter or longer day at a
+        // daylight saving change does not shift it.
+        var untilMidnight = DateTime.Today.AddDays(1) - DateTime.Now + TimeSpan.FromSeconds(1);
+        _midnightTimer.Interval = untilMidnight > TimeSpan.Zero ? untilMidnight : TimeSpan.FromSeconds(1);
+        _midnightTimer.Start();
+    }
+
+    /// <summary>
+    /// Computes the "Last activity" text of every row again when the date has
+    /// changed since the last time. The text says "today at", "yesterday" or
+    /// "3 days ago", so it goes stale at midnight. Called when the visible list
+    /// changes, when the list window is shown and at midnight; on the same day
+    /// it does nothing.
+    /// </summary>
+    public void RefreshActivityTimes()
+    {
+        var today = DateTime.Today;
+        if (today == _activityTextDate) return;
+        _activityTextDate = today;
+
+        foreach (var session in Sessions)
+            session.RefreshLastActivityDisplay();
     }
 
     /// <summary>
@@ -416,6 +473,31 @@ public partial class SessionListViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Called when the user starts a turn in an open session. The row moves to
+    /// the top of its group. The store saves the activity when the turn ends,
+    /// so the next load keeps the row there.
+    /// </summary>
+    public void OnTurnStarted(SessionInfo session)
+    {
+        if (session.IsArchived || !Sessions.Contains(session)) return;
+        MoveToTopOfGroup(session);
+    }
+
+    /// <summary>
+    /// Marks the session as active now and moves it to the top: of the list
+    /// when it is pinned, otherwise just below the pinned rows.
+    /// </summary>
+    private void MoveToTopOfGroup(SessionInfo session)
+    {
+        session.LastActivity = DateTime.Now;
+
+        var target = session.IsPinned ? 0 : Sessions.TakeWhile(s => s.IsPinned).Count();
+        var current = Sessions.IndexOf(session);
+        if (current != target)
+            Sessions.Move(current, target);
+    }
+
+    /// <summary>
     /// Pins or unpins a session and moves it to its place in the list.
     /// </summary>
     [RelayCommand]
@@ -600,11 +682,7 @@ public partial class SessionListViewModel : ObservableObject
         // The store counts a restore as activity, so the row shows it and
         // takes the place the next load gives it: newest in its group.
         if (!archived)
-        {
-            session.LastActivity = DateTime.Now;
-            var target = session.IsPinned ? 0 : Sessions.TakeWhile(s => s.IsPinned).Count();
-            Sessions.Move(Sessions.IndexOf(session), target);
-        }
+            MoveToTopOfGroup(session);
 
         // The row belongs to the other view now, so it leaves the one on
         // screen. Its window goes with it when it is archived; restoring does

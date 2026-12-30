@@ -70,24 +70,74 @@ public sealed class ChatGitAttachment : IChatAttachment
         string hash, string subject, int? fileCount = null, int? added = null, int? removed = null)
     {
         var shortHash = hash.Length > 7 ? hash.Substring(0, 7) : hash;
+        // The full hash in the command: seven characters can name more than
+        // one commit in a large repository.
+        var exact = IsSafeRef(hash) ? hash : shortHash;
         return new ChatGitAttachment(
             GitReferenceKind.Commit, hash, subject,
             "Commit " + shortHash,
-            $"Attached commit `{shortHash}` ({subject}); read it with `git show {shortHash}`.",
+            $"Attached commit {Code(shortHash)} ({subject}); read it with `git show {exact}`.",
             fileCount, added, removed);
     }
 
     /// <param name="branch">The branch with the changes, as git names it.</param>
     /// <param name="baseRef">What it is compared against, e.g. <c>origin/main</c>.</param>
+    /// <param name="branchCommit">The commit the branch points to; the commands use it when the name is not safe in a shell.</param>
+    /// <param name="baseCommit">The same for <paramref name="baseRef"/>.</param>
     public static ChatGitAttachment Branch(
-        string branch, string baseRef, int? fileCount = null, int? added = null, int? removed = null)
+        string branch, string baseRef, int? fileCount = null, int? added = null, int? removed = null,
+        string? branchCommit = null, string? baseCommit = null)
     {
+        // Claude runs the commands in bash or PowerShell. Git allows $, (, ;, |
+        // and backticks in a ref name, so a name that is not plainly safe is
+        // replaced by its commit, which is; the text still names the branch.
+        // The branch is the one checked out, so HEAD stands in when its commit
+        // is not known.
+        var head = CommandRef(branch, branchCommit) ?? "HEAD";
+        var against = CommandRef(baseRef, baseCommit);
+        var commands = against is null
+            ? $"read them with `git log -p {head}`, down to where it leaves {Code(baseRef)}"
+            : $"read them with `git diff {against}...{head}` and `git log {against}..{head}`";
+
         return new ChatGitAttachment(
             GitReferenceKind.Branch, baseRef, branch,
             branch + " vs " + ShortBase(baseRef),
-            $"Attached the changes of branch `{branch}` against `{baseRef}`; " +
-            $"read them with `git diff {baseRef}...{branch}` and `git log {baseRef}..{branch}`.",
+            $"Attached the changes of branch {Code(branch)} against {Code(baseRef)}; {commands}.",
             fileCount, added, removed);
+    }
+
+    /// <summary>
+    /// True for a ref that every shell reads as one plain word: letters,
+    /// digits and <c>. _ / -</c>, not starting with <c>-</c> (an option) and
+    /// without <c>..</c> (a range).
+    /// </summary>
+    public static bool IsSafeRef(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name![0] == '-' || name.Contains("..")) return false;
+        foreach (var c in name)
+        {
+            var ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                     || c == '.' || c == '_' || c == '/' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    private static string? CommandRef(string name, string? commit) =>
+        IsSafeRef(name) ? name : IsSafeRef(commit) ? commit : null;
+
+    /// <summary>Inline code that shows the text as written, also with backticks in it.</summary>
+    private static string Code(string text)
+    {
+        int longest = 0, run = 0;
+        foreach (var c in text)
+        {
+            run = c == '`' ? run + 1 : 0;
+            if (run > longest) longest = run;
+        }
+        var fence = new string('`', longest + 1);
+        var pad = text.Length > 0 && (text[0] == '`' || text[text.Length - 1] == '`') ? " " : "";
+        return fence + pad + text + pad + fence;
     }
 
     /// <param name="title">Null when the pull request could not be looked up.</param>

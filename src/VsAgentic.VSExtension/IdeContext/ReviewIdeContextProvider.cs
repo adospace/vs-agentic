@@ -14,23 +14,21 @@ namespace VsAgentic.VSExtension.IdeContext;
 /// replaces what the same chat reported before, and disposing the chat's
 /// services removes its findings.
 /// </summary>
-internal sealed class ReviewIdeContextProvider : IIdeContextProvider, IDisposable
+internal sealed class ReviewIdeContextProvider : IIdeContextProvider, IConversationIdeState, IDisposable
 {
-    private const int MaxFindings = 200;
-
     private const string BuildOnlyNote =
         "The Error List is set to \"Build Only\", so the findings are hidden. Tell the user to switch " +
         "the filter to \"Build + IntelliSense\" to see them.";
 
     private readonly ReviewFindingsTable _table;
-    private readonly string? _workingDirectory;
+    private readonly ReviewPathResolver _paths;
 
     public IReadOnlyList<IdeTool> Tools { get; }
 
     public ReviewIdeContextProvider(ReviewFindingsTable table, string? workingDirectory)
     {
         _table = table;
-        _workingDirectory = workingDirectory;
+        _paths = new ReviewPathResolver(workingDirectory);
         Tools = new[]
         {
             new IdeTool(
@@ -64,44 +62,23 @@ internal sealed class ReviewIdeContextProvider : IIdeContextProvider, IDisposabl
 
     private async Task<IdeToolResult> ReportAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        if (!arguments.TryGetProperty("findings", out var list) || list.ValueKind != JsonValueKind.Array)
+        if (ReviewFindingsReader.Read(arguments, _paths.Resolve) is not { } report)
             return IdeToolResult.Error("findings must be an array; send an empty array to clear the findings.");
 
-        var findings = new List<ReviewFinding>();
-        var notFound = new List<string>();
-        var invalid = 0;
-        foreach (var item in list.EnumerateArray())
-        {
-            if (findings.Count == MaxFindings) break;
-
-            var file = GetString(item, "file");
-            var message = GetString(item, "message");
-            if (file is null || message is null || item.ValueKind != JsonValueKind.Object)
-            {
-                invalid++;
-                continue;
-            }
-
-            var path = Resolve(file);
-            if (path is null)
-            {
-                notFound.Add(file);
-                continue;
-            }
-
-            findings.Add(new ReviewFinding(
-                path,
-                Math.Max(1, GetInt(item, "line") ?? 1) - 1,
-                Math.Max(1, GetInt(item, "column") ?? 1) - 1,
-                GetString(item, "severity") switch
+        var findings = report.Findings
+            .Select(f => new ReviewFinding(
+                f.Path,
+                f.Line,
+                f.Column,
+                f.Severity switch
                 {
-                    "error" => __VSERRORCATEGORY.EC_ERROR,
-                    "message" => __VSERRORCATEGORY.EC_MESSAGE,
+                    ReviewSeverity.Error => __VSERRORCATEGORY.EC_ERROR,
+                    ReviewSeverity.Message => __VSERRORCATEGORY.EC_MESSAGE,
                     _ => __VSERRORCATEGORY.EC_WARNING,
                 },
-                message,
-                GetString(item, "category")));
-        }
+                f.Message,
+                f.Category))
+            .ToList();
 
         _table.Replace(this, findings);
 
@@ -114,9 +91,9 @@ internal sealed class ReviewIdeContextProvider : IIdeContextProvider, IDisposabl
         return IdeToolResult.Success(JsonSerializer.Serialize(new
         {
             shown = findings.Count,
-            notFound,
-            invalid,
-            truncated = list.GetArrayLength() > findings.Count + notFound.Count + invalid,
+            notFound = report.NotFound,
+            invalid = report.Invalid,
+            truncated = report.Truncated,
             note = otherSourcesShown == false && findings.Count > 0 ? BuildOnlyNote : null,
         }));
     }
@@ -132,53 +109,9 @@ internal sealed class ReviewIdeContextProvider : IIdeContextProvider, IDisposabl
             frame?.ShowNoActivate();
     }
 
-    /// <summary>
-    /// The full path of an existing file, or null. Claude usually takes paths
-    /// from git, relative to the repository root, which can sit above the
-    /// solution folder (a solution kept in src\). So a relative path is tried
-    /// against the solution folder and each parent up to the repository root.
-    /// </summary>
-    private string? Resolve(string path)
-    {
-        try
-        {
-            path = path.Replace('/', '\\');
-            // The path comes from the model; a UNC path would make the
-            // existence check connect to any host.
-            if (path.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-
-            if (Path.IsPathRooted(path))
-                return File.Exists(path) ? Path.GetFullPath(path) : null;
-
-            if (_workingDirectory is null) return null;
-
-            for (var dir = new DirectoryInfo(_workingDirectory); dir is not null; dir = dir.Parent)
-            {
-                var candidate = Path.GetFullPath(Path.Combine(dir.FullName, path));
-                if (File.Exists(candidate)) return candidate;
-                // .git is a file, not a folder, in a worktree or a submodule.
-                var gitPath = Path.Combine(dir.FullName, ".git");
-                if (File.Exists(gitPath) || Directory.Exists(gitPath)) break;
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
-        {
-            // Not a valid path.
-        }
-        return null;
-    }
-
-    private static string? GetString(JsonElement item, string name)
-        => item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) &&
-           value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
-            ? value.GetString()!.Trim()
-            : null;
-
-    private static int? GetInt(JsonElement item, string name)
-        => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
-           value.TryGetInt32(out var n)
-            ? n
-            : null;
+    // A new conversation in the same chat window: its findings would have
+    // nothing in the chat to explain them.
+    public void ConversationCleared() => _table.Replace(this, Array.Empty<ReviewFinding>());
 
     public void Dispose() => _table.Replace(this, Array.Empty<ReviewFinding>());
 }

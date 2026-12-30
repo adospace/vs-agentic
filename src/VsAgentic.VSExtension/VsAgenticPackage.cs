@@ -38,7 +38,7 @@ namespace VsAgentic.VSExtension;
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]
 [Guid("c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f")]
-public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
+public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolutionEvents7
 {
     private static VsAgenticPackage? _instance;
 
@@ -80,6 +80,40 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     {
         var package = _instance;
         return package is null ? null : SetupCheckHost.RunAsync(package, package._solutionDirectory, null, null, ct);
+    }
+
+    /// <summary>
+    /// Runs a fix from the setup check dialog in Tools → Options. Null when
+    /// the package is not loaded.
+    /// </summary>
+    internal static System.Threading.Tasks.Task<string?>? ApplySetupFixFromOptionsAsync(
+        VsAgentic.Services.Abstractions.SetupFix fix, CancellationToken ct)
+    {
+        var package = _instance;
+        return package is null ? null : SetupFixHost.ApplyAsync(package, fix, ct);
+    }
+
+    // The options of every chat created in this Visual Studio, so a path to
+    // claude.exe set by the setup check reaches chats already open. Weak: a
+    // closed chat's options go with it. UI thread only.
+    private readonly List<WeakReference<VsAgenticOptions>> _chatOptions = new();
+
+    /// <summary>
+    /// Gives open chats that use <paramref name="oldPath"/> the new path; their
+    /// next CLI starts with it. UI thread only.
+    /// </summary>
+    internal void UpdateOpenChatsCliPath(string? oldPath, string newPath)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var old = string.IsNullOrWhiteSpace(oldPath) ? "claude" : oldPath!.Trim();
+        _chatOptions.RemoveAll(r => !r.TryGetTarget(out _));
+        foreach (var reference in _chatOptions)
+        {
+            if (!reference.TryGetTarget(out var options)) continue;
+            var current = string.IsNullOrWhiteSpace(options.ClaudeCliPath) ? "claude" : options.ClaudeCliPath.Trim();
+            if (string.Equals(current, old, StringComparison.OrdinalIgnoreCase))
+                options.ClaudeCliPath = newPath;
+        }
     }
 
     /// <summary>The options page. UI thread only.</summary>
@@ -157,6 +191,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
         ChatWebView.FileNameResolver = ResolveFileNamesAsync;
         ChatWebView.FileLinkInfoProvider = DescribeFileLinkAsync;
+
+        // Emails dropped into a chat are exported to %TEMP%; remove those
+        // older than a week now, not only at the next export.
+        VsAgentic.Services.Mail.MailExport.CleanUpInBackground();
 
         InitializeZoom();
         InitializeAttentionNotifier();
@@ -236,6 +274,11 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (await GetServiceAsync(typeof(SVsSolution)) is IVsSolution solutionService)
         {
             solutionService.AdviseSolutionEvents(this, out _solutionEventsCookie);
+
+            // A solution or folder that opened since the folder was read above
+            // raised its event before anyone listened.
+            if (GetSolutionDirectory() is { } openDirectory)
+                await SwitchWorkspaceAsync(openDirectory);
         }
 
         Initialized?.Invoke();
@@ -393,7 +436,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             solution.GetSolutionInfo(out _, out string solutionFile, out _);
             if (!string.IsNullOrEmpty(solutionFile))
-                return Path.GetFileNameWithoutExtension(solutionFile);
+            {
+                // With Open Folder this is the folder itself, whose name can
+                // have a dot in it.
+                return Directory.Exists(solutionFile)
+                    ? new DirectoryInfo(solutionFile).Name
+                    : Path.GetFileNameWithoutExtension(solutionFile);
+            }
         }
         return null;
     }
@@ -612,6 +661,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         vm.DebuggerAccess = optionsPage?.DebuggerAccess ?? DebuggerAccessLevel.Off;
         vm.DebuggerModeSource = _debuggerState;
         vm.RunSetupCheck = session => SetupCheckHost.RunAsync(this, workingDir, session, vmLogger, DisposalToken);
+        vm.ApplySetupFix = fix => SetupFixHost.ApplyAsync(this, fix, DisposalToken);
+        _chatOptions.Add(new WeakReference<VsAgenticOptions>(optionsAccessor.Value));
 
         // The status bar pickers only change this session; persisting the choice so
         // the next one starts the same way is the host's side of the deal.
@@ -1022,6 +1073,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     };
                     session.PropertyChanged += onSessionChanged;
 
+                    // The session the user works in goes to the top of the list.
+                    viewModel.TurnStarted += () => _instance._sessionListViewModel?.OnTurnStarted(session);
+
                     // Sync generated title back to session list (plain title)
                     // and window caption (animated DisplayTitle with activity
                     // indicator prefix).
@@ -1184,6 +1238,37 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     int IVsSolutionEvents.OnQueryUnloadProject(IVsHierarchy pRealHierarchy, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnBeforeUnloadProject(IVsHierarchy pRealHierarchy, IVsHierarchy pStubHierarchy) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnQueryCloseSolution(object pUnkReserved, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
+
+    // --- IVsSolutionEvents7 implementation ---
+
+    // A folder opened with Open Folder is the workspace, like the folder of a
+    // solution. Visual Studio reports it here and not as an opened solution.
+    void IVsSolutionEvents7.OnAfterOpenFolder(string folderPath)
+    {
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            // The solution service writes the folder with a trailing backslash.
+            // Its form is preferred, so one folder does not get two session lists.
+            var newDir = GetSolutionDirectory()
+                ?? folderPath.TrimEnd('\\', '/') + "\\";
+            await SwitchWorkspaceAsync(newDir);
+        });
+    }
+
+    void IVsSolutionEvents7.OnBeforeCloseFolder(string folderPath) { }
+    void IVsSolutionEvents7.OnQueryCloseFolder(string folderPath, ref int pfCancel) { }
+
+    void IVsSolutionEvents7.OnAfterCloseFolder(string folderPath)
+    {
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            await SwitchWorkspaceAsync(fallback);
+        });
+    }
+
+    void IVsSolutionEvents7.OnAfterLoadAllDeferredProjects() { }
 
     private void OnFileLinkRequested(string rawPath, FileLinkAction action)
     {

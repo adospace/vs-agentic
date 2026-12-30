@@ -48,5 +48,14 @@ public class PersistedMessage
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TaskStepId { get; set; }
 
+    /// <summary>
+    /// On the card of the files a turn changed: the <see cref="StepId"/>s of
+    /// the turn's steps that changed a file, oldest first. The card is built
+    /// again from their file changes. Null for every other message, and then
+    /// left out of the JSON.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? TurnStepIds { get; set; }
+
     public DateTime CreatedUtc { get; set; }
 }

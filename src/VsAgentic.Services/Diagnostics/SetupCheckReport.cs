@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Services;
 
 namespace VsAgentic.Services.Diagnostics;
 
@@ -16,6 +17,17 @@ public sealed class SetupCheckReport
 
     private const string Footer =
         "Nothing was changed. For Claude Code's own check, run `claude doctor` in a terminal.";
+
+    /// <summary>
+    /// The fixes offered, one per kind, in the order of their lines. Install
+    /// comes before sign-in: signing in needs the CLI.
+    /// </summary>
+    public IReadOnlyList<SetupFix> Fixes => Items
+        .Where(i => i.Fix is not null)
+        .Select(i => i.Fix!)
+        .GroupBy(f => f.Kind)
+        .Select(g => g.First())
+        .ToList();
 
     public SetupCheckReport(string? environment, IReadOnlyList<SetupCheckSection> sections)
     {
@@ -58,6 +70,10 @@ public sealed class SetupCheckReport
         _ => "ℹ️",
     };
 
+    /// <summary>
+    /// The report for the chat. Lines can hold text from outside (the CLI's
+    /// messages, names of MCP servers), so all but their code spans is escaped.
+    /// </summary>
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
@@ -69,14 +85,14 @@ public sealed class SetupCheckReport
             foreach (var item in section.Items)
             {
                 sb.Append("- ").Append(Symbol(item.Status)).Append(' ')
-                  .Append("**").Append(item.Title).Append("**: ")
-                  .Append(item.Detail).Append('\n');
+                  .Append("**").Append(MarkdownText.EscapeAroundCode(item.Title)).Append("**: ")
+                  .Append(MarkdownText.EscapeAroundCode(item.Detail)).Append('\n');
             }
             sb.Append('\n');
         }
 
         if (!string.IsNullOrEmpty(Environment))
-            sb.Append("_").Append(Environment).Append("_\n\n");
+            sb.Append("_").Append(MarkdownText.EscapeAroundCode(Environment!)).Append("_\n\n");
         sb.Append(Footer);
         return sb.ToString();
     }

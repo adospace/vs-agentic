@@ -58,7 +58,15 @@ public static class GitReferences
         var stat = await RunAsync("git", folder, GitTimeout, ct,
             "diff", "--shortstat", baseRef + "..." + branch).ConfigureAwait(false);
         var (files, added, removed) = ParseShortStat(stat);
-        return ChatGitAttachment.Branch(branch!, baseRef, files ?? 0, added ?? 0, removed ?? 0);
+
+        // For the commands Claude is told to run, when a name is not safe in a shell.
+        var branchCommit = (await RunAsync("git", folder, GitTimeout, ct,
+            "rev-parse", "--verify", "--quiet", "HEAD").ConfigureAwait(false))?.Trim();
+        var baseCommit = (await RunAsync("git", folder, GitTimeout, ct,
+            "rev-parse", "--verify", "--quiet", baseRef + "^{commit}").ConfigureAwait(false))?.Trim();
+
+        return ChatGitAttachment.Branch(branch!, baseRef, files ?? 0, added ?? 0, removed ?? 0,
+            branchCommit, baseCommit);
     }
 
     /// <summary>The open pull requests of the repository, as gh lists them.</summary>
@@ -200,7 +208,7 @@ public static class GitReferences
     /// fails, or takes too long. Prompts are turned off: there is no terminal
     /// to answer them, and a git asking for a password would only hang.
     /// </summary>
-    private static async Task<string?> RunAsync(
+    public static async Task<string?> RunAsync(
         string exe, string folder, TimeSpan timeout, CancellationToken ct, params string[] args)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
@@ -221,6 +229,10 @@ public static class GitReferences
         psi.EnvironmentVariables["GH_PROMPT_DISABLED"] = "1";
         psi.EnvironmentVariables["GH_NO_UPDATE_NOTIFIER"] = "1";
         psi.EnvironmentVariables["NO_COLOR"] = "1";
+        // The stat lines are parsed as English ("3 files changed").
+        psi.EnvironmentVariables["LC_ALL"] = "C";
+
+        if (ct.IsCancellationRequested) return null;
 
         Process process;
         try
@@ -234,30 +246,70 @@ public static class GitReferences
             return null;
         }
 
-        using (process)
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds));
+
+        // A caller that gives up (a newer menu opening) stops the process
+        // at once; the wait above only ends with the process or the limit.
+        // The rest of this method must not run on the thread that cancels:
+        // that is often the UI thread, and stopping the process can take
+        // seconds.
+        var gaveUp = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool finished;
+        using (ct.Register(() => gaveUp.TrySetResult(true)))
         {
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            var exited = Task.Run(() => process.WaitForExit((int)timeout.TotalMilliseconds), ct);
+            var first = await Task.WhenAny(exited, gaveUp.Task).ConfigureAwait(false);
+            finished = first == exited && exited.Result;
+        }
 
-            bool done;
-            try
+        if (!finished)
+        {
+            KillTree(process);
+            // The wait and the two reads still use the process until its
+            // pipes close; dispose of it only after they end.
+            _ = Task.WhenAll(exited, stdout, stderr).ContinueWith(t =>
             {
-                done = await exited.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                done = false;
-            }
+                _ = t.Exception;
+                process.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            return null;
+        }
 
-            if (!done)
-            {
-                try { process.Kill(); } catch { }
-                return null;
-            }
-
+        try
+        {
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             return process.ExitCode == 0 ? stdout.Result : null;
+        }
+        finally
+        {
+            process.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Stops the process and the ones it started: gh runs git and others,
+    /// which <see cref="Process.Kill()"/> alone leaves running.
+    /// </summary>
+    internal static void KillTree(Process process)
+    {
+        try
+        {
+            if (process.HasExited) return;
+            using var taskkill = Process.Start(new ProcessStartInfo
+            {
+                FileName = "taskkill",
+                Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+            if (taskkill is null || !taskkill.WaitForExit(3000)) process.Kill();
+        }
+        catch
+        {
+            try { process.Kill(); } catch { }
         }
     }
 

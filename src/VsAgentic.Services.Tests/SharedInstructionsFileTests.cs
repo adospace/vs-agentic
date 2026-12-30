@@ -128,6 +128,41 @@ public sealed class SharedInstructionsFileTests : IDisposable
         Assert.Equal("# Shared\n", File.ReadAllText(Agents));
     }
 
+    // Project files off in the user's settings: the CLI loads neither file.
+    [Fact]
+    public void ClaudeMdHardLinkedToAgentsMd_NeitherLoaded_NoNotice()
+    {
+        File.WriteAllText(Agents, "# Shared\n");
+        Assert.True(CreateHardLink(RootClaude, Agents, IntPtr.Zero));
+
+        var missing = SharedInstructionsFile.FindNotLoaded(_folder, Array.Empty<string>());
+        Assert.Equal(Agents, missing);
+        Assert.Contains("link", SharedInstructionsFile.WhyNoNotice(_folder, missing!));
+    }
+
+    [Fact]
+    public void ClaudeMdSymlinkedToAgentsMd_NeitherLoaded_NoNotice()
+    {
+        File.WriteAllText(Agents, "# Shared\n");
+        // Needs Developer Mode or the right to create links; skipped without.
+        if (!CreateSymbolicLink(RootClaude, "AGENTS.md", AllowUnprivilegedCreate)) return;
+
+        Assert.Contains("link", SharedInstructionsFile.WhyNoNotice(_folder, Agents));
+    }
+
+    [Fact]
+    public void NoNotice_WithoutClaudeMd_OrWithTheImport_NoticeOtherwise()
+    {
+        File.WriteAllText(Agents, "# Shared\n");
+        Assert.Contains("no CLAUDE.md", SharedInstructionsFile.WhyNoNotice(_folder, Agents));
+
+        File.WriteAllText(RootClaude, "# Claude only\n");
+        Assert.Null(SharedInstructionsFile.WhyNoNotice(_folder, Agents));
+
+        File.WriteAllText(RootClaude, "# Claude only\n\n@AGENTS.md\n");
+        Assert.Contains("imported", SharedInstructionsFile.WhyNoNotice(_folder, Agents));
+    }
+
     [Fact]
     public void TwoSeparateFiles_AreNotTheSame()
     {

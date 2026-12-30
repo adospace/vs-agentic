@@ -16,9 +16,10 @@ namespace VsAgentic.Services.ClaudeCli;
 
 /// <summary>
 /// The part of the setup check that is about Claude Code: the CLI and its
-/// version, sign-in, VsAgentic's permission server, and the settings files
+/// version, sign-in, VsAgentic's MCP server for the IDE tools, and the settings files
 /// the CLI reads. Every check only reads; none of them starts a session or
-/// spends tokens.
+/// spends tokens. A line VsAgentic can fix carries a <see cref="SetupFix"/>,
+/// which <see cref="ClaudeSetupFixer"/> runs when the user clicks it.
 ///
 /// CLI 2.1.316 has a <c>/doctor</c> of its own, but in a stream-json session
 /// it is a skill: the model runs shell commands to inspect the install,
@@ -48,8 +49,7 @@ public static class ClaudeSetupCheck
         var version = await RunAsync(cliPath, "--version", ct).ConfigureAwait(false);
         if (version.StartError is not null)
         {
-            items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Claude Code CLI",
-                NotFoundDetail(cliPath, version.StartError)));
+            items.Add(NotFoundItem(cliPath, version.StartError));
             return items;
         }
 
@@ -64,22 +64,44 @@ public static class ClaudeSetupCheck
             return items;
         }
 
+        // The fixes run the CLI the chat starts, by its full path when known.
+        var runnable = resolved ?? cliPath;
+
         items.Add(parsed < MinimumTestedCliVersion
             ? new SetupCheckItem(SetupCheckStatus.Warning, "Claude Code CLI",
                 $"Version {parsed}{where} is older than {MinimumTestedCliVersion}, the oldest this VsAgentic was tested with. " +
-                "Run `claude update` in a terminal.")
+                "Click Update Claude Code, or run `claude update` in a terminal.",
+                new SetupFix(SetupFixKind.UpdateCli, "Update Claude Code", runnable))
             : new SetupCheckItem(SetupCheckStatus.Ok, "Claude Code CLI", $"Version {parsed}{where}."));
 
-        items.Add(await CheckSignInAsync(cliPath, ct).ConfigureAwait(false));
+        items.Add(await CheckSignInAsync(cliPath, runnable, ct).ConfigureAwait(false));
         return items;
     }
 
-    private static string NotFoundDetail(string cliPath, string error)
+    /// <summary>
+    /// The CLI did not start. When a <c>claude.exe</c> is on disk where Claude
+    /// Code installs it, the fix points VsAgentic to it; otherwise it installs.
+    /// </summary>
+    private static SetupCheckItem NotFoundItem(string cliPath, string error)
     {
+        const string title = "Claude Code CLI";
         var setting = cliPath == "claude" ? "" : $" Claude CLI Path is set to `{cliPath}`.";
-        return "Not found or could not start (" + error + ")." + setting +
-               " Install Claude Code (https://code.claude.com/docs/en/setup), or set Tools → Options → VsAgentic → " +
-               "Claude CLI Path to the full path of `claude.exe`. Restart Visual Studio after installing, so it sees the new PATH.";
+        var notFound = "Not found or could not start (" + error + ")." + setting;
+
+        var found = ClaudeSetupFixer.FindInstalledCli()
+            .FirstOrDefault(p => !string.Equals(p, cliPath, StringComparison.OrdinalIgnoreCase));
+        if (found is not null)
+        {
+            return new SetupCheckItem(SetupCheckStatus.Error, title,
+                notFound + $" Claude Code is installed at `{found}`, but Visual Studio does not see it, " +
+                "most likely because it started before the install. Click Use this Claude Code to set Claude CLI Path to it.",
+                new SetupFix(SetupFixKind.UseFoundCli, "Use this Claude Code", found));
+        }
+
+        return new SetupCheckItem(SetupCheckStatus.Error, title,
+            notFound + " Click Install Claude Code to run Anthropic's installer (`" + ClaudeSetupFixer.InstallCommand +
+            "`) in a terminal window, or install it as described at https://code.claude.com/docs/en/setup.",
+            new SetupFix(SetupFixKind.InstallCli, "Install Claude Code"));
     }
 
     /// <summary>
@@ -88,7 +110,7 @@ public static class ClaudeSetupCheck
     /// The e-mail address and organisation are left out of the report: it is
     /// meant to be pasted into a public issue.
     /// </summary>
-    private static async Task<SetupCheckItem> CheckSignInAsync(string cliPath, CancellationToken ct)
+    private static async Task<SetupCheckItem> CheckSignInAsync(string cliPath, string runnable, CancellationToken ct)
     {
         const string title = "Sign-in";
         var result = await RunAsync(cliPath, "auth status --json", ct).ConfigureAwait(false);
@@ -105,14 +127,16 @@ public static class ClaudeSetupCheck
         catch (JsonException)
         {
             return new SetupCheckItem(SetupCheckStatus.Warning, title,
-                "Could not check: this CLI did not answer `claude auth status`. Run `claude update` in a terminal.");
+                "Could not check: this CLI did not answer `claude auth status`. Click Update Claude Code, or run `claude update` in a terminal.",
+                new SetupFix(SetupFixKind.UpdateCli, "Update Claude Code", runnable));
         }
 
         var loggedIn = root.TryGetProperty("loggedIn", out var li) && li.ValueKind == JsonValueKind.True;
         if (!loggedIn)
         {
             return new SetupCheckItem(SetupCheckStatus.Error, title,
-                "Not signed in. Run `claude` in a terminal and type `/login`, or send a message in a chat and click Sign in on the banner.");
+                "Not signed in. Click Sign in, or run `claude auth login` in a terminal.",
+                new SetupFix(SetupFixKind.SignIn, "Sign in", runnable));
         }
 
         var method = CliProcessInfo.ReadString(root, "authMethod");
@@ -129,13 +153,14 @@ public static class ClaudeSetupCheck
 
     /// <summary>
     /// Starts VsAgentic's MCP helper the way the CLI does, with a pipe of our
-    /// own, and sends it the MCP <c>initialize</c> request. Covers the three
+    /// own, and sends it the MCP <c>initialize</c> request. The helper serves
+    /// the IDE tools; permission requests do not depend on it. Covers the three
     /// ways it has failed before: not extracted, not loading its assemblies,
     /// and not reaching back to Visual Studio over the pipe.
     /// </summary>
     public static async Task<SetupCheckItem> CheckPermissionServerAsync(ILogger? logger, CancellationToken ct)
     {
-        const string title = "Permission server";
+        const string title = "Visual Studio tools";
         var logFile = Path.Combine(ClaudeCliProcessHost.HelperLogDirectory,
             "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
         var logHint = $" Its log is `{logFile}`.";
@@ -147,8 +172,8 @@ public static class ClaudeSetupCheck
         }
         catch (Exception ex)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title,
-                $"Could not be unpacked: {Quote(ex.Message)}. Tools that need your approval will not run. " +
+            return new SetupCheckItem(SetupCheckStatus.Warning, title,
+                $"Could not be unpacked: {Quote(ex.Message)}. Claude will not be able to read the Error List, the editor, symbols or the debugger. " +
                 "Check that `%LOCALAPPDATA%\\VsAgentic\\helpers` is writable and not blocked by antivirus.");
         }
 
@@ -186,18 +211,21 @@ public static class ClaudeSetupCheck
             }
             catch (Exception ex)
             {
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     $"`{helperPath}` did not start: {Quote(ex.Message)}. Antivirus may be blocking it.");
             }
             if (process is null)
-                return new SetupCheckItem(SetupCheckStatus.Error, title, $"`{helperPath}` did not start.");
+                return new SetupCheckItem(SetupCheckStatus.Warning, title, $"`{helperPath}` did not start.");
 
             var stderr = process.StandardError.ReadToEndAsync();
 
             if (await Task.WhenAny(connected, Task.Delay(HelperTimeout, ct)).ConfigureAwait(false) != connected)
             {
+                // The delay also ends when the check is cancelled; that is not
+                // a helper that failed to connect.
+                ct.ThrowIfCancellationRequested();
                 var exited = process.HasExited ? $" It exited with code {process.ExitCode}." : "";
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     $"Started, but did not connect back to Visual Studio in {HelperTimeout.TotalSeconds:0} seconds.{exited}{logHint}");
             }
             await connected.ConfigureAwait(false);
@@ -206,7 +234,7 @@ public static class ClaudeSetupCheck
             var hello = await WithTimeout(pipeReader.ReadLineAsync(), ct).ConfigureAwait(false);
             if (hello != secret)
             {
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     "Connected to Visual Studio but did not send the expected handshake." + logHint);
             }
 
@@ -234,7 +262,7 @@ public static class ClaudeSetupCheck
             if (!answered)
             {
                 var err = process.WaitForExit(2000) ? await stderr.ConfigureAwait(false) : "";
-                return new SetupCheckItem(SetupCheckStatus.Error, title,
+                return new SetupCheckItem(SetupCheckStatus.Warning, title,
                     "Started and connected, but did not answer the MCP handshake" +
                     (string.IsNullOrWhiteSpace(err) ? "." : $": {Quote(err)}.") + logHint);
             }
@@ -244,7 +272,7 @@ public static class ClaudeSetupCheck
         }
         catch (TimeoutException)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title,
+            return new SetupCheckItem(SetupCheckStatus.Warning, title,
                 $"Did not answer in {HelperTimeout.TotalSeconds:0} seconds." + logHint);
         }
         catch (OperationCanceledException)
@@ -253,7 +281,7 @@ public static class ClaudeSetupCheck
         }
         catch (Exception ex)
         {
-            return new SetupCheckItem(SetupCheckStatus.Error, title, $"Check failed: {Quote(ex.Message)}." + logHint);
+            return new SetupCheckItem(SetupCheckStatus.Warning, title, $"Check failed: {Quote(ex.Message)}." + logHint);
         }
         finally
         {
@@ -265,50 +293,105 @@ public static class ClaudeSetupCheck
         }
     }
 
+    private const string IgnoredWhole =
+        "so Claude Code ignores all of it, permission rules and hooks included. " +
+        "Claude Code reads the file again a few seconds after you save it.";
+
     /// <summary>
-    /// The settings files the CLI reads for this folder. A file that is not
-    /// valid JSON is ignored by the CLI as a whole, with every rule in it.
-    /// Comments and trailing commas are accepted, as the CLI accepts them.
+    /// The settings files the CLI reads for this folder. A file with any error
+    /// is ignored by the CLI as a whole, with every rule in it. The file is
+    /// parsed as strictly as CLI 2.1.332 parses it: a comment or a trailing
+    /// comma makes it invalid. Settings of the wrong type only the CLI can
+    /// find; <paramref name="cliErrors"/> are its own findings, from the chat
+    /// the check runs in, or null outside a chat.
     /// </summary>
-    public static IReadOnlyList<SetupCheckItem> CheckSettingsFiles(string? workingDirectory)
+    public static IReadOnlyList<SetupCheckItem> CheckSettingsFiles(string? workingDirectory,
+        IReadOnlyList<SettingsFileError>? cliErrors = null)
     {
         var items = new List<SetupCheckItem>();
         var read = new List<string>();
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var path in SettingsFiles(workingDirectory))
         {
             if (!File.Exists(path)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-                {
-                    CommentHandling = JsonCommentHandling.Skip,
-                    AllowTrailingCommas = true,
-                });
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
                 if (doc.RootElement.ValueKind != JsonValueKind.Object)
                     throw new JsonException("the file is not a JSON object");
-                read.Add(path);
             }
             catch (JsonException ex)
             {
                 var where = ex.LineNumber is { } line ? $" at line {line + 1}" : "";
                 items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Settings file",
-                    $"`{path}` is not valid JSON{where}, so Claude Code ignores all of it, permission rules included. Fix the file and start a new chat."));
+                    $"`{path}` is not valid JSON{where} (Claude Code allows no comments and no comma after the last item), " + IgnoredWhole));
+                reported.Add(NormalizePath(path));
+                continue;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "Settings file",
                     $"`{path}` could not be read: {Quote(ex.Message)}."));
+                reported.Add(NormalizePath(path));
+                continue;
             }
+
+            read.Add(path);
+        }
+
+        // What the CLI rejected beyond the syntax: settings of the wrong type,
+        // and files it reads that the list above does not know.
+        foreach (var file in (cliErrors ?? Array.Empty<SettingsFileError>()).GroupBy(e => NormalizePath(e.File), StringComparer.OrdinalIgnoreCase))
+        {
+            if (reported.Contains(file.Key)) continue;
+            read.RemoveAll(p => string.Equals(NormalizePath(p), file.Key, StringComparison.OrdinalIgnoreCase));
+            var problems = string.Join("; ", file.Select(e =>
+                (e.Setting.Length > 0 ? $"`{e.Setting.Replace("`", "'")}`: " : "") + Quote(e.Message)));
+            items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Settings file",
+                $"Claude Code rejects `{file.First().File}` ({problems}), " + IgnoredWhole));
         }
 
         if (items.Count == 0)
         {
             items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Settings files", read.Count == 0
                 ? "None found; Claude Code uses its defaults."
-                : string.Join(", ", read.Select(p => $"`{p}`")) + (read.Count == 1 ? " reads" : " read") + " without errors."));
+                : string.Join(", ", read.Select(p => $"`{p}`")) + (read.Count == 1 ? " is" : " are") +
+                  (cliErrors is null
+                      ? " valid JSON. Whether each setting has the right type only Claude Code can tell: run `/doctor` in a chat after Claude has answered."
+                      : " accepted by Claude Code.")));
         }
         return items;
+    }
+
+    /// <summary>
+    /// The <c>errors</c> of a <c>get_settings</c> answer: one entry per
+    /// problem, with the file, the setting's path (empty when the file is not
+    /// valid JSON) and the message. CLI 2.1.332 leaves the list out when there
+    /// are none.
+    /// </summary>
+    public static IReadOnlyList<SettingsFileError> ReadSettingsErrors(JsonElement getSettingsResponse)
+    {
+        var errors = new List<SettingsFileError>();
+        if (getSettingsResponse.ValueKind != JsonValueKind.Object
+            || !getSettingsResponse.TryGetProperty("errors", out var list)
+            || list.ValueKind != JsonValueKind.Array) return errors;
+
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            var file = CliProcessInfo.ReadString(e, "file");
+            if (string.IsNullOrWhiteSpace(file)) continue;
+            errors.Add(new SettingsFileError(file!, CliProcessInfo.ReadString(e, "path") ?? "",
+                CliProcessInfo.ReadString(e, "message") ?? "invalid"));
+        }
+        return errors;
+    }
+
+    private static string NormalizePath(string path)
+    {
+        try { return Path.GetFullPath(path).TrimEnd('\\', '/'); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 
     private static IEnumerable<string> SettingsFiles(string? workingDirectory)
@@ -332,7 +415,7 @@ public static class ClaudeSetupCheck
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
-    private sealed class RunResult
+    internal sealed class RunResult
     {
         public string Stdout = "";
         public string Stderr = "";
@@ -344,7 +427,7 @@ public static class ClaudeSetupCheck
     /// Runs the CLI the way the chat starts it: the configured path as the
     /// file name, no shell, the API key cleared.
     /// </summary>
-    private static async Task<RunResult> RunAsync(string cliPath, string arguments, CancellationToken ct)
+    internal static async Task<RunResult> RunAsync(string cliPath, string arguments, CancellationToken ct)
     {
         var result = new RunResult();
         var psi = new ProcessStartInfo

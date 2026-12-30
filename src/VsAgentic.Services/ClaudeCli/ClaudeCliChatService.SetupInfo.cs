@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using VsAgentic.Services.Abstractions;
 
 namespace VsAgentic.Services.ClaudeCli;
@@ -42,7 +45,7 @@ public sealed partial class ClaudeCliChatService
         if (init.McpServers is null)
         {
             items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "MCP servers",
-                "This CLI does not report its MCP servers, so it is not known whether the permission server connected."));
+                "This CLI does not report its MCP servers, so it is not known whether the Visual Studio tools connected."));
             return items;
         }
 
@@ -51,13 +54,13 @@ public sealed partial class ClaudeCliChatService
         {
             var log = Path.Combine(ClaudeCliProcessHost.HelperLogDirectory,
                 "vsagentic-mcp-helper-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
-            items.Add(new SetupCheckItem(SetupCheckStatus.Error, "Permission server in this chat",
-                $"Not connected (status {ours?.Status ?? "missing"}). Tools that need your approval stop the turn. " +
+            items.Add(new SetupCheckItem(SetupCheckStatus.Warning, "Visual Studio tools in this chat",
+                $"Not connected (status {ours?.Status ?? "missing"}). Claude cannot read the Error List, the editor, symbols or the debugger. " +
                 $"Start a new chat; if it happens again, attach `{log}` to a bug report."));
         }
         else
         {
-            items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Permission server in this chat", "Connected."));
+            items.Add(new SetupCheckItem(SetupCheckStatus.Ok, "Visual Studio tools in this chat", "Connected."));
         }
 
         foreach (var server in init.McpServers.Where(s => s.Name != ClaudeCliProcessHost.PermissionServerName))
@@ -78,6 +81,51 @@ public sealed partial class ClaudeCliChatService
         }
 
         return items;
+    }
+
+    // The CLI answers get_settings at once; a CLI that hangs must not hold
+    // the setup check up.
+    private static readonly TimeSpan SettingsErrorsTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The settings files the running CLI rejected, from its answer to
+    /// <c>get_settings</c>. The CLI checks the types of the settings too,
+    /// which the setup check cannot do from the file alone.
+    /// </summary>
+    public async Task<IReadOnlyList<SettingsFileError>?> GetSettingsErrorsAsync(CancellationToken ct)
+    {
+        if (!_host.IsRunning) return null;
+        var reply = await _control.SendAsync(StreamJsonProtocol.BuildGetSettings, SettingsErrorsTimeout).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (!reply.Succeeded || reply.Response is not { } body) return null;
+        return ClaudeSetupCheck.ReadSettingsErrors(body);
+    }
+
+    public event Action? CliNotFound;
+
+    private void RaiseCliNotFound()
+    {
+        try { CliNotFound?.Invoke(); }
+        catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] CliNotFound handler threw"); }
+    }
+
+    public void RestartAfterSetupFix()
+    {
+        bool busy;
+        lock (_activeTurnLock) { busy = _turns.Count > 0 || _cliTurn is not null; }
+        if (busy || !_host.IsRunning) return;
+
+        // As for a new sign-in: the next message starts a fresh process, which
+        // reads the new path and credentials. The conversation is resumed.
+        try
+        {
+            _host.Stop();
+            lock (_dispatcherLock) { _dispatcherTask = null; }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[ClaudeCli] Could not stop the CLI after a setup fix");
+        }
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);

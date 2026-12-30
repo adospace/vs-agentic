@@ -65,7 +65,7 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue("claude")]
     public string ClaudeCliPath { get; set; } = "claude";
 
-    [Category("Claude CLI")]
+    [Category("Model and permissions")]
     [DisplayName("CLI Permission Mode")]
     // The short texts of the menu under the chat input, which calls Default
     // "Manual". One short paragraph: the description pane shows about two
@@ -82,37 +82,37 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(CliPermissionMode.Default)]
     public CliPermissionMode CliPermissionMode { get; set; } = CliPermissionMode.Default;
 
-    [Category("Claude CLI")]
+    [Category("Model and permissions")]
     [DisplayName("Model")]
     [Description("Model alias passed to the CLI (opus, sonnet, haiku, fable), or empty to leave the CLI's own choice alone. Normally set from the dropdown under the chat input; this is where that choice is remembered between restarts.")]
     [DefaultValue("")]
     public string Model { get; set; } = "";
 
-    [Category("Claude CLI")]
+    [Category("Model and permissions")]
     [DisplayName("Reasoning effort")]
     [Description("Effort level passed to the CLI. Default sends no --effort flag, so the CLI uses its own setting and an older CLI without that flag still starts. The CLI does not report the effort it runs with, so the dropdown then shows Default rather than a level. Choosing a level overrides an effort configured in your own CLI settings. Normally set from the dropdown under the chat input.")]
     [DefaultValue(ClaudeEffort.Default)]
     public ClaudeEffort Effort { get; set; } = ClaudeEffort.Default;
 
-    [Category("Claude CLI")]
+    [Category("Model and permissions")]
     [DisplayName("Show thinking summaries")]
     [Description("True (default): the chat shows a Thinking step with a short summary of what Claude thought before it answered. Anthropic writes the summary; it is not the full thinking. False: the step does not appear. Claude thinks the same either way, and the setting does not change what you pay. The showThinkingSummaries setting in your Claude Code settings applies only in a terminal, not here. Applies to sessions started after the change.")]
     [DefaultValue(true)]
     public bool ShowThinkingSummaries { get; set; } = true;
 
-    [Category("Claude CLI")]
+    [Category("Access and connections")]
     [DisplayName("Use my user MCP servers")]
     [Description("False (default): the CLI loads only VsAgentic's own MCP server, which asks you before gated tools run. True: the CLI also loads the MCP servers you added with the user scope (claude mcp add --scope user), which Claude Code keeps in ~/.claude.json. Servers in a project's .mcp.json, servers added with the local scope, plugin servers and claude.ai connectors are not loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat. Applies to sessions started after the change.")]
     [DefaultValue(false)]
     public bool UseClaudeMcpServers { get; set; }
 
-    [Category("Claude CLI")]
+    [Category("Context and limits")]
     [DisplayName("Large context warning at")]
     [Description("Tokens of context from which a chat shows a strip above the message box: every step re-reads the whole context, so a large chat makes each step cost more. The strip offers Compact, and the Context reading turns amber. It shows only when a turn ends. 0 turns the warning off. Default 150000.")]
     [DefaultValue(150000L)]
     public long LargeContextWarningTokens { get; set; } = 150000;
 
-    [Category("Claude CLI")]
+    [Category("Context and limits")]
     [DisplayName("Background command limit")]
     [Description("Most time Claude may give a shell command before the CLI stops it. The CLI treats this extension as an unattended session: it stops a background command (a dev server, a watcher) after 30 minutes unless Claude asks for longer, and allows at most 2 hours. The other values raise that maximum through BASH_MAX_TIMEOUT_MS. The CLI applies the variable to every Bash command, so the maximum for a foreground command rises as well. The default timeouts stay. CliDefault leaves the variable alone. A value already set in the environment Visual Studio started with is kept. Applies to sessions started after the change.")]
     [DefaultValue(BackgroundCommandLimit.CliDefault)]

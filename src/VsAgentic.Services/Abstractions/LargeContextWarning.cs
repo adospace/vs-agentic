@@ -40,9 +40,7 @@ public sealed class LargeContextWarning
     /// </summary>
     public bool ShouldShow(long context, bool turnRunning, bool runUnattended, bool promptOpen)
     {
-        // Back under the threshold (a compaction, a clear): the next crossing
-        // is a new one, so an earlier "Not now" no longer holds.
-        if (!IsLarge(context)) _dismissedAt = null;
+        NoteContext(context);
 
         if (!IsLarge(context) || DisabledForChat) return false;
         if (turnRunning || runUnattended || promptOpen) return false;
@@ -57,6 +55,17 @@ public sealed class LargeContextWarning
     {
         FirstTurnContext = null;
         _dismissedAt = null;
+    }
+
+    /// <summary>
+    /// A new context reading. Back under the threshold (a compaction, a
+    /// clear), the next crossing is a new one, so an earlier "Not now" no
+    /// longer holds. Call it on every reading, not only when a turn ends: the
+    /// turn that compacts skips the check at its end.
+    /// </summary>
+    public void NoteContext(long context)
+    {
+        if (!IsLarge(context)) _dismissedAt = null;
     }
 
     /// <summary>"Not now": hide the strip until the context grows by <see cref="ReappearStep"/>.</summary>

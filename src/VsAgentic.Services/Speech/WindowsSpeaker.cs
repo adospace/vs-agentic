@@ -117,13 +117,19 @@ public sealed class WindowsSpeaker : IDisposable
             voice.Speak(text, SpeakAsync | IsNotXml);
         }).ConfigureAwait(false);
 
+        var start = 0;
         var done = false;
         while (!done && reading == Volatile.Read(ref _reading))
         {
             await Task.Delay(200).ConfigureAwait(false);
             // Nothing runs after Dispose, so this must not wait for it.
             done = true;
-            await Enqueue(() => done = (bool)_voice!.WaitUntilDone(0)).ConfigureAwait(false);
+            await Enqueue(() =>
+            {
+                done = (bool)_voice!.WaitUntilDone(0);
+                if (!done && reading == Volatile.Read(ref _reading) && OutputMoved(_voice))
+                    start = ReadOn(_voice, text, start);
+            }).ConfigureAwait(false);
         }
     }
 
@@ -183,6 +189,41 @@ public sealed class WindowsSpeaker : IDisposable
         // Null is the Windows default.
         voice.AudioOutput = (dynamic?)chosen.Token;
         _currentOutputId = chosen.Id;
+    }
+
+    /// <summary>
+    /// Whether the speaker in use has another number now. Windows closes it
+    /// during a pause or an announcement and opens it again by the old number,
+    /// which can belong to another speaker by then.
+    /// </summary>
+    private bool OutputMoved(dynamic voice)
+    {
+        if (_currentOutputId is null) return false;
+
+        var token = ListOutputs((object)voice).FirstOrDefault(o => o.Id == _currentOutputId).Token;
+        if (token is null) return false;
+        return (int)((dynamic)token).CreateInstance().DeviceId != (int)voice.AudioOutputStream.DeviceId;
+    }
+
+    /// <summary>
+    /// Chooses the speaker in use again and goes on from the current word.
+    /// Returns where in the text that is.
+    /// </summary>
+    private int ReadOn(dynamic voice, string text, int start)
+    {
+        start = Math.Min(text.Length, start + (int)voice.Status.InputWordPosition);
+        var paused = _paused;
+        StopNow();
+        voice.WaitUntilDone(1000);
+
+        voice.AudioOutput = (dynamic?)ListOutputs((object)voice).FirstOrDefault(o => o.Id == _currentOutputId).Token;
+        if (paused)
+        {
+            voice.Pause();
+            _paused = true;
+        }
+        voice.Speak(text.Substring(start), SpeakAsync | IsNotXml);
+        return start;
     }
 
     private static List<(string Name, string Id, object Token)> ListOutputs(object voice)

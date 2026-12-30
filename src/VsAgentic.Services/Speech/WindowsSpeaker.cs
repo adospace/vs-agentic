@@ -109,6 +109,8 @@ public sealed class WindowsSpeaker : IDisposable
 
             var voice = EnsureVoice();
             StopNow();
+            // The speaker is only chosen again once the old text has ended.
+            voice.WaitUntilDone(1000);
             UseOutput(voice, output);
             UseVoice(voice, SpeechVoice.ForReading(_voices, voiceName, CultureInfo.CurrentUICulture.Name, _defaultVoiceId));
             voice.Rate = Math.Max(-10, Math.Min(10, speed));

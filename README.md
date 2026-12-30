@@ -31,13 +31,19 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 
 **Claude CLI**
 - **Claude CLI Path** — path to the `claude` executable (defaults to `claude` on PATH)
+- **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
+- **Check setup** — click **…** to check the CLI and its version, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check. For a problem it can fix, the check offers a button: **Install Claude Code**, **Update Claude Code**, **Sign in**, or **Use this Claude Code** when `claude.exe` is on disk but not on Visual Studio's PATH
+
+**Model and permissions**
 - **CLI Permission Mode** — the permission mode a new chat starts in. The dropdown under the chat input changes it for one chat. See [Permissions](#-permissions)
 - **Model** / **Reasoning effort** — remembered from the model button under the chat input
 - **Show thinking summaries** — show a **Thinking** step with a short summary of what Claude thought before it answered (on by default)
-- **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
+
+**Context and limits**
 - **Background command limit** — most time Claude may give a shell command before the CLI stops it. The CLI allows 2 hours (`CliDefault`, the default); the other values raise this through `BASH_MAX_TIMEOUT_MS` for a background command (dev server, watcher) and for a foreground command alike
-- **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
-- **Check setup** — click **…** to check the CLI and its version, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check. For a problem it can fix, the check offers a button: **Install Claude Code**, **Update Claude Code**, **Sign in**, or **Use this Claude Code** when `claude.exe` is on disk but not on Visual Studio's PATH
+
+**Access and connections**
+- **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
 
 **Commits and pull requests**
 - **Attribution** — the line Claude adds at the end of a commit message and a pull request description: your Claude Code setting (`CliSetting`, the default), no line (`Off`), or your own text (`Custom`)

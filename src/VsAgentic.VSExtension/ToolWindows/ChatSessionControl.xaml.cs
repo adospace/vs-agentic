@@ -281,6 +281,7 @@ public partial class ChatSessionControl : UserControl
         // Ctrl+wheel and Ctrl+/- over the chat itself are seen by the browser,
         // not by WPF; the page relays them.
         ChatWebView.ZoomChangeRequested += OnZoomChangeRequested;
+        ChatWebView.AttachFilesRequested += OnAttachFilesRequested;
 
         // The "Run in background" button on a running step.
         ChatWebView.MoveToBackgroundRequested += OnMoveToBackgroundRequested;
@@ -457,6 +458,7 @@ public partial class ChatSessionControl : UserControl
         VSColorTheme.ThemeChanged -= OnThemeChanged;
         ChatZoom.Changed -= OnZoomChanged;
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
+        ChatWebView.AttachFilesRequested -= OnAttachFilesRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
@@ -916,6 +918,7 @@ public partial class ChatSessionControl : UserControl
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control) return;
+        if (TryAttachFiles(e)) return;
 
         // Numpad and main-row alike, as a browser does. Marking the key handled
         // matters beyond WPF: Ctrl+Minus is Navigate Backward in Visual Studio,
@@ -1345,7 +1348,29 @@ public partial class ChatSessionControl : UserControl
         ShowMentionPopup("");
     }
 
-    private void AttachFileButton_Click(object sender, RoutedEventArgs e)
+    private void AttachFileButton_Click(object sender, RoutedEventArgs e) => AttachFiles();
+
+    /// <summary>
+    /// Ctrl+U anywhere in the chat window opens the file picker. Exactly
+    /// Ctrl: AltGr arrives as Ctrl+Alt and types a character on some layouts.
+    /// A dictation shortcut set to the same keys in Options wins.
+    /// </summary>
+    private bool TryAttachFiles(KeyEventArgs e)
+    {
+        if (e.Key != Key.U || Keyboard.Modifiers != ModifierKeys.Control) return false;
+        if (ShortcutMatches(CurrentShortcut(), Key.U)) return false;
+
+        e.Handled = true;
+        if (!e.IsRepeat) OnAttachFilesRequested();
+        return true;
+    }
+
+    // Posted, because the picker is modal: opened from inside a key or a
+    // WebView2 event, it would hold that event until it closes.
+    private void OnAttachFilesRequested() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(AttachFiles));
+
+    private void AttachFiles()
     {
         if (DataContext is not ChatSessionViewModel vm) return;
 

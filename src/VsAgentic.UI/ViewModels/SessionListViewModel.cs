@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Data;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VsAgentic.Services.Abstractions;
@@ -54,6 +55,14 @@ public partial class SessionInfo : ObservableObject
     }
 
     partial void OnLastActivityChanged(DateTime value)
+        => OnPropertyChanged(nameof(LastActivityDisplay));
+
+    /// <summary>
+    /// Makes the row compute <see cref="LastActivityDisplay"/> again. The text
+    /// depends on today's date, so it goes stale when the date changes even
+    /// though <see cref="LastActivity"/> does not.
+    /// </summary>
+    public void RefreshLastActivityDisplay()
         => OnPropertyChanged(nameof(LastActivityDisplay));
 
     [ObservableProperty]
@@ -218,7 +227,55 @@ public partial class SessionListViewModel : ObservableObject
         {
             UpdatePinnedBoundary();
             OnPropertyChanged(nameof(FilterSummary));
+            RefreshActivityTimes();
         };
+
+        _midnightTimer = new DispatcherTimer(DispatcherPriority.Background);
+        _midnightTimer.Tick += (_, _) =>
+        {
+            RefreshActivityTimes();
+            ScheduleMidnightRefresh();
+        };
+        ScheduleMidnightRefresh();
+    }
+
+    /// <summary>
+    /// The date the "Last activity" texts were last computed for.
+    /// </summary>
+    private DateTime _activityTextDate = DateTime.Today;
+
+    /// <summary>
+    /// Fires once just after local midnight, then is set for the next one.
+    /// </summary>
+    private readonly DispatcherTimer _midnightTimer;
+
+    private void ScheduleMidnightRefresh()
+    {
+        _midnightTimer.Stop();
+
+        // A second past midnight, so DateTime.Today is already the new date.
+        // Computed from the clock each time, so a shorter or longer day at a
+        // daylight saving change does not shift it.
+        var untilMidnight = DateTime.Today.AddDays(1) - DateTime.Now + TimeSpan.FromSeconds(1);
+        _midnightTimer.Interval = untilMidnight > TimeSpan.Zero ? untilMidnight : TimeSpan.FromSeconds(1);
+        _midnightTimer.Start();
+    }
+
+    /// <summary>
+    /// Computes the "Last activity" text of every row again when the date has
+    /// changed since the last time. The text says "today at", "yesterday" or
+    /// "3 days ago", so it goes stale at midnight. Called when the visible list
+    /// changes, when the list window is shown and at midnight; on the same day
+    /// it does nothing.
+    /// </summary>
+    public void RefreshActivityTimes()
+    {
+        var today = DateTime.Today;
+        if (today == _activityTextDate) return;
+        _activityTextDate = today;
+
+        foreach (var session in Sessions)
+            session.RefreshLastActivityDisplay();
     }
 
     /// <summary>

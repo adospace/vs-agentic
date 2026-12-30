@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Services;
 
 namespace VsAgentic.Services.Diagnostics;
 
@@ -69,6 +70,10 @@ public sealed class SetupCheckReport
         _ => "ℹ️",
     };
 
+    /// <summary>
+    /// The report for the chat. Lines can hold text from outside (the CLI's
+    /// messages, names of MCP servers), so all but their code spans is escaped.
+    /// </summary>
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
@@ -80,14 +85,14 @@ public sealed class SetupCheckReport
             foreach (var item in section.Items)
             {
                 sb.Append("- ").Append(Symbol(item.Status)).Append(' ')
-                  .Append("**").Append(item.Title).Append("**: ")
-                  .Append(item.Detail).Append('\n');
+                  .Append("**").Append(MarkdownText.EscapeAroundCode(item.Title)).Append("**: ")
+                  .Append(MarkdownText.EscapeAroundCode(item.Detail)).Append('\n');
             }
             sb.Append('\n');
         }
 
         if (!string.IsNullOrEmpty(Environment))
-            sb.Append("_").Append(Environment).Append("_\n\n");
+            sb.Append("_").Append(MarkdownText.EscapeAroundCode(Environment!)).Append("_\n\n");
         sb.Append(Footer);
         return sb.ToString();
     }

@@ -42,6 +42,7 @@ public sealed class WindowsSpeaker : IDisposable
     private dynamic? _voice;
     private string? _defaultVoiceId;
     private string? _currentVoiceId;
+    private string? _currentOutputId;
     private readonly List<SpeechVoice> _voices = new();
     private readonly Dictionary<string, object> _tokens = new();
 
@@ -60,17 +61,26 @@ public sealed class WindowsSpeaker : IDisposable
     public static IReadOnlyList<SpeechVoice> InstalledVoices() =>
         ListVoices((_, _) => { }).Select(v => v.Voice).ToList();
 
+    /// <summary>The names of the speakers connected to this computer. Blocks while Windows lists them.</summary>
+    public static IReadOnlyList<string> Outputs() =>
+        ListOutputs(Create("SAPI.SpVoice")).Select(o => o.Name).Distinct().ToList();
+
     /// <summary>
     /// Says the text after anything still being said, with a voice for the
     /// language. Without such a voice, the Windows default voice says it.
     /// </summary>
-    public void Say(string text, string language)
+    /// <param name="output">
+    /// Name of the speaker to use. Empty, or a speaker that is not connected,
+    /// uses the Windows default.
+    /// </param>
+    public void Say(string text, string language, string output)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
         LogFailure("Could not speak", Enqueue(() =>
         {
             var voice = EnsureVoice();
+            UseOutput(voice, output);
             UseVoice(voice, SpeechVoice.ForLanguage(_voices, language, _defaultVoiceId));
             voice.Speak(text, SpeakAsync | IsNotXml);
         }));
@@ -86,7 +96,8 @@ public sealed class WindowsSpeaker : IDisposable
     /// the language Windows is shown in.
     /// </param>
     /// <param name="speed">-10 (slowest) to 10 (fastest).</param>
-    public async Task ReadAsync(string text, string voiceName, int speed)
+    /// <param name="output">Name of the speaker to use; see <see cref="Say"/>.</param>
+    public async Task ReadAsync(string text, string voiceName, int speed, string output)
     {
         var reading = Interlocked.Increment(ref _reading);
 
@@ -97,6 +108,7 @@ public sealed class WindowsSpeaker : IDisposable
 
             var voice = EnsureVoice();
             StopNow();
+            UseOutput(voice, output);
             UseVoice(voice, SpeechVoice.ForReading(_voices, voiceName, CultureInfo.CurrentUICulture.Name, _defaultVoiceId));
             voice.Rate = Math.Max(-10, Math.Min(10, speed));
             voice.Speak(text, SpeakAsync | IsNotXml);
@@ -126,6 +138,32 @@ public sealed class WindowsSpeaker : IDisposable
         if (chosen is null || chosen.Id == _currentVoiceId) return;
         voice.Voice = (dynamic)_tokens[chosen.Id];
         _currentVoiceId = chosen.Id;
+    }
+
+    /// <summary>Looks the speaker up each time: it can be connected or removed at any moment.</summary>
+    private void UseOutput(dynamic voice, string name)
+    {
+        // The default needs no list, unless another speaker is in use.
+        if (name.Length == 0 && _currentOutputId is null) return;
+
+        var chosen = ListOutputs((object)voice).FirstOrDefault(o => o.Name == name);
+        if (chosen.Id == _currentOutputId) return;
+
+        // Null is the Windows default.
+        voice.AudioOutput = (dynamic?)chosen.Token;
+        _currentOutputId = chosen.Id;
+    }
+
+    private static List<(string Name, string Id, object Token)> ListOutputs(object voice)
+    {
+        var found = new List<(string, string, object)>();
+        dynamic tokens = ((dynamic)voice).GetAudioOutputs("", "");
+        for (var i = 0; i < (int)tokens.Count; i++)
+        {
+            dynamic token = tokens.Item(i);
+            found.Add(((string)token.GetDescription(0), (string)token.Id, (object)token));
+        }
+        return found;
     }
 
     /// <summary>Runs the action after the ones before it, whether or not they failed.</summary>

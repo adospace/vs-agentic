@@ -533,8 +533,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         var prefix = animation is not null && !animation.HasExpired(_tick)
             ? animation.FrameAt(_tick)
             : StaticPrefix;
-        // First, so the animation behind it does not move it.
-        DisplayTitle = (IsReadingAloud ? "\U0001F50A " : "") + prefix + SessionTitle;
+        // First, so the animation behind it does not move it. U+FE0E asks for
+        // the one-colour glyph, like the button on the reply.
+        DisplayTitle = (IsReadingAloud ? "\U0001F50A\uFE0E " : "") + prefix + SessionTitle;
     }
 
     public string WorkingDirectory { get; }

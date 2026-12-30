@@ -44,34 +44,67 @@ public class VsAgenticOptionsPage : DialogPage
     protected override void OnActivate(CancelEventArgs e)
     {
         base.OnActivate(e);
-        SelectRequested();
         if (_open) return;
         _open = true;
         _zoomWhenOpened = ZoomPercent;
     }
 
-    private string? _selectOnOpen;
+    private PropertyGrid? _grid;
 
-    /// <summary>Selects a property the next time the page is shown, so that a link to it need not be searched for.</summary>
-    internal void SelectOnOpen(string property) => _selectOnOpen = property;
-
-    private void SelectRequested()
+    /// <summary>Makes a new grid at each call, so the one that is shown has to be remembered here.</summary>
+    protected override IWin32Window Window
     {
-        if (_selectOnOpen is not { } property) return;
-        _selectOnOpen = null;
-        if (Window is not PropertyGrid { IsHandleCreated: true } grid) return;
-
-        // After the page is laid out: the grid selects its first item on its own.
-        grid.BeginInvoke(new Action(() =>
+        get
         {
-            var root = grid.SelectedGridItem;
-            while (root?.Parent is { } parent) root = parent;
-            if (root is null || Find(root, property) is not { } item) return;
-            if (item.Parent is { Expandable: true } group) group.Expanded = true;
-            item.Select();
-            grid.Focus();
-        }));
+            var window = base.Window;
+            _grid = window as PropertyGrid;
+            return window;
+        }
     }
+
+    /// <summary>
+    /// Selects a property when the page shows, so that a link to it need not be
+    /// searched for. Call it before opening the page.
+    /// </summary>
+    /// <remarks>
+    /// Waits until the page is on the screen and the selection holds: the grid
+    /// selects an item of its own while it is laid out.
+    /// </remarks>
+    internal void SelectOnOpen(string property)
+    {
+        var ticks = 0;
+        var held = 0;
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) =>
+        {
+            if (_grid is { IsHandleCreated: true } grid && IsWindowVisible(grid.Handle))
+            {
+                if (grid.SelectedGridItem?.PropertyDescriptor?.Name == property) held++;
+                else
+                {
+                    held = 0;
+                    Select(grid, property);
+                }
+            }
+            if (held < 3 && ++ticks < 100) return;
+            timer.Dispose();
+        };
+        timer.Start();
+    }
+
+    private static void Select(PropertyGrid grid, string property)
+    {
+        var root = grid.SelectedGridItem;
+        while (root?.Parent is { } parent) root = parent;
+        if (root is null || Find(root, property) is not { } item) return;
+        if (item.Parent is { Expandable: true } group) group.Expanded = true;
+        item.Select();
+        grid.Focus();
+    }
+
+    // Control.Visible does not see that the Options window around the page is hidden.
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
 
     private static GridItem? Find(GridItem parent, string property)
     {
@@ -283,15 +316,22 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(true)]
     public bool FlashTaskbarButton { get; set; } = true;
 
-    [Category("Reading replies aloud")]
-    [DisplayName("Voice")]
+    [Category("Speech")]
+    [DisplayName("Speaker")]
+    [Description("The speaker for what VsAgentic says aloud, for example the one in your monitor while music plays on another. Empty: the default speaker of Windows, which is also used while the chosen one is not connected.")]
+    [DefaultValue("")]
+    [TypeConverter(typeof(SpeechOutputConverter))]
+    public string SpeechOutput { get; set; } = "";
+
+    [Category("Speech")]
+    [DisplayName("Reading voice")]
     [Description("The Windows voice that reads a reply when you press its speaker button. Choose one for the language Claude answers in. Empty: a voice for the display language of Windows. Add voices in Windows Settings > Time & language > Speech. The speech is made on this computer; nothing is sent.")]
     [DefaultValue("")]
     [TypeConverter(typeof(InstalledVoiceConverter))]
     public string ReadingVoice { get; set; } = "";
 
-    [Category("Reading replies aloud")]
-    [DisplayName("Speed")]
+    [Category("Speech")]
+    [DisplayName("Reading speed")]
     [Description("How fast a reply is read, from -10 (slowest) to 10 (fastest). 0 is the normal speed of the voice. Applies from the next reply.")]
     [DefaultValue(0)]
     public int ReadingSpeed { get; set; }

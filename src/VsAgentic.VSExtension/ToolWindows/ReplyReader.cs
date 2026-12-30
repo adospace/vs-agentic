@@ -24,13 +24,13 @@ internal static class ReplyReader
         StopCurrent();
         if (same) return;
 
-        var (voice, speed) = VsAgenticPackage.GetReadingVoice();
+        var (voice, speed, output) = VsAgenticPackage.GetReadingVoice();
         var reading = new Reading(chat, messageId);
         _current = reading;
         chat.ShowReading(messageId);
 
         Exception? failure = null;
-        try { await Speaker.ReadAsync(text, voice, speed); }
+        try { await Speaker.ReadAsync(text, voice, speed, output); }
         catch (Exception ex) { failure = ex; }
 
         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();

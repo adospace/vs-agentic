@@ -142,12 +142,12 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return page?.Shortcut ?? VsAgentic.Services.Dictation.DictationShortcut.Default;
     }
 
-    /// <summary>The voice and speed for reading replies; read at each start, so a change applies at once.</summary>
-    internal static (string Voice, int Speed) GetReadingVoice()
+    /// <summary>The voice, speed and speaker for reading replies; read at each start, so a change applies at once.</summary>
+    internal static (string Voice, int Speed, string Output) GetReadingVoice()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         var page = _instance?.OptionsPage;
-        return (page?.ReadingVoice ?? "", page?.ReadingSpeed ?? 0);
+        return (page?.ReadingVoice ?? "", page?.ReadingSpeed ?? 0, page?.SpeechOutput ?? "");
     }
 
     /// <summary>Opens the General options with the voice for reading replies selected.</summary>

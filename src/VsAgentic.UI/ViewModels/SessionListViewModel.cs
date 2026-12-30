@@ -204,6 +204,12 @@ public partial class SessionListViewModel : ObservableObject
     public Func<SessionInfo, bool>? ConfirmDelete { get; set; }
 
     /// <summary>
+    /// The sessions that have a chat window, also those of other folders. The
+    /// host supplies it, because it owns the windows.
+    /// </summary>
+    public Func<IEnumerable<SessionInfo>>? GetOpenSessions { get; set; }
+
+    /// <summary>
     /// Shortest term that is also looked up in the conversations. A single
     /// character matches nearly every session and says nothing.
     /// </summary>
@@ -430,10 +436,17 @@ public partial class SessionListViewModel : ObservableObject
         if (_folderPath != folderPath) return;
 
         // A session created while the list was loading may have a window by
-        // now, which belongs to this very object.
-        var known = Sessions
-            .Where(s => s.PersistedId.HasValue && s.FolderPath == folderPath)
-            .ToDictionary(s => s.PersistedId!.Value);
+        // now, which belongs to this very object. So does the window of a chat
+        // that stayed open while the list showed another folder: with a new
+        // object the row would open a second window for the same chat.
+        var known = new Dictionary<int, SessionInfo>();
+        foreach (var session in Sessions.Concat(GetOpenSessions?.Invoke() ?? []))
+        {
+            if (session.PersistedId is int id
+                && string.Equals(session.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
+                known[id] = session;
+        }
+
         var selected = SelectedSession;
 
         Sessions.Clear();

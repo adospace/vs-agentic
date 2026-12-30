@@ -35,22 +35,32 @@ public sealed class WindowsSpeaker : IDisposable
     private dynamic? _voice;
     private string? _defaultVoiceId;
     private string? _currentVoiceId;
+    private string? _currentOutputId;
     private readonly List<SpeechVoice> _voices = new();
     private readonly Dictionary<string, object> _tokens = new();
 
     public WindowsSpeaker(Action<string, Exception?> log) => _log = log;
 
+    /// <summary>The names of the speakers connected to this computer. Blocks while Windows lists them.</summary>
+    public static IReadOnlyList<string> Outputs() =>
+        ListOutputs(Create("SAPI.SpVoice")).Select(o => o.Name).Distinct().ToList();
+
     /// <summary>
     /// Says the text after anything still being said, with a voice for the
     /// language. Without such a voice, the Windows default voice says it.
     /// </summary>
-    public void Say(string text, string language)
+    /// <param name="output">
+    /// Name of the speaker to use. Empty, or a speaker that is not connected,
+    /// uses the Windows default.
+    /// </param>
+    public void Say(string text, string language, string output)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
         Enqueue("Could not speak", () =>
         {
             var voice = EnsureVoice();
+            UseOutput(voice, output);
             var id = SpeechVoice.ForLanguage(_voices, language, _defaultVoiceId)?.Id;
             if (id is not null && id != _currentVoiceId)
             {
@@ -65,6 +75,32 @@ public sealed class WindowsSpeaker : IDisposable
     public void Stop() => Enqueue("Could not stop speaking", StopNow);
 
     private void StopNow() => _voice?.Speak("", SpeakAsync | PurgeBeforeSpeak | IsNotXml);
+
+    /// <summary>Looks the speaker up each time: it can be connected or removed at any moment.</summary>
+    private void UseOutput(dynamic voice, string name)
+    {
+        // The default needs no list, unless another speaker is in use.
+        if (name.Length == 0 && _currentOutputId is null) return;
+
+        var chosen = ListOutputs((object)voice).FirstOrDefault(o => o.Name == name);
+        if (chosen.Id == _currentOutputId) return;
+
+        // Null is the Windows default.
+        voice.AudioOutput = (dynamic?)chosen.Token;
+        _currentOutputId = chosen.Id;
+    }
+
+    private static List<(string Name, string Id, object Token)> ListOutputs(object voice)
+    {
+        var found = new List<(string, string, object)>();
+        dynamic tokens = ((dynamic)voice).GetAudioOutputs("", "");
+        for (var i = 0; i < (int)tokens.Count; i++)
+        {
+            dynamic token = tokens.Item(i);
+            found.Add(((string)token.GetDescription(0), (string)token.Id, (object)token));
+        }
+        return found;
+    }
 
     private void Enqueue(string failure, Action action)
     {

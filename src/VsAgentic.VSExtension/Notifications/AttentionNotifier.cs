@@ -153,7 +153,7 @@ internal sealed class AttentionNotifier : IDisposable
         // One chat needs no name. The text is English, so the voice is too.
         var text = Describe(watch);
         if (_watches.Count > 1) text += ": " + watch.Session.Name;
-        _speaker.Say(text, "en");
+        _speaker.Say(text, "en", _options.SpeechOutput);
     }
 
     private static string Describe(Watch watch) => watch.Activity switch

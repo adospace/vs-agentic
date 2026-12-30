@@ -48,7 +48,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 
 **Appearance and notifications**
 - **Zoom (%)** — size of the chat text. Ctrl+mouse wheel, Ctrl+Plus and Ctrl+Minus in the chat change it too, and Ctrl+0 restores 100%
-- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off. VsAgentic can also say aloud, with a voice installed in Windows, that Claude has finished or waits for you; this is off by default
+- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off. VsAgentic can also say aloud, with a voice installed in Windows, that Claude has finished or waits for you; this is off by default. The speaker for it can be another one than the Windows default
 
 **Editor context, debugger and sessions**
 - **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip

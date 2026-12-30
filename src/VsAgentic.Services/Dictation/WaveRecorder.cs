@@ -113,7 +113,7 @@ public sealed class WaveRecorder : IDisposable
                 cbSize = 0,
             };
 
-            var result = waveInOpen(out _device, -1, ref format, _signal.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, CALLBACK_EVENT);
+            var result = waveInOpen(out _device, WAVE_MAPPER, ref format, _signal.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, CALLBACK_EVENT);
             if (result != 0)
             {
                 _signal.Dispose();
@@ -244,6 +244,10 @@ public sealed class WaveRecorder : IDisposable
 
         private void Release()
         {
+            // The loop may have ended by an exception before its reset, with
+            // buffers still queued: the driver must hand them back before they
+            // are unprepared and freed. After a reset this does nothing.
+            waveInReset(_device);
             for (var i = 0; i < BufferCount; i++)
             {
                 waveInUnprepareHeader(_device, _headers[i], HeaderSize);
@@ -282,6 +286,8 @@ public sealed class WaveRecorder : IDisposable
     // ---- winmm ----------------------------------------------------------
 
     private const int CALLBACK_EVENT = 0x00050000;
+    // ((UINT)-1) passed as UINT_PTR: the default recording device.
+    private static readonly UIntPtr WAVE_MAPPER = new(uint.MaxValue);
     private const int WHDR_DONE = 0x00000001;
     private static readonly int HeaderSize = Marshal.SizeOf(typeof(WAVEHDR));
     private static readonly int FlagsOffset = (int)Marshal.OffsetOf(typeof(WAVEHDR), nameof(WAVEHDR.dwFlags));
@@ -312,7 +318,7 @@ public sealed class WaveRecorder : IDisposable
     }
 
     [DllImport("winmm.dll")] private static extern uint waveInGetNumDevs();
-    [DllImport("winmm.dll")] private static extern int waveInOpen(out IntPtr hwi, int deviceId, ref WAVEFORMATEX format, IntPtr callback, IntPtr instance, int flags);
+    [DllImport("winmm.dll")] private static extern int waveInOpen(out IntPtr hwi, UIntPtr deviceId, ref WAVEFORMATEX format, IntPtr callback, IntPtr instance, int flags);
     [DllImport("winmm.dll")] private static extern int waveInPrepareHeader(IntPtr hwi, IntPtr header, int size);
     [DllImport("winmm.dll")] private static extern int waveInUnprepareHeader(IntPtr hwi, IntPtr header, int size);
     [DllImport("winmm.dll")] private static extern int waveInAddBuffer(IntPtr hwi, IntPtr header, int size);

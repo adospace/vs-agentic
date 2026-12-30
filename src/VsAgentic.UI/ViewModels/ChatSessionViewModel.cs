@@ -1123,9 +1123,13 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _ => OutputItemStatus.Info,
         };
         var id = $"notice-{Guid.NewGuid():N}";
+        // When the task ended. The web view folds the line into the row of
+        // the prompt, among steps that can span an hour; the time places it.
+        var time = DateTime.Now.ToString("HH:mm");
         Items.Add(new ChatItemViewModel
         {
             Type = ChatItemType.Notice,
+            Title = time,
             Content = text,
             // A notice has no body of its own; the web view shows this as a
             // link to the output.
@@ -1137,6 +1141,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             Id = id,
             Type = ChatItemType.Notice.ToString(),
+            Title = time,
             Content = text,
             Body = outputFile,
             Status = status.ToString(),
@@ -1147,6 +1152,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         PersistMessageFireAndForget(new PersistedMessage
         {
             ItemType = ChatItemType.Notice.ToString(),
+            Title = time,
             Content = text,
             Body = outputFile,
             StatusText = status.ToString(),

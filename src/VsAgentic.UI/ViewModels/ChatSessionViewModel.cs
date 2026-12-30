@@ -1687,9 +1687,13 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     Status = msg.StatusText,
                     IsStreaming = false,
                     Images = imageDataUris is { Count: > 0 } ? imageDataUris : null,
-                    // Only compared with the same id on another message, so it
-                    // needs no mapping to the restored ids.
-                    TaskStepId = msg.TaskStepId,
+                    // The step the task ran in, by its restored id: the web
+                    // view marks that step with the task's outcome. The line
+                    // for the end and the mark of the turn it started map to
+                    // the same id, so they still pair up.
+                    TaskStepId = msg.TaskStepId is { } taskStep && restoredIds.TryGetValue(taskStep, out var restoredTask)
+                        ? restoredTask
+                        : msg.TaskStepId,
                     ParentId = msg.ParentId is { } parent && restoredIds.TryGetValue(parent, out var restoredParent)
                         ? restoredParent
                         : null

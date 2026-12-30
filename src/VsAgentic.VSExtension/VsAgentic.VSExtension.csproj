@@ -108,6 +108,19 @@
     <PackageReference Include="System.Threading.Channels" Version="[10.0.0]" ExcludeAssets="runtime" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="[10.0.0]" ExcludeAssets="runtime" />
     <PackageReference Include="System.IO.Pipelines" Version="[10.0.0]" ExcludeAssets="runtime" />
+    <!--
+      NuGet Audit flags the System.Text.Json pin above, and the same pin in
+      VsAgentic.Services and VsAgentic.UI. It is what we compile against, not
+      what runs: the VSIX ships no System.Text.Json.dll, and devenv.exe.config
+      redirects every version to Visual Studio's own copy. Raising the pin
+      fixes nothing and asks for an assembly version (each patch raises it)
+      that Visual Studio may not redirect to. The fix comes with a Visual
+      Studio update. Only these advisories are suppressed, so new ones still
+      show. VsAgentic.Services.McpPermissionServer ships its own copy and is
+      kept on a fixed version instead.
+    -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jhxf-6qff-p2jg" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-mr7c-36pq-2g89" />
 
     <!--
       Not in VS — ship these. Serilog pinned to 4.2.0 because

@@ -1422,7 +1422,7 @@
                                                         <imaging:CrispImage Width="14" Height="14"
                                                                             Moniker="{x:Static catalog:KnownMonikers.AddAttachment}"/>
                                                         <TextBlock Grid.Column="1" Text="Attach files…" FontSize="12"/>
-                                                        <TextBlock Grid.Column="2" Text="from anywhere" Margin="12,1,0,0"
+                                                        <TextBlock Grid.Column="2" Text="Ctrl+U" Margin="12,1,0,0"
                                                                    Foreground="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                                                     </Grid>
                                                 </Button>

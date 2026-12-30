@@ -167,10 +167,12 @@
                     <!-- "Other:" row — radio (single-select) or check (multi-
                          select) toggle paired with a free-text TextBox so the
                          user can keep their selection and still type. -->
+                    <!-- MaxWidth on the column, not the TextBox: a stretched
+                         TextBox with MaxWidth is centred in the spare width. -->
                     <Grid Margin="8,6,0,2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*" MaxWidth="600"/>
                         </Grid.ColumnDefinitions>
 
                         <ContentControl Grid.Column="0"
@@ -279,25 +281,28 @@
                             ContentTemplate="{StaticResource QuestionTemplate}"
                             Margin="0,4,0,0"/>
 
-            <!-- Row 3: shortcut hint and submit -->
+            <!-- Row 3: submit and shortcut hint. Submit sits on the left,
+                 under the answers, so it stays close to them in a wide chat
+                 window. -->
             <Grid Grid.Row="3" Margin="12,4,12,10">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0"
+                <Button Grid.Column="0"
+                        Content="{Binding SubmitLabel}"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding SubmitCommand}"/>
+
+                <TextBlock Grid.Column="1"
                            Text="{Binding ShortcutHint}"
                            VerticalAlignment="Center"
+                           Margin="10,0,0,0"
                            FontSize="11"
                            Opacity="0.7"
                            TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
-
-                <Button Grid.Column="1"
-                        Content="{Binding SubmitLabel}"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Command="{Binding SubmitCommand}"/>
             </Grid>
         </Grid>
     </Border>

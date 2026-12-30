@@ -46,6 +46,7 @@ public partial class SessionListControl : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        IsVisibleChanged += OnIsVisibleChanged;
 
         ApplyShellBrushes();
         VSColorTheme.ThemeChanged += OnThemeChanged;
@@ -123,6 +124,17 @@ public partial class SessionListControl : UserControl
             // Subscribe to be notified when it's ready.
             VsAgenticPackage.Initialized += OnPackageInitialized;
         }
+    }
+
+    /// <summary>
+    /// Checks the "Last activity" dates when the window comes into view. The
+    /// midnight timer covers a list that stays open, but it can fire late, for
+    /// example after the computer slept over midnight.
+    /// </summary>
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && DataContext is SessionListViewModel vm)
+            vm.RefreshActivityTimes();
     }
 
     private void OnPackageInitialized()

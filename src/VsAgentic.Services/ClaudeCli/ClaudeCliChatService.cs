@@ -40,7 +40,7 @@ namespace VsAgentic.Services.ClaudeCli;
 ///    part of the natural tool execution rather than via a side-channel
 ///    tool_result write.
 /// </summary>
-public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IDisposable
+public sealed partial class ClaudeCliChatService : IChatService, ISubagentContext, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IDisposable
 {
     private readonly VsAgenticOptions _options;
     private readonly IOutputListener _outputListener;
@@ -1602,22 +1602,38 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     }
 
     public event Action<string, string, string>? TaskProgressSummary;
+    public event Action<string, long>? SubagentContextChanged;
 
     // A running subagent reports progress after each tool call it makes, and
     // about every 30 seconds with a summary as well (asked for in
     // initialize). Only the summary is passed on: the tool calls are in the
     // transcript already, under the Agent step.
-    private void HandleTaskProgress(JsonElement evt)
+    internal void HandleTaskProgress(JsonElement evt)
     {
         var summary = CliProcessInfo.ReadString(evt, "summary");
         var taskId = CliProcessInfo.ReadString(evt, "task_id");
         var toolUseId = CliProcessInfo.ReadString(evt, "tool_use_id");
+
+        // Each report carries the subagent's context (usage.total_tokens);
+        // the summary only every 30 seconds.
+        if (toolUseId is not null && SubagentLabel.ReadContext(evt) is { } context
+            && _subagents.TryGetValue(toolUseId, out var known) && known.AgentLabel is { } label
+            && label.NoteContext(context))
+        {
+            try { SubagentContextChanged?.Invoke(toolUseId, context); }
+            catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] SubagentContextChanged handler threw"); }
+        }
+
         if (string.IsNullOrWhiteSpace(summary) || taskId is null || toolUseId is null) return;
 
         _logger.LogInformation("[ClaudeCli] Task {Id} progress: {Summary}", taskId, summary);
         try { TaskProgressSummary?.Invoke(taskId, toolUseId, summary!.Trim()); }
         catch (Exception ex) { _logger.LogError(ex, "[ClaudeCli] TaskProgressSummary handler threw"); }
     }
+
+    /// <summary>Registers a subagent without its step, for tests.</summary>
+    internal void TrackSubagent(string toolUseId, SubagentLabel label) =>
+        _subagents[toolUseId] = new StepStream(toolUseId) { AgentLabel = label };
 
     private void MarkStepInBackground(string stepId)
     {
@@ -1649,8 +1665,12 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         // A subagent that is done (completed, failed or stopped) sends no
         // further event for whatever step it left open.
+        long? peakContext = null;
         if (_subagents.TryRemove(toolUseId, out var subagent))
+        {
+            peakContext = subagent.AgentLabel?.PeakContext;
             FinalizeOpenBlocks(subagent);
+        }
 
         lock (_runningBackgroundSteps)
         {
@@ -1674,6 +1694,12 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // running.
         if (state == BackgroundStepState.Stopped && summary is not null && summary == task?.Description)
             summary = "Stopped: " + summary;
+
+        // The Agent step closed when the subagent went to the background, so
+        // its title could not carry the peak. The line saved with the chat
+        // does.
+        if (task?.Type == "local_agent" && summary is not null && peakContext is { } peak)
+            summary += " · peak context " + UsagePanelText.Tokens(peak);
 
         // A subagent's output file holds nothing a user would read (it was
         // empty when measured); its steps are in the transcript.

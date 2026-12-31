@@ -322,6 +322,7 @@ public interface IChatService
     /// </summary>
     event Action<string, string, string>? TaskProgressSummary;
 
+
     /// <summary>
     /// Moves the command or subagent of a running step to the background. The
     /// tool call returns at once and the turn goes on. Returns false when the

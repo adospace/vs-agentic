@@ -207,6 +207,9 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageBodySet += (id, body, mode) =>
             _ = ChatWebView.SetBodyAsync(id, body, mode);
 
+        viewModel.MessageImagesSet += (id, images) =>
+            _ = ChatWebView.SetImagesAsync(id, images);
+
         viewModel.MessageBackgroundStateSet += (id, state, summary) =>
             _ = ChatWebView.SetBackgroundStateAsync(id, state, summary);
 
@@ -278,6 +281,7 @@ public partial class ChatSessionControl : UserControl
         // Ctrl+wheel and Ctrl+/- over the chat itself are seen by the browser,
         // not by WPF; the page relays them.
         ChatWebView.ZoomChangeRequested += OnZoomChangeRequested;
+        ChatWebView.AttachFilesRequested += OnAttachFilesRequested;
 
         // The "Run in background" button on a running step.
         ChatWebView.MoveToBackgroundRequested += OnMoveToBackgroundRequested;
@@ -454,6 +458,7 @@ public partial class ChatSessionControl : UserControl
         VSColorTheme.ThemeChanged -= OnThemeChanged;
         ChatZoom.Changed -= OnZoomChanged;
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
+        ChatWebView.AttachFilesRequested -= OnAttachFilesRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
@@ -866,6 +871,25 @@ public partial class ChatSessionControl : UserControl
         }));
     }
 
+    /// <summary>
+    /// Puts the unsent input of another chat into this one, with the caret at
+    /// the end of the text.
+    /// </summary>
+    public void SetUnsentInput(UnsentInput input, bool focus)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        vm.SetUnsentInput(input);
+
+        // Later, because the box of a window that has just opened may not have
+        // the text yet, and the caret would stay at the start.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (focus) InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
+        }));
+    }
+
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is ChatSessionViewModel vm &&
@@ -912,6 +936,7 @@ public partial class ChatSessionControl : UserControl
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control) return;
+        if (TryAttachFiles(e)) return;
 
         // Numpad and main-row alike, as a browser does. Marking the key handled
         // matters beyond WPF: Ctrl+Minus is Navigate Backward in Visual Studio,
@@ -1341,7 +1366,29 @@ public partial class ChatSessionControl : UserControl
         ShowMentionPopup("");
     }
 
-    private void AttachFileButton_Click(object sender, RoutedEventArgs e)
+    private void AttachFileButton_Click(object sender, RoutedEventArgs e) => AttachFiles();
+
+    /// <summary>
+    /// Ctrl+U anywhere in the chat window opens the file picker. Exactly
+    /// Ctrl: AltGr arrives as Ctrl+Alt and types a character on some layouts.
+    /// A dictation shortcut set to the same keys in Options wins.
+    /// </summary>
+    private bool TryAttachFiles(KeyEventArgs e)
+    {
+        if (e.Key != Key.U || Keyboard.Modifiers != ModifierKeys.Control) return false;
+        if (ShortcutMatches(CurrentShortcut(), Key.U)) return false;
+
+        e.Handled = true;
+        if (!e.IsRepeat) OnAttachFilesRequested();
+        return true;
+    }
+
+    // Posted, because the picker is modal: opened from inside a key or a
+    // WebView2 event, it would hold that event until it closes.
+    private void OnAttachFilesRequested() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(AttachFiles));
+
+    private void AttachFiles()
     {
         if (DataContext is not ChatSessionViewModel vm) return;
 
@@ -1403,7 +1450,7 @@ public partial class ChatSessionControl : UserControl
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                vm.ShowAttachmentNotice($"_What you dropped could not be read: {ex.Message}_");
+                vm.ShowAttachmentNotice($"_What you dropped could not be read: {MarkdownText.Escape(ex.Message)}_");
                 e.Handled = true;
                 return;
             }
@@ -1475,7 +1522,7 @@ public partial class ChatSessionControl : UserControl
             }
             catch (Exception ex)
             {
-                vm.ShowAttachmentNotice($"_The email could not be attached: {ex.Message}_");
+                vm.ShowAttachmentNotice($"_The email could not be attached: {MarkdownText.Escape(ex.Message)}_");
                 return;
             }
             // The await resumes on the UI thread.

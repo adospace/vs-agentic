@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.Diagnostics;
+using VsAgentic.Services.Services;
 
 namespace VsAgentic.UI.ViewModels;
 
@@ -250,7 +251,7 @@ public partial class ChatSessionViewModel
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Setup check failed");
-            content = $"**{SetupCheckReport.Title}** could not finish: {ex.Message}";
+            content = $"**{SetupCheckReport.Title}** could not finish: {MarkdownText.Escape(ex.Message)}";
         }
 
         if (!string.IsNullOrEmpty(note)) content = note + "\n\n" + content;
@@ -347,7 +348,7 @@ public partial class ChatSessionViewModel
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Setup fix {Fix} failed", fix.Kind);
-                note = $"{fix.Label} did not run: {ex.Message}";
+                note = $"{fix.Label} did not run: {MarkdownText.Escape(ex.Message)}";
             }
 
             // The next message starts a CLI with the new path or sign-in.

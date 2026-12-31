@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.UI.ViewModels;
+using VsAgentic.VSExtension.Options;
 
 namespace VsAgentic.VSExtension.ToolWindows;
 
@@ -233,25 +234,48 @@ public partial class SessionListControl : UserControl
     {
         ThreadHelper.ThrowIfNotOnUIThread();
 
-        var spoken = VsAgenticPackage.SpokenNotifications;
-        SpeakWaitingItem.IsChecked = spoken?.Waiting ?? false;
-        SpeakCompleteItem.IsChecked = spoken?.Complete ?? false;
+        var options = VsAgenticPackage.LoadedOptions;
+        SpeakWaitingItem.IsChecked = options?.SpeakWhenWaiting ?? false;
+        SpeakCompleteItem.IsChecked = options?.SpeakWhenComplete ?? false;
+        // Checked when either kind is on, so one click silences them all.
+        NotifyItem.IsChecked = options is { NotifyWhenWaiting: true } or { NotifyWhenComplete: true };
 
         // Null until the package has loaded; nothing here works before that.
         foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
-            item.IsEnabled = spoken is not null;
+            item.IsEnabled = options is not null;
     }
 
     private void SpeakItem_Click(object sender, RoutedEventArgs e)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        VsAgenticPackage.SetSpokenNotifications(SpeakWaitingItem.IsChecked, SpeakCompleteItem.IsChecked);
+        if (VsAgenticPackage.LoadedOptions is not { } options) return;
+
+        options.SpeakWhenWaiting = SpeakWaitingItem.IsChecked;
+        options.SpeakWhenComplete = SpeakCompleteItem.IsChecked;
+        VsAgenticPackage.SaveOptions();
+    }
+
+    private void NotifyItem_Click(object sender, RoutedEventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (VsAgenticPackage.LoadedOptions is not { } options) return;
+
+        options.NotifyWhenWaiting = NotifyItem.IsChecked;
+        options.NotifyWhenComplete = NotifyItem.IsChecked;
+        VsAgenticPackage.SaveOptions();
     }
 
     private void OpenMonitor_Click(object sender, RoutedEventArgs e) =>
         VsAgenticPackage.ShowMonitorAsync().FileAndForget("VsAgentic/OpenMonitor");
 
-    // Options is modal, so it waits until the menu has closed.
+    // The setup check and Options are modal, so they wait until the menu has closed.
+    private void CheckSetup_Click(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            new SetupCheckDialog().ShowModal();
+        }));
+
     private void OpenOptions_Click(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {

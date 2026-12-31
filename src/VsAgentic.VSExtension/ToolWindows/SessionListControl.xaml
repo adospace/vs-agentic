@@ -427,14 +427,14 @@
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     Padding="6,5"
-                    ToolTip="Notifications, monitor and options"
-                    AutomationProperties.Name="Notifications, monitor and options"
+                    ToolTip="Notifications, monitor, setup check and options"
+                    AutomationProperties.Name="Notifications, monitor, setup check and options"
                     Click="ListMenuButton_Click">
                 <imaging:CrispImage Width="16" Height="16"
                                     Moniker="{x:Static catalog:KnownMonikers.Settings}" />
                 <Button.ContextMenu>
                     <ContextMenu Style="{StaticResource SessionMenuStyle}" Opened="ListMenu_Opened">
-                        <!-- These two stay open on a click, so both can be
+                        <!-- These stay open on a click, so several can be
                              switched in one go. -->
                         <MenuItem x:Name="SpeakWaitingItem"
                                   Header="Say aloud when a chat _waits for you"
@@ -448,6 +448,13 @@
                                   StaysOpenOnClick="True"
                                   Style="{StaticResource SessionMenuItemStyle}"
                                   Click="SpeakItem_Click" />
+                        <!-- One item for both kinds of notification. -->
+                        <MenuItem x:Name="NotifyItem"
+                                  Header="Show Windows _notifications"
+                                  IsCheckable="True"
+                                  StaysOpenOnClick="True"
+                                  Style="{StaticResource SessionMenuItemStyle}"
+                                  Click="NotifyItem_Click" />
                         <Separator Style="{StaticResource SessionMenuSeparatorStyle}" />
                         <MenuItem Header="VsAgentic _Monitor"
                                   Style="{StaticResource SessionMenuItemStyle}"
@@ -455,6 +462,14 @@
                             <MenuItem.Icon>
                                 <imaging:CrispImage Width="16" Height="16"
                                                     Moniker="{x:Static catalog:KnownMonikers.Monitor}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="_Check setup..."
+                                  Style="{StaticResource SessionMenuItemStyle}"
+                                  Click="CheckSetup_Click">
+                            <MenuItem.Icon>
+                                <imaging:CrispImage Width="16" Height="16"
+                                                    Moniker="{x:Static catalog:KnownMonikers.TaskList}" />
                             </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="_Options..."

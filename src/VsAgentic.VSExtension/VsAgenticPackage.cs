@@ -147,6 +147,42 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         return page?.Shortcut ?? VsAgentic.Services.Dictation.DictationShortcut.Default;
     }
 
+    /// <summary>Opens the General options.</summary>
+    internal static void ShowGeneralOptions()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _instance?.ShowOptionPage(typeof(VsAgenticOptionsPage));
+    }
+
+    /// <summary>What is said aloud. Null until the package has loaded.</summary>
+    internal static (bool Waiting, bool Complete)? SpokenNotifications
+    {
+        get
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return _instance?.OptionsPage is { } page ? (page.SpeakWhenWaiting, page.SpeakWhenComplete) : null;
+        }
+    }
+
+    /// <summary>Changes what is said aloud from the next announcement on, and saves it.</summary>
+    internal static void SetSpokenNotifications(bool waiting, bool complete)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_instance?.OptionsPage is not { } page) return;
+
+        page.SpeakWhenWaiting = waiting;
+        page.SpeakWhenComplete = complete;
+        try
+        {
+            page.SaveSettingsToStorage();
+        }
+        catch (Exception ex)
+        {
+            // Worst case the choice is forgotten at the next restart.
+            Log.Warning(ex, "Could not save the spoken notifications setting");
+        }
+    }
+
     internal static void ShowDictationOptions()
     {
         ThreadHelper.ThrowIfNotOnUIThread();

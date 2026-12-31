@@ -54,7 +54,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 
 **Appearance and notifications**
 - **Zoom (%)** — size of the chat text. Ctrl+mouse wheel, Ctrl+Plus and Ctrl+Minus in the chat change it too, and Ctrl+0 restores 100%
-- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off. VsAgentic can also say aloud, with a voice installed in Windows, that Claude has finished or waits for you; this is off by default. The speaker for it can be another one than the Windows default
+- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off. VsAgentic can also say aloud, with a voice installed in Windows, that Claude has finished or waits for you; this is off by default and can be switched from the settings button above the session list. The speaker for it can be another one than the Windows default
 
 **Editor context, debugger and sessions**
 - **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip
@@ -259,7 +259,7 @@ A **VsAgentic Sessions** panel will also appear (docked next to Solution Explore
 
 ### Watch all solutions in one window
 
-Go to **View → Other Windows → VsAgentic Monitor**. A small window opens that stays on top and follows you to every virtual desktop. It lists the open sessions of all Visual Studio windows, the most urgent first: those that wait for you, have just finished or work. Idle sessions come last, in gray, and **Draft** marks one with a message you have not sent. Click a session to switch to its Visual Studio window and open it there.
+Go to **View → Other Windows → VsAgentic Monitor**, or choose it from the settings button above the session list. A small window opens that stays on top and follows you to every virtual desktop. It lists the open sessions of all Visual Studio windows, the most urgent first: those that wait for you, have just finished or work. Idle sessions come last, in gray, and **Draft** marks one with a message you have not sent. Click a session to switch to its Visual Studio window and open it there.
 
 **Recent** under the list shows the last 50 changes since the window opened: when a session started, waited for you, finished, was viewed or was closed. Click an entry to open its session. Click **Recent** to hide or show the section.
 

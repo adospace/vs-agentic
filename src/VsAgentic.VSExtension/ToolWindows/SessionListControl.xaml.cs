@@ -219,6 +219,46 @@ public partial class SessionListControl : UserControl
         menu.IsOpen = true;
     }
 
+    private void ListMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    // Read each time: the settings can also change in Tools > Options.
+    private void ListMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        var spoken = VsAgenticPackage.SpokenNotifications;
+        SpeakWaitingItem.IsChecked = spoken?.Waiting ?? false;
+        SpeakCompleteItem.IsChecked = spoken?.Complete ?? false;
+
+        // Null until the package has loaded; nothing here works before that.
+        foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
+            item.IsEnabled = spoken is not null;
+    }
+
+    private void SpeakItem_Click(object sender, RoutedEventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        VsAgenticPackage.SetSpokenNotifications(SpeakWaitingItem.IsChecked, SpeakCompleteItem.IsChecked);
+    }
+
+    private void OpenMonitor_Click(object sender, RoutedEventArgs e) =>
+        VsAgenticPackage.ShowMonitorAsync().FileAndForget("VsAgentic/OpenMonitor");
+
+    // Options is modal, so it waits until the menu has closed.
+    private void OpenOptions_Click(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            VsAgenticPackage.ShowGeneralOptions();
+        }));
+
     private static ContextMenu? FindAncestorContextMenu(DependencyObject start)
     {
         for (DependencyObject? node = start; node is not null; node = VisualTreeHelper.GetParent(node))

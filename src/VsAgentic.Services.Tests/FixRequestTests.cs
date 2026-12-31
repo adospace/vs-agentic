@@ -178,6 +178,97 @@ public class FixRequestTests
         Assert.Equal(FixRequest.MaxLocations, FixRequest.Locations(problems).Count);
     }
 
+    private const string Steps =
+        "\n\nMove each package to the lowest version that fixes its advisory. " +
+        "If another package brings it in, update that package or add a direct reference to a fixed version. " +
+        "Then build and check that NuGet no longer reports it.";
+
+    private const string AppProject = @"C:\src\App\App.csproj";
+
+    // Visual Studio's Error List puts these on line 1 of the project file.
+    private static Problem Vulnerable(string code, string package, string severity, string? path = AppProject, string project = "App")
+        => new(ProblemSeverity.Warning, code,
+            $"Package '{package}' 1.0.0 has a known {severity} severity vulnerability, https://github.com/advisories/GHSA-0000-0000-0000",
+            path, path is null ? null : 1, project);
+
+    [Fact]
+    public void AVulnerablePackageHasNoLineToAttach()
+    {
+        var problem = Vulnerable("NU1903", "System.Text.Json", "high");
+
+        Assert.Null(problem.Line);
+        Assert.Empty(FixRequest.Locations([problem]));
+    }
+
+    [Fact]
+    public void AFileWithoutALineInAListIsNamedInFull()
+    {
+        var prompt = FixRequest.BuildPrompt([Error("CS8019", "Unnecessary using", line: null), Error("CS0246", "Type not found", Bar, 40)]);
+
+        Assert.Contains($"\n- CS8019 in {Foo}: Unnecessary using", prompt);
+        Assert.Contains("\n- CS0246 in Bar.cs, line 40: Type not found", prompt);
+    }
+
+    [Fact]
+    public void OneVulnerablePackageSaysHowToFixIt()
+    {
+        var prompt = FixRequest.BuildPrompt([Vulnerable("NU1903", "System.Text.Json", "high")]);
+
+        Assert.Equal(
+            "Update this vulnerable package:\n" +
+            $"NU1903 in {AppProject}: Package 'System.Text.Json' 1.0.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-0000-0000-0000" +
+            Steps,
+            prompt);
+    }
+
+    [Fact]
+    public void SeveralVulnerablePackagesAreListedWithTheirProjects()
+    {
+        var prompt = FixRequest.BuildPrompt(
+        [
+            Vulnerable("NU1904", "Newtonsoft.Json", "critical"),
+            Vulnerable("nu1901", "Azure.Identity", "low", path: null, project: "Tests"),
+        ])!;
+
+        Assert.StartsWith($"Update these vulnerable packages:\n- NU1904 in {AppProject}: Package 'Newtonsoft.Json'", prompt);
+        Assert.Contains("\n- nu1901 in project Tests: Package 'Azure.Identity'", prompt);
+        Assert.EndsWith(Steps, prompt);
+    }
+
+    [Fact]
+    public void AVulnerablePackageTreatedAsAnErrorGetsTheSameSteps()
+    {
+        var problem = new Problem(ProblemSeverity.Error, "NU1902", "Package 'X' 1.0.0 has a known moderate severity vulnerability", AppProject, null, "App");
+
+        Assert.StartsWith("Update this vulnerable package:\n", FixRequest.BuildPrompt([problem]));
+    }
+
+    [Fact]
+    public void AVulnerablePackageWithOtherProblemsGetsTheGeneralRequest()
+    {
+        var prompt = FixRequest.BuildPrompt([Vulnerable("NU1903", "X", "high"), Error("CS0246", "Type not found")])!;
+
+        Assert.StartsWith("Fix these problems:\n", prompt);
+        Assert.DoesNotContain("lowest version", prompt);
+    }
+
+    [Fact]
+    public void OtherNuGetCodesGetTheGeneralRequest()
+    {
+        Assert.StartsWith("Fix this error:\n", FixRequest.BuildPrompt([Error("NU1101", "Unable to find package Foo", path: null, line: null)]));
+        Assert.StartsWith("Fix this error:\n", FixRequest.BuildPrompt([Error("NU1905", "Audit source did not provide vulnerability data", path: null, line: null)]));
+    }
+
+    [Fact]
+    public void ALongListOfVulnerablePackagesNamesHowManyMoreThereAre()
+    {
+        var problems = Enumerable.Range(1, FixRequest.MaxProblems + 2)
+            .Select(i => Vulnerable("NU1903", $"Package{i}", "high"))
+            .ToList();
+
+        Assert.EndsWith("\n- … and 2 more in the Error List." + Steps, FixRequest.BuildPrompt(problems));
+    }
+
     [Fact]
     public void ALineBelowOneIsNoLine()
     {

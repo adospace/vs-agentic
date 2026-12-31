@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.ClaudeCli;
 using VsAgentic.Services.DependencyInjection;
 using VsAgentic.Services.Services;
 using VsAgentic.UI;
@@ -1355,7 +1356,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
     void IVsSolutionEvents7.OnAfterLoadAllDeferredProjects() { }
 
-    private void OnFileLinkRequested(string rawPath, FileLinkAction action)
+    private void OnFileLinkRequested(string rawPath, FileLinkAction action, string? sessionId)
     {
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
@@ -1364,7 +1365,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             var filePath = ParseLinkPath(rawPath, out var lineMatch);
             int line = 0;
 
-            var resolved = ResolveLinkedPath(filePath);
+            // The transcript can have many megabytes, so it is read only when
+            // the usual folders have no such file, and off the UI thread.
+            var resolved = ResolveLinkedPath(filePath)
+                ?? await Task.Run(() => ResolveInSessionFolders(filePath, sessionId));
             if (resolved is null)
             {
                 // Say so where the user can see it. A click that does nothing
@@ -1457,7 +1461,22 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     /// each parent up to the repository root. Outside a repository only the
     /// solution directory counts: further up, a match would be a coincidence.
     /// </summary>
-    private string? ResolveLinkedPath(string path)
+    private string? ResolveLinkedPath(string path) => ResolveLinkedPath(path, _solutionDirectory);
+
+    /// <summary>
+    /// The same for a session that changed its folder: Claude then writes
+    /// paths relative to the folder it worked in, not the one it started in.
+    /// </summary>
+    private static string? ResolveInSessionFolders(string path, string? sessionId)
+    {
+        foreach (var folder in SessionFolders.ForLink(sessionId, path))
+        {
+            if (ResolveLinkedPath(path, folder) is { } resolved) return resolved;
+        }
+        return null;
+    }
+
+    private static string? ResolveLinkedPath(string path, string? folder)
     {
         try
         {
@@ -1470,9 +1489,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             if (Path.IsPathRooted(path))
                 return PathExists(path) ? Path.GetFullPath(path) : null;
 
-            if (_solutionDirectory is null) return null;
+            if (folder is null) return null;
 
-            var start = new DirectoryInfo(_solutionDirectory);
+            var start = new DirectoryInfo(folder);
             var stop = FindRepositoryRoot(start) ?? start;
             for (var dir = start; dir is not null; dir = dir.Parent)
             {

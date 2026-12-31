@@ -462,15 +462,15 @@ public class PermissionRuleBuilderTests
     }
 
     /// <summary>
-    /// "Always allow reading .txt files": one rule for the extension, in any
+    /// "Always allow reading .md files": one rule for the extension, in any
     /// folder, in the //**/ form the CLI matches outside the working folder.
     /// </summary>
     [Theory]
-    [InlineData(@"C:\no-such-dir\notes.txt", "Read(//**/*.txt)", ".txt files")]
+    [InlineData(@"C:\no-such-dir\notes.md", "Read(//**/*.md)", ".md files")]
     [InlineData(@"C:\no-such-dir\README.MD", "Read(//**/*.md)", ".md files")]
-    [InlineData(@"C:\Users\A B Čšž\AppData\Local\Temp\x\report.pdf", "Read(//**/*.pdf)", ".pdf files")]
-    [InlineData("/srv/app/data.json", "Read(//**/*.json)", ".json files")]
-    [InlineData(@"C:\no-such-dir\archive.tar.gz", "Read(//**/*.gz)", ".gz files")]
+    [InlineData(@"C:\Users\A B Čšž\AppData\Local\Temp\x\Program.cs", "Read(//**/*.cs)", ".cs files")]
+    [InlineData("/srv/app/site.css", "Read(//**/*.css)", ".css files")]
+    [InlineData(@"C:\no-such-dir\MainWindow.g.xaml", "Read(//**/*.xaml)", ".xaml files")]
     public void File_type_is_the_extension_anywhere(string path, string expected, string expectedName)
     {
         Assert.Equal(expected, FileTypeRules("Read", path, out var name));
@@ -494,9 +494,9 @@ public class PermissionRuleBuilderTests
     }
 
     /// <summary>
-    /// Not offered where a rule for every such file would reach keys,
-    /// passwords or settings, nor where the path is not one exact file, nor
-    /// for any tool but Read.
+    /// Offered only for the listed types: not where a rule for every such file
+    /// could reach keys, passwords or settings, and not for an unknown type.
+    /// Nor where the path is not one exact file, nor for any tool but Read.
     /// </summary>
     [Theory]
     // Types that often hold secrets
@@ -508,6 +508,24 @@ public class PermissionRuleBuilderTests
     [InlineData("Read", @"C:\no-such-dir\prod.env")]
     [InlineData("Read", @"C:\no-such-dir\Profile.publishsettings")]
     [InlineData("Read", @"C:\no-such-dir\Cookies.sqlite")]
+    // Ordinary types that hold secrets in some projects
+    [InlineData("Read", @"C:\no-such-dir\appsettings.json")]
+    [InlineData("Read", @"C:\no-such-dir\web.config")]
+    [InlineData("Read", @"C:\no-such-dir\settings.xml")]
+    [InlineData("Read", @"C:\no-such-dir\deploy.yml")]
+    [InlineData("Read", @"C:\no-such-dir\deploy.yaml")]
+    [InlineData("Read", @"C:\no-such-dir\app.ini")]
+    [InlineData("Read", @"C:\no-such-dir\passwords.txt")]
+    [InlineData("Read", @"C:\no-such-dir\build.log")]
+    [InlineData("Read", @"C:\no-such-dir\dump.sql")]
+    [InlineData("Read", @"C:\no-such-dir\settings.py")]
+    [InlineData("Read", @"C:\no-such-dir\config.js")]
+    [InlineData("Read", @"C:\no-such-dir\report.pdf")]
+    // A type nobody listed
+    [InlineData("Read", @"C:\no-such-dir\archive.tar.gz")]
+    [InlineData("Read", @"C:\no-such-dir\file.xyz")]
+    // The last extension counts
+    [InlineData("Read", @"C:\no-such-dir\notes.md.json")]
     // No extension, or a name that starts with a dot
     [InlineData("Read", @"C:\no-such-dir\Makefile")]
     [InlineData("Read", @"C:\no-such-dir\.env")]
@@ -518,13 +536,13 @@ public class PermissionRuleBuilderTests
     [InlineData("Read", @"C:\no-such-dir\a.c-s")]
     [InlineData("Read", @"C:\no-such-dir\a.čš")]
     // Not one exact file
-    [InlineData("Read", @"src\a.txt")]
-    [InlineData("Read", @"C:\src\..\a.txt")]
-    [InlineData("Read", @"C:\src\*.txt")]
+    [InlineData("Read", @"src\a.md")]
+    [InlineData("Read", @"C:\src\..\a.md")]
+    [InlineData("Read", @"C:\src\*.md")]
     // Other tools
-    [InlineData("Edit", @"C:\no-such-dir\a.txt")]
+    [InlineData("Edit", @"C:\no-such-dir\a.md")]
     [InlineData("Write", @"C:\no-such-dir\a.png")]
-    [InlineData("Grep", @"C:\no-such-dir\a.txt")]
+    [InlineData("Grep", @"C:\no-such-dir\a.md")]
     public void File_type_is_not_offered(string tool, string path)
     {
         Assert.Equal("", FileTypeRules(tool, path, out var name));

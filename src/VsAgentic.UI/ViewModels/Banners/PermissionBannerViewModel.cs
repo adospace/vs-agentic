@@ -72,8 +72,8 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
     private readonly string? _fileTypeName;
 
     /// <summary>
-    /// Whether "Always allow reading .txt files" (or images) is offered: a
-    /// read of a file whose type is not one that often holds secrets.
+    /// Whether "Always allow reading images" (or e.g. .md files) is offered: a
+    /// read of a file whose type is on the short list that rarely holds secrets.
     /// </summary>
     public bool CanAllowFileTypeAlways { get; }
 

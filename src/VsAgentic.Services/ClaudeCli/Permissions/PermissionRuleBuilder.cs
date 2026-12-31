@@ -124,9 +124,10 @@ public static class PermissionRuleBuilder
 
     /// <summary>
     /// Rules that let Claude read every file of this one's type, in any
-    /// folder: <c>Read(//**/*.txt)</c>. An image stands for all images, so
+    /// folder: <c>Read(//**/*.md)</c>. An image stands for all images, so
     /// one choice covers screenshots whatever format they come in. Empty for
-    /// any other tool and for a type that often holds keys or passwords.
+    /// any other tool and for a type that is not in <see cref="ImageExtensions"/>
+    /// or <see cref="LowRiskExtensions"/>.
     ///
     /// The rule form was measured on CLI 2.1.351 (Windows). <c>//**/*.md</c>
     /// matches a <c>.md</c> file in any folder and its subfolders, and no
@@ -135,7 +136,7 @@ public static class PermissionRuleBuilder
     /// <c>U1.MD</c>, and the rule is written in lower case.
     /// </summary>
     /// <param name="name">What the rules cover, for the menu: <c>images</c>
-    /// or <c>.txt files</c>. Null when there are no rules.</param>
+    /// or <c>.md files</c>. Null when there are no rules.</param>
     public static IReadOnlyList<PermissionRule> BuildFileType(string toolName, JsonElement input, out string? name)
     {
         name = null;
@@ -149,13 +150,15 @@ public static class PermissionRuleBuilder
         if (FileRulePath(path) is null) return None;
 
         var extension = FileExtension(path!);
-        if (extension is null || SecretExtensions.Contains(extension)) return None;
+        if (extension is null) return None;
 
         if (ImageExtensions.Contains(extension))
         {
             name = "images";
             return ImageExtensions.Select(e => new PermissionRule("Read", "//**/*." + e)).ToArray();
         }
+
+        if (!LowRiskExtensions.Contains(extension)) return None;
 
         name = "." + extension + " files";
         return new[] { new PermissionRule("Read", "//**/*." + extension) };
@@ -191,21 +194,22 @@ public static class PermissionRuleBuilder
     private static readonly string[] ImageExtensions = { "png", "jpg", "jpeg", "gif", "webp", "bmp" };
 
     /// <summary>
-    /// Types that often hold a key, a password, a certificate or a login
-    /// session. A rule for all of them would let Claude read every such file
-    /// on the disk, so the choice is not offered for them.
+    /// The other types the choice is offered for: documentation, styles and
+    /// source code of compiled languages, which rarely hold a secret. A rule
+    /// covers every such file on the disk, so a type is listed only when that
+    /// is acceptable; an unknown type is not offered.
+    ///
+    /// Left out on purpose, because settings, credentials, tokens or data are
+    /// often kept in them: <c>.json</c>, <c>.xml</c>, <c>.config</c>,
+    /// <c>.yml</c>, <c>.yaml</c>, <c>.ini</c>, <c>.txt</c>, <c>.log</c>,
+    /// <c>.sql</c>, <c>.csv</c>, <c>.pdf</c>, and scripts whose settings are
+    /// code (<c>.py</c>, <c>.js</c>, <c>.ts</c>, <c>.php</c>, <c>.ps1</c>,
+    /// <c>.sh</c>).
     /// </summary>
-    private static readonly HashSet<string> SecretExtensions = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> LowRiskExtensions = new(StringComparer.Ordinal)
     {
-        // Keys and certificates
-        "pem", "key", "pfx", "p12", "ppk", "cer", "crt", "der", "p7b", "p8", "jks",
-        "keystore", "asc", "gpg", "pgp", "kdbx", "kdb", "keychain",
-
-        // Settings that carry secrets or open a connection
-        "env", "ovpn", "rdp", "tfstate", "tfvars", "publishsettings", "pubxml",
-
-        // Databases and captures with logins and cookies
-        "db", "sqlite", "sqlite3", "har",
+        "md", "svg", "css", "scss", "less",
+        "cs", "vb", "fs", "xaml", "c", "h", "cpp", "hpp",
     };
 
     /// <summary>

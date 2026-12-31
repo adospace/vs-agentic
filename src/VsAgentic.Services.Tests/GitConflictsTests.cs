@@ -554,6 +554,90 @@ public class GitConflictsTests
     }
 
     [Fact]
+    public async Task ReadAsync_ABinaryFileBothChanged_StaysOpenAndIsNamedAsBinary()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        repo.WriteBytes("logo.png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0, 1, 2 });
+        repo.Git("add", ".");
+        repo.Git("commit", "-m", "base");
+        repo.Git("checkout", "-b", "feature/x");
+        repo.WriteBytes("logo.png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0, 3, 4 });
+        repo.Git("commit", "-am", "feature change");
+        repo.Git("checkout", "main");
+        repo.WriteBytes("logo.png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0, 5, 6 });
+        repo.Git("commit", "-am", "main change");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+
+        var state = await GitConflicts.ReadAsync(repo.Root);
+
+        var file = Assert.Single(state!.Files);
+        Assert.Equal("UU", file.Code);
+        Assert.True(file.IsBinary);
+        Assert.True(file.NeedsResolving);
+        var request = ConflictResolutionRequest.Build(state);
+        Assert.Contains("`logo.png` (both modified, binary)", request);
+        Assert.Contains("A binary file cannot be merged by editing it", request);
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public async Task MarkResolved_MorePathsThanACommandLineHolds()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        // 300 names of 120 characters: about 36,000 characters of paths,
+        // past the 32,767 a Windows command line holds.
+        var names = Enumerable.Range(0, 300).Select(i => i.ToString("D3") + new string('x', 113) + ".txt").ToList();
+        foreach (var n in names) repo.Write(n, "base\n");
+        repo.Git("add", ".");
+        repo.Git("commit", "-q", "-m", "base");
+        repo.Git("checkout", "-q", "-b", "feature/x");
+        foreach (var n in names) repo.Write(n, "feature\n");
+        repo.Git("commit", "-q", "-am", "feature change");
+        repo.Git("checkout", "-q", "main");
+        foreach (var n in names) repo.Write(n, "main\n");
+        repo.Git("commit", "-q", "-am", "main change");
+        repo.Git(allowFailure: true, "merge", "feature/x");
+
+        // The marker sizes are read for all 300 as well.
+        var state = await GitConflicts.ReadAsync(repo.Root);
+        Assert.Equal(300, state!.Open.Count);
+
+        foreach (var n in names) repo.Write(n, "main and feature\n");
+        var added = await GitConflicts.MarkResolvedAsync(repo.Root, names);
+
+        Assert.Equal(300, added!.Count);
+        Assert.Equal("", repo.Output("diff", "--name-only", "--diff-filter=U").Trim());
+
+        repo.Git("merge", "--abort");
+    }
+
+    [Fact]
+    public async Task ReadAsync_ABareRepository_IsNull()
+    {
+        using var repo = TempRepo.TryCreate();
+        if (repo is null) return;
+
+        var bare = Path.Combine(repo.Root, "bare.git");
+        repo.Git("init", "-q", "--bare", bare);
+        Assert.Null(await GitConflicts.ReadAsync(bare));
+    }
+
+    [Theory]
+    [InlineData("fatal: not a git repository (or any of the parent directories): .git", true)]
+    [InlineData("fatal: this operation must be run in a work tree", true)]
+    [InlineData("fatal: detected dubious ownership in repository at 'C:/r'", false)]
+    [InlineData("fatal: index file corrupt", false)]
+    public void OnlyAFolderOutsideARepository_ReadsAsNoRepository(string error, bool notARepository)
+    {
+        Assert.Equal(notARepository, GitConflicts.IsNotARepository(error));
+    }
+
+    [Fact]
     public async Task ReadAsync_NotARepository_IsNull()
     {
         var folder = Path.Combine(Path.GetTempPath(), "vsagentic-noconflict-" + Guid.NewGuid().ToString("N"));
@@ -597,6 +681,9 @@ public class GitConflictsTests
 
         public void Write(string path, string text) =>
             File.WriteAllText(Path.Combine(Root, path), text, new UTF8Encoding(false));
+
+        public void WriteBytes(string path, byte[] bytes) =>
+            File.WriteAllBytes(Path.Combine(Root, path), bytes);
 
         public void Git(params string[] args) => Git(false, args);
 

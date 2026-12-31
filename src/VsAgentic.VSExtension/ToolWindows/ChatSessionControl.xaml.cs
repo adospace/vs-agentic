@@ -207,6 +207,9 @@ public partial class ChatSessionControl : UserControl
         viewModel.MessageBodySet += (id, body, mode) =>
             _ = ChatWebView.SetBodyAsync(id, body, mode);
 
+        viewModel.MessageImagesSet += (id, images) =>
+            _ = ChatWebView.SetImagesAsync(id, images);
+
         viewModel.MessageBackgroundStateSet += (id, state, summary) =>
             _ = ChatWebView.SetBackgroundStateAsync(id, state, summary);
 
@@ -878,6 +881,25 @@ public partial class ChatSessionControl : UserControl
             throw new InvalidOperationException("The new chat is not ready.");
 
         return vm.StartFromHandoffAsync(request);
+    }
+
+    /// <summary>
+    /// Puts the unsent input of another chat into this one, with the caret at
+    /// the end of the text.
+    /// </summary>
+    public void SetUnsentInput(UnsentInput input, bool focus)
+    {
+        if (DataContext is not ChatSessionViewModel vm) return;
+
+        vm.SetUnsentInput(input);
+
+        // Later, because the box of a window that has just opened may not have
+        // the text yet, and the caret would stay at the start.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (focus) InputTextBox.Focus();
+            InputTextBox.CaretIndex = InputTextBox.Text.Length;
+        }));
     }
 
     private void AcceptEditorContext_Click(object sender, RoutedEventArgs e)

@@ -106,6 +106,12 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(false)]
     public bool UseClaudeMcpServers { get; set; }
 
+    [Category("Access and connections")]
+    [DisplayName("Give Claude the project folders outside the solution")]
+    [Description("False (default): Claude works in the solution folder. A project the solution includes from another folder, such as ..\\Shared, is outside it: reading there asks first, Accept edits does not cover it, and its CLAUDE.md and skills are not loaded. True: each such project folder is passed to the CLI with --add-dir, so Claude reads there without asking and loads its CLAUDE.md and skills. Turn this on only for solutions you trust: a solution decides where its projects are. Drive roots, network paths, your user profile folder itself and the secret folders in it (.ssh, .aws, .azure, .gnupg and the like) are never added. Applies to sessions started after the change.")]
+    [DefaultValue(false)]
+    public bool AddProjectFoldersOutsideSolution { get; set; }
+
     [Category("Context and limits")]
     [DisplayName("Large context warning at")]
     [Description("Tokens of context from which a chat shows a strip above the message box: every step re-reads the whole context, so a large chat makes each step cost more. The strip offers Compact, and the Context reading turns amber. It shows only when a turn ends. 0 turns the warning off. Default 150000.")]
@@ -246,6 +252,12 @@ public class VsAgenticOptionsPage : DialogPage
     [Description("Offer the file open in the editor, and the lines selected in it, as a faded chip above the chat input. Nothing is sent until you click the chip; it then goes out with the next message like an attached file. Selected text is sent as well, so unsaved changes reach Claude too.")]
     [DefaultValue(true)]
     public bool SuggestEditorContext { get; set; } = true;
+
+    [Category("Chat links")]
+    [DisplayName("Open HTML files without asking")]
+    [Description("False (default): 'Open with default app' on a link to an .html or .htm file asks first, because a page can run scripts in the browser. True: it opens at once. 'Don't ask again' in that question sets this to True. Only files in the repository open either way.")]
+    [DefaultValue(false)]
+    public bool OpenHtmlWithoutAsking { get; set; }
 
     [Category("Debugger")]
     [DisplayName("Let Claude read the debugger")]

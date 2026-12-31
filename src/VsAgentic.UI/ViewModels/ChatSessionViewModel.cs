@@ -178,6 +178,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _isSessionFocused = value;
             // Refreshes the flash, the caption and the timer behind it.
             UpdateActivityIndicator();
+            if (value) OnFocusedForConflicts();
         }
     }
 
@@ -242,7 +243,14 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         if (!_turnUnseen) return;
         _turnUnseen = false;
         UpdateActivityIndicator();
+        SessionSeen?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// The user looked at a turn that ended unseen. Raised also while the next
+    /// turn runs, when <see cref="Activity"/> stays Busy and does not change.
+    /// </summary>
+    public event EventHandler? SessionSeen;
 
     /// <summary>
     /// The animation for the current state, or null when the state has none or
@@ -386,6 +394,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
         // A suggestion answers the turn before; the next turn makes it stale.
         if (value) PromptSuggestion = null;
+
+        OnBusyChangedForConflicts(value);
     }
 
     partial void OnActiveBannerChanged(IBannerViewModel? value) => UpdateActivityIndicator();
@@ -556,6 +566,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     public event Action<string, string>? MessageContentUpdated;
     public event Action<string, OutputItemStatus, string>? MessageStatusUpdated;
     public event Action<string, string, OutputBodyMode>? MessageBodySet;
+
+    /// <summary>The images a completed tool step returned, as data URIs.</summary>
+    public event Action<string, List<string>>? MessageImagesSet;
     public event Action<string, BackgroundStepState, string?>? MessageBackgroundStateSet;
     public event Action<string>? MessageCompleted;
     public event Action? AllCleared;
@@ -661,6 +674,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeUsage(chatService, options.Value);
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
+        InitializeConflicts();
     }
 
     // The CLI sends the suggestion a few seconds after the turn ends. A user
@@ -1126,9 +1140,13 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _ => OutputItemStatus.Info,
         };
         var id = $"notice-{Guid.NewGuid():N}";
+        // When the task ended. The web view folds the line into the row of
+        // the prompt, among steps that can span an hour; the time places it.
+        var time = DateTime.Now.ToString("HH:mm");
         Items.Add(new ChatItemViewModel
         {
             Type = ChatItemType.Notice,
+            Title = time,
             Content = text,
             // A notice has no body of its own; the web view shows this as a
             // link to the output.
@@ -1140,6 +1158,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         {
             Id = id,
             Type = ChatItemType.Notice.ToString(),
+            Title = time,
             Content = text,
             Body = outputFile,
             Status = status.ToString(),
@@ -1150,6 +1169,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         PersistMessageFireAndForget(new PersistedMessage
         {
             ItemType = ChatItemType.Notice.ToString(),
+            Title = time,
             Content = text,
             Body = outputFile,
             StatusText = status.ToString(),
@@ -1271,7 +1291,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 banner = request.ToolName == Services.ClaudeCli.ClaudeCliChatService.PlanToolName
                     ? new PlanBannerViewModel(request, OnResolved)
                     : new PermissionBannerViewModel(request, OnResolved,
-                        canViewDiff ? () => OpenProposedDiffAsync(request, () => banner?.IsAnswered != true) : null);
+                        canViewDiff ? () => OpenProposedDiffAsync(request, () => banner?.IsAnswered != true) : null,
+                        WorkingDirectory);
                 banner.AskedBy = FindAskingSubagent(request.ToolUseId);
                 ShowPrompt(banner);
             }
@@ -2417,6 +2438,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     MessageBodySet?.Invoke(item.Id, item.Body!, item.BodyMode);
                 }
 
+                var images = item.Images is { Count: > 0 } ? item.Images : null;
+                if (images is not null)
+                    MessageImagesSet?.Invoke(item.Id, images.Select(i => i.ToDataUri()).ToList());
+
                 MessageCompleted?.Invoke(item.Id);
 
                 // Back to the plain "Thinking..." until the next step names
@@ -2432,7 +2457,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 RequestScroll();
 
                 // Persist completed step
-                PersistMessageFireAndForget(new PersistedMessage
+                var persisted = new PersistedMessage
                 {
                     ItemType = vm.Type.ToString(),
                     Content = vm.Content,
@@ -2446,9 +2471,38 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     ParentId = item.ParentId,
                     FileChange = _fileChanges.TryGetValue(item.Id, out var fileChange) ? fileChange : null,
                     CreatedUtc = DateTime.UtcNow
-                });
+                };
+                if (images is null)
+                    PersistMessageFireAndForget(persisted);
+                else
+                    PersistStepWithImages(persisted, images);
                 OnItemSaved(item.Id);
             }
+        });
+    }
+
+    /// <summary>
+    /// Stores a step's images in the session folder, then the step that names
+    /// them, as for the images of a user message. Copies rather than the paths
+    /// the CLI gives: the CLI's tool-results folder is removed with its
+    /// transcript, and the file Read opened can change after the step.
+    /// Both run as one write in the message queue, which takes its place now:
+    /// a step or a reply that completes while the images are written is
+    /// saved after this step, as it is shown.
+    /// </summary>
+    private void PersistStepWithImages(PersistedMessage message, IReadOnlyList<ChatImageAttachment> images)
+    {
+        var store = ActiveStore;
+        var folder = ActiveFolder;
+        var sessionId = ActiveSessionId;
+        if (store is null || folder is null || !sessionId.HasValue) return;
+
+        // Copies, so the step's own list keeps no store-assigned file names.
+        var copies = images.Select(i => new ChatImageAttachment(i.Data, i.MediaType)).ToList();
+        EnqueueMessageWrite(async () =>
+        {
+            message.ImageFileNames = await SaveImagesAsync(store, folder, sessionId.Value, copies);
+            await store.AppendMessageAsync(folder, sessionId.Value, message);
         });
     }
 
@@ -2466,13 +2520,18 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         var folder = ActiveFolder;
         var sessionId = ActiveSessionId;
         if (store is null || folder is null || !sessionId.HasValue) return null;
+        return await SaveImagesAsync(store, folder, sessionId.Value, images);
+    }
 
+    private async Task<List<string>?> SaveImagesAsync(
+        ISessionStore store, string folder, int sessionId, IReadOnlyList<ChatImageAttachment> images)
+    {
         var names = new List<string>(images.Count);
         foreach (var image in images)
         {
             try
             {
-                names.Add(await store.SaveImageAsync(folder, sessionId.Value, image));
+                names.Add(await store.SaveImageAsync(folder, sessionId, image));
             }
             catch (Exception ex)
             {
@@ -2598,6 +2657,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try { _activityTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }
+        DisposeConflicts();
 
         // Closing the window kills the CLI, so the row must not go on claiming
         // the session works or waits.

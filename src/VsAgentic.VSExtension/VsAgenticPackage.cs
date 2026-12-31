@@ -641,6 +641,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                 options.UseClaudeMcpServers = optionsPage.UseClaudeMcpServers;
                 options.AddProjectFoldersOutsideSolution = optionsPage.AddProjectFoldersOutsideSolution;
                 options.BackgroundCommandLimit = optionsPage.BackgroundCommandLimit;
+                options.CompactContextAt = optionsPage.CompactContextAt;
                 options.UsagePlan = optionsPage.UsagePlan;
                 options.FiveHourTokenBudget = optionsPage.FiveHourTokenBudget;
                 options.WeeklyTokenBudget = optionsPage.WeeklyTokenBudget;

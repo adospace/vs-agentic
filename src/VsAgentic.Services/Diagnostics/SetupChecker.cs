@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.ClaudeCli;
+using VsAgentic.Services.Configuration;
 
 namespace VsAgentic.Services.Diagnostics;
 
@@ -13,6 +14,9 @@ public sealed class SetupCheckRequest
 {
     /// <summary>Claude CLI Path from Tools → Options, as the next chat will use it.</summary>
     public string? ClaudeCliPath { get; init; }
+
+    /// <summary>Compact context at from Tools → Options; 0 is empty.</summary>
+    public int CompactContextAt { get; init; }
 
     /// <summary>The folder chats start in; its <c>.claude</c> settings are checked.</summary>
     public string? WorkingDirectory { get; init; }
@@ -51,6 +55,10 @@ public static class SetupChecker
         vsagentic.Add(new SetupCheckItem(SetupCheckStatus.Info, "Logs",
             $"`{ClaudeCliProcessHost.HelperLogDirectory}`. Today's files have `{DateTime.Now:yyyyMMdd}` in the name; " +
             "attach them to a bug report."));
+
+        claude.Add(new SetupCheckItem(SetupCheckStatus.Info, "Compact context at",
+            CompactContextWindow.Describe(request.CompactContextAt,
+                Environment.GetEnvironmentVariable(CompactContextWindow.Variable))));
 
         var sections = new List<SetupCheckSection>
         {

@@ -29,11 +29,13 @@ internal static class SetupCheckHost
         // Read here rather than from the chat's own copy: a path fixed in
         // Options after the chat opened is the one to check.
         var cliPath = package.OptionsPage?.ClaudeCliPath;
+        var compactAt = package.OptionsPage?.CompactContextAt ?? 0;
         var environment = DescribeEnvironment();
 
         return await Task.Run(() => SetupChecker.RunAsync(new SetupCheckRequest
         {
             ClaudeCliPath = cliPath,
+            CompactContextAt = compactAt,
             WorkingDirectory = workingDirectory,
             Environment = environment,
             HostItems = new[] { ChatWebView.CheckRuntime() },

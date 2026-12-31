@@ -43,7 +43,7 @@ public sealed class ModelPriceList
     public static readonly IReadOnlyList<string> Families = new[] { "haiku", "sonnet", "opus", "fable" };
 
     /// <summary>Where the default prices come from.</summary>
-    public const string DefaultSource = "Measured from Claude Code 2.1.319 costs, 12. 11. 2026: Haiku 5.5 (up to 100K input tokens), Sonnet 5.5, Opus 5.5, Fable 5.1. Speeds are rough.";
+    public const string DefaultSource = "Measured from Claude Code 2.1.358 costs, 31. 12. 2026: Haiku 5.5 (up to 100K input tokens), Sonnet 5.6, Opus 5.6, Fable 5.2. Speeds are rough.";
 
     // Measured from the cost Claude Code reports per model (modelUsage):
     // a turn that only reads the cache gives the read price, a turn that
@@ -55,7 +55,7 @@ public sealed class ModelPriceList
         new ModelPrice("haiku", 0.10m, 0.50m, 0.01m, 0.20m, 180),
         new ModelPrice("sonnet", 2m, 10m, 0.10m, 4m, 90),
         new ModelPrice("opus", 4m, 20m, 0.20m, 8m, 60),
-        new ModelPrice("fable", 10m, 50m, 0.25m, 20m, 45),
+        new ModelPrice("fable", 8m, 40m, 0.20m, 16m, 45),
     }, DefaultSource);
 
     private readonly Dictionary<string, ModelPrice> _byFamily;

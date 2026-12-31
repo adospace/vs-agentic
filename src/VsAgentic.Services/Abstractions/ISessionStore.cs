@@ -68,4 +68,17 @@ public interface ISessionStore
 
     Task<string?> GetConversationHistoryAsync(string folderPath, int sessionId);
     Task SaveConversationHistoryAsync(string folderPath, int sessionId, string historyJson);
+
+    /// <summary>
+    /// The text left unsent in the session's input box, or null when there is
+    /// none.
+    /// </summary>
+    Task<string?> GetDraftAsync(string folderPath, int sessionId);
+
+    /// <summary>
+    /// Saves the text left unsent in the input box. Null or blank text removes
+    /// the saved draft. Does nothing when the session folder is gone, so a
+    /// late write does not bring back a deleted session.
+    /// </summary>
+    Task SaveDraftAsync(string folderPath, int sessionId, string? text);
 }

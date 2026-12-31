@@ -504,6 +504,54 @@ public class JsonSessionStore : ISessionStore
         await WriteTextAsync(historyPath, historyJson);
     }
 
+    // --- Draft ---
+
+    public async Task<string?> GetDraftAsync(string folderPath, int sessionId)
+    {
+        var path = Path.Combine(GetSessionDir(folderPath, sessionId), "draft.txt");
+        if (!File.Exists(path))
+            return null;
+
+        try
+        {
+            var text = await ReadTextAsync(path);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A draft is a convenience: the session opens without it.
+            return null;
+        }
+    }
+
+    public async Task SaveDraftAsync(string folderPath, int sessionId, string? text)
+    {
+        // The workspace lock, so a write cannot run while the session is
+        // deleted and create its folder again.
+        var semaphore = GetLock(folderPath);
+        await semaphore.WaitAsync();
+        try
+        {
+            var sessionDir = GetSessionDir(folderPath, sessionId);
+            if (!Directory.Exists(sessionDir))
+                return;
+
+            var path = Path.Combine(sessionDir, "draft.txt");
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+                return;
+            }
+
+            await WriteTextAsync(path, text!);
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+    }
+
     // --- Helpers ---
 
     private string GetWorkspacePath(string folderPath)

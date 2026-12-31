@@ -112,6 +112,12 @@ public class VsAgenticOptionsPage : DialogPage
     [DefaultValue(false)]
     public bool AllowRemoteControl { get; set; }
 
+    [Category("Access and connections")]
+    [DisplayName("Give Claude the project folders outside the solution")]
+    [Description("False (default): Claude works in the solution folder. A project the solution includes from another folder, such as ..\\Shared, is outside it: reading there asks first, Accept edits does not cover it, and its CLAUDE.md and skills are not loaded. True: each such project folder is passed to the CLI with --add-dir, so Claude reads there without asking and loads its CLAUDE.md and skills. Turn this on only for solutions you trust: a solution decides where its projects are. Drive roots, network paths, your user profile folder itself and the secret folders in it (.ssh, .aws, .azure, .gnupg and the like) are never added. Applies to sessions started after the change.")]
+    [DefaultValue(false)]
+    public bool AddProjectFoldersOutsideSolution { get; set; }
+
     [Category("Context and limits")]
     [DisplayName("Background command limit")]
     [Description("Most time Claude may give a shell command before the CLI stops it. The CLI treats this extension as an unattended session: it stops a background command (a dev server, a watcher) after 30 minutes unless Claude asks for longer, and allows at most 2 hours. The other values raise that maximum through BASH_MAX_TIMEOUT_MS. The CLI applies the variable to every Bash command, so the maximum for a foreground command rises as well. The default timeouts stay. CliDefault leaves the variable alone. A value already set in the environment Visual Studio started with is kept. Applies to sessions started after the change.")]
@@ -246,6 +252,12 @@ public class VsAgenticOptionsPage : DialogPage
     [Description("Offer the file open in the editor, and the lines selected in it, as a faded chip above the chat input. Nothing is sent until you click the chip; it then goes out with the next message like an attached file. Selected text is sent as well, so unsaved changes reach Claude too.")]
     [DefaultValue(true)]
     public bool SuggestEditorContext { get; set; } = true;
+
+    [Category("Chat links")]
+    [DisplayName("Open HTML files without asking")]
+    [Description("False (default): 'Open with default app' on a link to an .html or .htm file asks first, because a page can run scripts in the browser. True: it opens at once. 'Don't ask again' in that question sets this to True. Only files in the repository open either way.")]
+    [DefaultValue(false)]
+    public bool OpenHtmlWithoutAsking { get; set; }
 
     [Category("Debugger")]
     [DisplayName("Let Claude read the debugger")]

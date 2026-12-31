@@ -40,7 +40,7 @@ namespace VsAgentic.Services.ClaudeCli;
 ///    part of the natural tool execution rather than via a side-channel
 ///    tool_result write.
 /// </summary>
-public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IDisposable
+public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, ISignInExpiry, IDisposable
 {
     private readonly VsAgenticOptions _options;
     private readonly IOutputListener _outputListener;
@@ -189,6 +189,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // Another session's turn can move the plan readings; this session's
         // meters follow. Detached in Dispose: the store outlives every session.
         _planUsage.Changed += RaiseUsageChanged;
+        _signIn.Changed += RaiseSignInExpiryChanged;
+        _signIn.SignInRan += OnSignInRan;
     }
 
     private CliControlChannel NewControlChannel() =>
@@ -3382,6 +3384,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         // from the plan.
         RefreshPlanUsage();
 
+        // Before the turn check: the sign-in belongs to the account.
+        _signIn.ApplyResult(evt);
+
         // Before the turn check: the state can change during a turn (a rate
         // limit starts a cooldown), whoever the result belongs to.
         if (FastModeStatus.Read(evt) is { } fast)
@@ -5031,6 +5036,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     public void Dispose()
     {
         _planUsage.Changed -= RaiseUsageChanged;
+        _signIn.Changed -= RaiseSignInExpiryChanged;
+        _signIn.SignInRan -= OnSignInRan;
         _host.Dispose();
     }
 

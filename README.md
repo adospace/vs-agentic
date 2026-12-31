@@ -131,7 +131,7 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 - **Suggested next prompt.** A few seconds after a turn ends, the empty message box shows a suggested next message in grey. **Tab** takes it, ready to edit or send
 - **Message box.** The box grows with the text up to 10 lines. Drag the grip above it to make it taller; a double-click on the grip fits it to the text again
 - **Long messages** you sent are shortened in the chat, with **Show more** to expand them
-- **Login and updates.** When the CLI is not signed in, a banner offers **Sign in with Claude**. When a newer CLI exists, a banner offers to update it
+- **Login and updates.** When the CLI is not signed in, a banner offers **Sign in with Claude**. From a week before the sign-in ends, a notice says when, and **Sign in** renews it without leaving the conversation (Claude Code 2.1.318 or later reports the date). When a newer CLI exists, a banner offers to update it
 
 ### 📎 Context and Attachments
 - **@ menu** — type `@` to insert a file or folder path, or to attach a commit, the changes of the current branch, or a pull request

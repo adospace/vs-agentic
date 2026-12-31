@@ -11,7 +11,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Text.Json" Version="10.0.3" />
+    <!--
+      This copy ships: the bin folder goes into the zip that the extension
+      runs as its own process. Keep it on a version without known advisories.
+      Unlike the extension's projects, it does not load Visual Studio's copy.
+    -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
     <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
   </ItemGroup>
 

@@ -1,0 +1,8 @@
+{
+  "status": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/vsagentic-gmail.exe", "args": ["status"] },
+  "actions": [
+    { "label": "Sign in to Google", "command": "${CLAUDE_PLUGIN_ROOT}/bin/vsagentic-gmail.exe", "args": ["sign-in"] },
+    { "label": "Sign out", "command": "${CLAUDE_PLUGIN_ROOT}/bin/vsagentic-gmail.exe", "args": ["sign-out"], "revokesAccess": true },
+    { "label": "Open data folder", "command": "${CLAUDE_PLUGIN_ROOT}/bin/vsagentic-gmail.exe", "args": ["open-data-folder"] }
+  ]
+}

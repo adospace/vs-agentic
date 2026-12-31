@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.Mail;
 using VsAgentic.Services.Services;
 
@@ -15,8 +16,29 @@ public static class MailAttachments
 {
     public sealed class Result
     {
-        /// <summary>Paths to attach, emails already converted.</summary>
+        /// <summary>
+        /// Paths to attach, in the order they were given. A converted email is
+        /// here with the path of its Markdown file.
+        /// </summary>
         public List<string> Paths { get; } = new();
+
+        /// <summary>The converted emails, by the path that stands for them in <see cref="Paths"/>.</summary>
+        private readonly Dictionary<string, ChatMailAttachment> _emails = new(StringComparer.OrdinalIgnoreCase);
+
+        internal void Add(ChatMailAttachment email)
+        {
+            Paths.Add(email.SourcePath);
+            _emails[email.SourcePath] = email;
+        }
+
+        /// <summary>
+        /// What to attach: one attachment per email, whatever it carries, and
+        /// the other paths as <see cref="AttachmentReader"/> reads them.
+        /// Decodes images, so it reads the files.
+        /// </summary>
+        public IEnumerable<IChatAttachment> ReadAttachments() =>
+            AttachmentReader.FromPaths(Paths).Select(a =>
+                a.SourcePath is { } path && _emails.TryGetValue(path, out var email) ? email : a);
 
         /// <summary>
         /// Short notes for the chat about what could not be attached, in
@@ -47,7 +69,7 @@ public static class MailAttachments
             }
             try
             {
-                result.Paths.AddRange(MailExport.FromFile(path));
+                result.Add(MailExport.FromFile(path));
             }
             catch (InvalidDataException) when (MimeFile.IsWebPage(path))
             {
@@ -92,7 +114,7 @@ public static class MailAttachments
             {
                 try
                 {
-                    result.Paths.AddRange(MailExport.Write(doc));
+                    result.Add(MailExport.Write(doc));
                     continue;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { }

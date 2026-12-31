@@ -94,7 +94,8 @@ public sealed class MailDocument
     /// </summary>
     /// <param name="attachmentNames">
     /// The names the attachments were saved under, when they differ from
-    /// their own (two attachments called image.png).
+    /// their own (two attachments called image.png). Null when they were not
+    /// saved, as for an email attached to another.
     /// </param>
     public string ToMarkdown(IReadOnlyList<string>? attachmentNames = null)
     {
@@ -108,7 +109,7 @@ public sealed class MailDocument
             AppendHeader(sb, "Date", date.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture));
         var names = attachmentNames ?? Attachments.Select(a => a.FileName).ToList();
         if (names.Count > 0)
-            AppendHeader(sb, "Attachments", string.Join(", ", names) + " (attached as separate files)");
+            AppendHeader(sb, "Attachments", string.Join(", ", names) + (attachmentNames is null ? " (not saved)" : " (files in the same folder as this one)"));
         if (MissingAttachments.Count > 0)
             AppendHeader(sb, "Not included", string.Join(", ", MissingAttachments));
         sb.AppendLine();

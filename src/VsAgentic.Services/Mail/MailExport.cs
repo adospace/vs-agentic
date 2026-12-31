@@ -5,12 +5,13 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using VsAgentic.Services.Abstractions;
 
 namespace VsAgentic.Services.Mail;
 
 /// <summary>
-/// Turns an email into files the chat can attach: the email as Markdown, and
-/// each attachment as the file it is. They go into a fresh folder under
+/// Turns an email into one attachment for the chat: the email as Markdown, and
+/// each of its attachments as the file it is. They go into a fresh folder under
 /// <c>%TEMP%\VsAgentic\mail</c>, so the CLI can read them like any other file.
 /// Folders older than a week are removed when Visual Studio starts and when
 /// an email is exported.
@@ -35,7 +36,7 @@ public static class MailExport
     /// including the web page new Outlook writes when an email is dragged out
     /// of it.
     /// </summary>
-    public static IReadOnlyList<string> FromFile(string path, string? root = null)
+    public static ChatMailAttachment FromFile(string path, string? root = null)
     {
         MailDocument doc;
         if (Path.GetExtension(path).Equals(".msg", StringComparison.OrdinalIgnoreCase))
@@ -51,8 +52,8 @@ public static class MailExport
         return Write(doc, root);
     }
 
-    /// <summary>Writes the email and its attachments. The Markdown file comes first.</summary>
-    public static IReadOnlyList<string> Write(MailDocument doc, string? root = null)
+    /// <summary>Writes the email and its attachments into one new folder.</summary>
+    public static ChatMailAttachment Write(MailDocument doc, string? root = null)
     {
         var folder = NewFolder(root);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -71,9 +72,7 @@ public static class MailExport
         }
 
         File.WriteAllText(mailPath, doc.ToMarkdown(files.Select(Path.GetFileName).ToList()), new UTF8Encoding(false));
-        var paths = new List<string> { mailPath };
-        paths.AddRange(files);
-        return paths;
+        return new ChatMailAttachment(doc.Subject, doc.From, doc.Date, mailPath, files);
     }
 
     /// <summary>

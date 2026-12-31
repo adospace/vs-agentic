@@ -78,10 +78,10 @@ public class MailTests : IDisposable
         Assert.Equal("report.pdf", Assert.Single(doc.Attachments).FileName);
         Assert.Equal(new[] { "notes.txt" }, doc.MissingAttachments);
 
-        var paths = MailExport.Write(doc, Path.Combine(_root, "out"));
-        Assert.EndsWith("Quarterly report.md", paths[0]);
-        Assert.Equal(pdf, File.ReadAllBytes(paths[1]));
-        var markdown = File.ReadAllText(paths[0]);
+        var mail = MailExport.Write(doc, Path.Combine(_root, "out"));
+        Assert.EndsWith("Quarterly report.md", mail.SourcePath);
+        Assert.Equal(pdf, File.ReadAllBytes(Assert.Single(mail.Files)));
+        var markdown = File.ReadAllText(mail.SourcePath);
         Assert.Contains("# Quarterly report", markdown);
         Assert.Contains("report.pdf", markdown);
         Assert.Contains("notes.txt", markdown);
@@ -370,11 +370,56 @@ public class MailTests : IDisposable
         doc.Attachments.Add(new MailAttachmentFile("image.png", new byte[] { 1 }));
         doc.Attachments.Add(new MailAttachmentFile("image.png", new byte[] { 2 }));
 
-        var paths = MailExport.Write(doc, Path.Combine(_root, "out"));
+        var mail = MailExport.Write(doc, Path.Combine(_root, "out"));
 
-        Assert.Equal("Re_ plan_v2_.md", Path.GetFileName(paths[0]));
-        Assert.Equal(new[] { "image.png", "image (2).png" }, paths.Skip(1).Select(Path.GetFileName));
-        Assert.Contains("image (2).png", File.ReadAllText(paths[0]));
+        Assert.Equal("Re_ plan_v2_.md", Path.GetFileName(mail.SourcePath));
+        Assert.Equal(new[] { "image.png", "image (2).png" }, mail.Files.Select(Path.GetFileName));
+        Assert.Contains("image (2).png", File.ReadAllText(mail.SourcePath));
+    }
+
+    [Fact]
+    public void An_email_with_many_pictures_is_one_attachment()
+    {
+        var doc = new MailDocument { Subject = "RE: labels", From = "Ana <ana@example.com>" };
+        for (var i = 1; i <= 70; i++)
+            doc.Attachments.Add(new MailAttachmentFile($"image{i:000}.png", new byte[] { (byte)i }));
+
+        var mail = MailExport.Write(doc, Path.Combine(_root, "out"));
+
+        Assert.Equal("RE: labels", mail.DisplayName);
+        Assert.Equal("70 files", mail.FileCount);
+        Assert.Equal(" (email, 70 files in the same folder)", mail.PromptNote);
+        Assert.All(mail.Files, f => Assert.Equal(Path.GetDirectoryName(mail.SourcePath), Path.GetDirectoryName(f)));
+        Assert.Contains("image070.png (files in the same folder as this one)", File.ReadAllText(mail.SourcePath));
+        Assert.Contains("image015.png", mail.Details);
+        Assert.DoesNotContain("image016.png", mail.Details);
+        Assert.EndsWith("and 55 more", mail.Details);
+    }
+
+    [Fact]
+    public void Two_replies_of_one_thread_show_different_times()
+    {
+        var local = new DateTime(2026, 12, 22, 11, 16, 0, DateTimeKind.Local);
+        var first = new MailDocument { Subject = "RE: labels", Date = new DateTimeOffset(local) };
+        var second = new MailDocument { Subject = "RE: labels", Date = new DateTimeOffset(local.AddMinutes(2)) };
+        second.Attachments.Add(new MailAttachmentFile("image.png", new byte[] { 1 }));
+
+        Assert.Equal("22 Dec 11:16", MailExport.Write(first, Path.Combine(_root, "out")).Summary);
+        var mail = MailExport.Write(second, Path.Combine(_root, "out"));
+        Assert.Equal("22 Dec 11:18 · 1 file", mail.Summary);
+        Assert.Contains("Date: 2026-12-22 11:18", mail.Details);
+    }
+
+    [Fact]
+    public void An_email_without_files_shows_no_count()
+    {
+        var mail = MailExport.Write(new MailDocument(), Path.Combine(_root, "out"));
+
+        Assert.Equal("(no subject)", mail.DisplayName);
+        Assert.Equal("", mail.FileCount);
+        Assert.Equal("", mail.Summary);
+        Assert.Equal(" (email)", mail.PromptNote);
+        Assert.Equal("(no subject)", mail.Details);
     }
 
     private static byte[] Png(int width, int height)

@@ -674,6 +674,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         InitializeSlashCommands();
         InitializePermissionMode(chatService);
         InitializeConflicts();
+        InitializeSignInExpiry(chatService);
     }
 
     // The CLI sends the suggestion a few seconds after the turn ends. A user
@@ -1215,6 +1216,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 ActiveBanner = null;
                 _chatService?.LaunchLogin();
             });
+            SignInBanner = null;
         });
     }
 
@@ -2681,6 +2683,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                 _chatService.TaskProgressSummary -= OnChatServiceTaskProgressSummary;
                 if (_chatService is ISharedInstructions sharedInstructions)
                     sharedInstructions.SharedInstructionsNotLoaded -= OnSharedInstructionsNotLoaded;
+                DetachSignInExpiry();
             }
             // Static: without this, a closed session stays reachable from the catalog.
             ClaudeModelCatalog.ReportedChanged -= OnReportedModelsChanged;

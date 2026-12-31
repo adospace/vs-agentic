@@ -114,16 +114,20 @@ public static class ClaudeSetupFixer
     /// Runs <c>claude auth login</c> in a terminal window. The API key is
     /// cleared, as for the chat, so the sign-in is the one the chat uses.
     /// </summary>
-    public static Task<int> SignInAsync(string cliPath, CancellationToken ct) => RunInTerminalAsync(
+    /// <param name="next">What the window says at the end, after the outcome.</param>
+    public static Task<int> SignInAsync(string cliPath, CancellationToken ct, string next = ChecksAgain) => RunInTerminalAsync(
         "Signing in to Claude Code. Follow the steps in the browser that opens",
         "& " + PsQuote(cliPath) + " auth login",
-        ct);
+        ct,
+        next);
+
+    private const string ChecksAgain = "VsAgentic checks the setup again when this window closes.";
 
     /// <summary>
     /// Shows <paramref name="what"/> and the command, runs it, and keeps the
     /// window open until the user presses Enter, so the outcome can be read.
     /// </summary>
-    private static async Task<int> RunInTerminalAsync(string what, string command, CancellationToken ct)
+    private static async Task<int> RunInTerminalAsync(string what, string command, CancellationToken ct, string next = ChecksAgain)
     {
         var script = new StringBuilder()
             .AppendLine("$Host.UI.RawUI.WindowTitle = 'VsAgentic: " + what.Replace("'", "''") + "'")
@@ -133,8 +137,8 @@ public static class ClaudeSetupFixer
             .AppendLine(command)
             .AppendLine("$code = $LASTEXITCODE; if ($null -eq $code) { $code = 0 }")
             .AppendLine("Write-Host ''")
-            .AppendLine("if ($code -eq 0) { Write-Host 'Done. VsAgentic checks the setup again when this window closes.' -ForegroundColor Green }")
-            .AppendLine("else { Write-Host \"Failed with exit code $code. VsAgentic checks the setup again when this window closes.\" -ForegroundColor Yellow }")
+            .AppendLine("if ($code -eq 0) { Write-Host " + PsQuote("Done. " + next) + " -ForegroundColor Green }")
+            .AppendLine("else { Write-Host (\"Failed with exit code $code. \" + " + PsQuote(next) + ") -ForegroundColor Yellow }")
             .AppendLine("Read-Host 'Press Enter to close this window' | Out-Null")
             .AppendLine("exit $code")
             .ToString();

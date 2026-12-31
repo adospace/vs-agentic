@@ -45,6 +45,7 @@ public sealed class SignInExpiryStore
     private DateTimeOffset? _dismissedExpiry;
     private int _dismissedStage;
     private bool _loaded;
+    private bool _signingIn;
 
     /// <param name="path">File that keeps the dismissal, or null for memory only.</param>
     public SignInExpiryStore(string? path = null)
@@ -109,6 +110,27 @@ public sealed class SignInExpiryStore
         Changed?.Invoke();
     }
 
+    /// <summary>True while the sign-in window is open, whichever chat opened it.</summary>
+    public bool IsSigningIn
+    {
+        get { lock (_gate) return _signingIn; }
+    }
+
+    /// <summary>
+    /// Call before the sign-in window opens, and <see cref="SignInEnded"/> after
+    /// it closes. False when another chat has it open.
+    /// </summary>
+    public bool TryBeginSignIn()
+    {
+        lock (_gate)
+        {
+            if (_signingIn) return false;
+            _signingIn = true;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>
     /// The sign-in window closed. After a success the old date is settled: a
     /// chat whose CLI still reports it does not bring the warning back. Without
@@ -117,9 +139,10 @@ public sealed class SignInExpiryStore
     /// </summary>
     public void SignInEnded(bool succeeded)
     {
-        if (succeeded)
+        lock (_gate)
         {
-            lock (_gate)
+            _signingIn = false;
+            if (succeeded)
             {
                 if (_expiresAt is { } old) SetDismissedLocked(old, 2);
                 _expiresAt = null;

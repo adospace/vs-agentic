@@ -49,10 +49,10 @@ public partial class ChatSessionViewModel
             onDismiss: signIn.DismissSignInWarning);
 
         // Every reply reports the date. The same notice stays as it is, so it
-        // does not flicker, lose the focus or forget that the window is open.
-        if (SignInBanner?.Title == banner.Title && SignInBanner.DetailMessage == banner.DetailMessage) return;
-        banner.IsWorking = SignInBanner?.IsWorking == true;
-        SignInBanner = banner;
+        // does not flicker or lose the focus.
+        if (SignInBanner?.Title != banner.Title || SignInBanner.DetailMessage != banner.DetailMessage)
+            SignInBanner = banner;
+        SignInBanner.IsWorking = signIn.IsSigningIn;
     }
 
     private async Task RenewSignInAsync(ISignInExpiry signIn)
@@ -66,10 +66,5 @@ public partial class ChatSessionViewModel
             _logger.LogError(ex, "Opening the sign-in window failed");
             Dispatch(() => AddNotice($"_Could not open the sign-in window: {ex.Message}_", "sign-in"));
         }
-
-        Dispatch(() =>
-        {
-            if (SignInBanner is { } banner) banner.IsWorking = false;
-        });
     }
 }

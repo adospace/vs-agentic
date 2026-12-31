@@ -32,6 +32,8 @@ public partial class SignInExpiryBannerViewModel : ObservableObject
         var date = end.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
         DetailMessage = ended
             ? $"The expected end was {date}. When it has ended, messages fail until you sign in again."
+            : days <= 3
+            ? $"The expected end is {date}, but it can come at any time now. After that, messages fail until you sign in again."
             : $"The expected end is {date}. It can come up to 3 days earlier. After that, messages fail until you sign in again.";
     }
 
@@ -40,7 +42,7 @@ public partial class SignInExpiryBannerViewModel : ObservableObject
     public string SubText =>
         "Sign in opens a terminal window and your browser. The conversation goes on with the new sign-in from your next message.";
 
-    /// <summary>True while the sign-in window is open.</summary>
+    /// <summary>True while the sign-in window is open, also from another chat.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SignInCommand))]
     private bool _isWorking;
@@ -48,11 +50,7 @@ public partial class SignInExpiryBannerViewModel : ObservableObject
     private bool CanSignIn => !IsWorking;
 
     [RelayCommand(CanExecute = nameof(CanSignIn))]
-    private void SignIn()
-    {
-        IsWorking = true;
-        _onSignIn();
-    }
+    private void SignIn() => _onSignIn();
 
     [RelayCommand]
     private void Dismiss() => _onDismiss();

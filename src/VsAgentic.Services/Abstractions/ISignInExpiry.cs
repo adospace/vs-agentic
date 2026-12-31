@@ -23,12 +23,19 @@ public interface ISignInExpiry
     /// </summary>
     event Action? SignInExpiryChanged;
 
+    /// <summary>
+    /// True while a sign-in started by any chat is open. A change raises
+    /// <see cref="SignInExpiryChanged"/>.
+    /// </summary>
+    bool IsSigningIn { get; }
+
     /// <summary>Hides the warning; it comes back once when the end is close.</summary>
     void DismissSignInWarning();
 
     /// <summary>
     /// Lets the user sign in again and returns when that is over, whether or
-    /// not it succeeded. Open conversations go on with the new sign-in.
+    /// not it succeeded. Open conversations go on with the new sign-in. Does
+    /// nothing while another chat has the sign-in open.
     /// </summary>
     Task RenewSignInAsync(CancellationToken ct = default);
 }

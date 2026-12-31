@@ -100,6 +100,24 @@ public sealed class SignInExpiryStoreTests : IDisposable
     }
 
     [Fact]
+    public void OnlyOneSignInIsOpenAtATime()
+    {
+        var store = Store();
+        var changed = 0;
+        store.Changed += () => changed++;
+
+        Assert.True(store.TryBeginSignIn());
+        Assert.True(store.IsSigningIn);
+        Assert.Equal(1, changed);
+        Assert.False(store.TryBeginSignIn());
+        Assert.Equal(1, changed);
+
+        store.SignInEnded(succeeded: false);
+        Assert.False(store.IsSigningIn);
+        Assert.True(store.TryBeginSignIn());
+    }
+
+    [Fact]
     public void AfterAFailedSignInTheWarningStays()
     {
         var store = Store();

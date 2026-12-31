@@ -10,6 +10,10 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      # The "What's new" list reads the merged pull requests and the issues
+      # they close.
+      issues: read
+      pull-requests: read
       # Trusted publishing: the Marketplace accepts the workflow's OIDC token
       # under the policy on the publisher's page, so no token is stored.
       id-token: write
@@ -137,6 +141,19 @@ jobs:
           }
           $config.Save($configPath)
 
+      # Before the publish step: the Marketplace page shows the list too.
+      - name: Build What's new from the closed issues
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./.github/scripts/build-whats-new.ps1 `
+            -Repository "${{ github.repository }}" `
+            -Tag "${{ github.ref_name }}" `
+            -ReadmePath README.md `
+            -OverviewPath marketplace-overview.md `
+            -ReleaseNotesPath release-notes.md
+
       - name: Publish to VS Marketplace
         shell: pwsh
         env:
@@ -155,7 +172,7 @@ jobs:
             "identity": {
               "internalName": "VsAgentic"
             },
-            "overview": "README.md",
+            "overview": "marketplace-overview.md",
             "publisher": "adospace",
             "repo": "${{ github.server_url }}/${{ github.repository }}"
           }
@@ -171,47 +188,11 @@ jobs:
             -publishManifest $publishManifest `
             @auth
 
-      - name: Generate release notes
-        shell: pwsh
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-
-          # Find the previous tag to generate a changelog.
-          # Use git tag --sort to list tags by version; the current tag is first,
-          # so the second entry is the previous release.
-          $tags = git tag --sort=-v:refname
-          $prevTag = ($tags | Select-Object -Skip 1 -First 1)
-          if ($prevTag) {
-            # git returns one string per line; joined explicitly, because an array
-            # expanded inside the here-string below is joined with spaces.
-            $commits = (git log "$prevTag..HEAD" --pretty=format:"- %s" --no-merges) -join "`n"
-          } else {
-            $commits = "- Initial release"
-          }
-
-          # Build the full release body
-          $body = @"
-          ## VsAgentic v$version
-
-          ### Changes
-
-          $commits
-
-          ### Links
-
-          - [Install from VS Marketplace](https://marketplace.visualstudio.com/items?itemName=adospace.VsAgentic)
-
-          > **Note:** If you see a persistent update banner after upgrading, uninstall the extension, restart Visual Studio, and reinstall from the Marketplace.
-          "@
-
-          $body | Set-Content "release-notes.txt" -Encoding utf8
-          Write-Host $body
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
           files: ${{ steps.vsix.outputs.asset }}
-          body_path: release-notes.txt
+          body_path: release-notes.md
           draft: false
           prerelease: false
         env:

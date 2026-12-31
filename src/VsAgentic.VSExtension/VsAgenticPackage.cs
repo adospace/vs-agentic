@@ -39,7 +39,7 @@ namespace VsAgentic.VSExtension;
 [ProvideToolWindow(typeof(SessionListToolWindow), Style = VsDockStyle.Tabbed, Window = EnvDTE.Constants.vsWindowKindSolutionExplorer)]
 [ProvideToolWindow(typeof(ChatSessionToolWindow), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true)]
 [Guid("c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f")]
-public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
+public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolutionEvents7
 {
     private static VsAgenticPackage? _instance;
 
@@ -64,6 +64,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     private ErrorListReader? _errorList;
     private ReviewFindingsTable? _reviewFindings;
     private ExternalAgentHost? _externalAgents;
+    private SolutionFolderTracker? _solutionFolders;
 
     // For "Add to VsAgentic Chat" and "Fix in VsAgentic Chat": the open chat
     // windows, the one the user was in last, and what waits for a window
@@ -176,6 +177,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         _sessionListViewModel = new SessionListViewModel();
         _sessionListViewModel.ConfirmDelete = ConfirmSessionDelete;
+        _sessionListViewModel.GetOpenSessions = () => _chatWindows.Values
+            .Select(w => (w.ChatControl.DataContext as ChatSessionViewModel)?.SessionInfo)
+            .OfType<SessionInfo>()
+            .ToList();
 
         // Initialize persistence and load saved sessions
         await InitializeSessionPersistenceAsync();
@@ -198,6 +203,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
         // Listen for clicks and menu picks on file links in rendered markdown
         ChatWebView.FileLinkRequested += OnFileLinkRequested;
+        ChatWebView.FileNameResolver = ResolveFileNamesAsync;
+        ChatWebView.FileLinkInfoProvider = DescribeFileLinkAsync;
 
         // Emails dropped into a chat are exported to %TEMP%; remove those
         // older than a week now, not only at the next export.
@@ -281,6 +288,15 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (await GetServiceAsync(typeof(SVsSolution)) is IVsSolution solutionService)
         {
             solutionService.AdviseSolutionEvents(this, out _solutionEventsCookie);
+
+            // A solution opened before the package loaded raises no event.
+            _solutionFolders = new SolutionFolderTracker(solutionService, JoinableTaskFactory);
+            _solutionFolders.ScheduleRefresh();
+
+            // A solution or folder that opened since the folder was read above
+            // raised its event before anyone listened.
+            if (GetSolutionDirectory() is { } openDirectory)
+                await SwitchWorkspaceAsync(openDirectory);
         }
 
         Initialized?.Invoke();
@@ -453,7 +469,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             solution.GetSolutionInfo(out _, out string solutionFile, out _);
             if (!string.IsNullOrEmpty(solutionFile))
-                return Path.GetFileNameWithoutExtension(solutionFile);
+            {
+                // With Open Folder this is the folder itself, whose name can
+                // have a dot in it.
+                return Directory.Exists(solutionFile)
+                    ? new DirectoryInfo(solutionFile).Name
+                    : Path.GetFileNameWithoutExtension(solutionFile);
+            }
         }
         return null;
     }
@@ -626,6 +648,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // chat closes, and the chat's findings leave the Error List with it.
         if (_reviewFindings is { } reviewFindings)
             services.AddSingleton<IIdeContextProvider>(_ => new ReviewIdeContextProvider(reviewFindings, workingDir));
+        if (_solutionFolders is not null)
+            services.AddSingleton<IWorkspaceFolders>(_solutionFolders);
         services.AddVsAgenticServices(options =>
         {
             options.WorkingDirectory = workingDir;
@@ -641,6 +665,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                 options.CommitAttributionText = optionsPage.CommitAttributionText;
                 options.PullRequestAttributionText = optionsPage.PullRequestAttributionText;
                 options.UseClaudeMcpServers = optionsPage.UseClaudeMcpServers;
+                options.AddProjectFoldersOutsideSolution = optionsPage.AddProjectFoldersOutsideSolution;
                 options.BackgroundCommandLimit = optionsPage.BackgroundCommandLimit;
                 options.UsagePlan = optionsPage.UsagePlan;
                 options.FiveHourTokenBudget = optionsPage.FiveHourTokenBudget;
@@ -1005,12 +1030,28 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         // Slow path: create a new tool window + WebView2 + restore messages.
         // Serialize with a gate so we never create multiple windows concurrently
         // (concurrent WebView2 init deadlocks the UI thread).
-        // Use WaitAsync(0) to drop rapid clicks rather than queue them up.
-        if (!await _openSessionGate.WaitAsync(0))
+        // Use WaitAsync(0) to drop rapid clicks rather than queue them up. A new
+        // session waits: dropped, it would stay in the list without a window.
+        if (session.IsActive)
+            await _openSessionGate.WaitAsync(_instance.DisposalToken);
+        else if (!await _openSessionGate.WaitAsync(0))
             return;
 
         try
         {
+            // The chat this call waited for may have been this one.
+            if (_instance._sessionWindowMap.ContainsKey(session.Id)) return;
+
+            // The list moved on to another folder, so this session is no longer
+            // in it, and a chat opened now would work in the wrong folder. A new
+            // session goes along to the folder the list shows now.
+            if (session.FolderPath is { } folder
+                && !string.Equals(folder, _instance._solutionDirectory, StringComparison.OrdinalIgnoreCase)
+                && !(session.IsActive
+                    && _instance._sessionListViewModel is { } sessions
+                    && await sessions.MoveNewSessionAsync(session)))
+                return;
+
             var windowId = _instance._nextWindowId++;
             _instance._sessionWindowMap[session.Id] = windowId;
 
@@ -1049,9 +1090,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                     };
 
                     // Enable persistence on the view model
-                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && _instance._solutionDirectory is not null)
+                    if (session.PersistedId.HasValue && _instance._sessionStore is not null && session.FolderPath is not null)
                     {
-                        viewModel.EnablePersistence(_instance._sessionStore, _instance._solutionDirectory, session.PersistedId.Value);
+                        viewModel.EnablePersistence(_instance._sessionStore, session.FolderPath, session.PersistedId.Value);
 
                         // Restore messages from a previously saved session
                         if (!session.IsActive)
@@ -1164,53 +1205,98 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     /// <summary>
     /// Switches the session list to a new workspace directory.
     /// Closes idle chat windows and keeps busy (waiting for AI) ones open.
+    /// A new chat without messages moves to the solution that opens: the user
+    /// started it while Visual Studio was still loading that solution.
     /// </summary>
     private async Task SwitchWorkspaceAsync(string newSolutionDirectory)
     {
         if (_sessionStore is null || _sessionListViewModel is null) return;
-        if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
 
         await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-        // Close idle chat windows, keep busy ones
-        var sessionsToClose = new List<string>();
-        foreach (var kvp in _sessionWindowMap)
+        var chatsToMove = new List<(SessionInfo Session, UnsentInput Input, bool HadFocus)>();
+
+        // A chat window that is opening now is finished first. Its session belongs
+        // to the current folder, and the window is then closed like the others.
+        await _openSessionGate.WaitAsync(DisposalToken);
+        try
         {
-            var window = FindToolWindow(typeof(ChatSessionToolWindow), kvp.Value, false);
-            if (window is ChatSessionToolWindow chatWindow
-                && chatWindow.ChatControl.DataContext is ChatSessionViewModel vm
-                && vm.IsBusy)
+            if (string.Equals(_solutionDirectory, newSolutionDirectory, StringComparison.OrdinalIgnoreCase)) return;
+
+            var noSolutionYet = string.Equals(
+                _solutionDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                StringComparison.OrdinalIgnoreCase);
+
+            // Close idle chat windows, keep busy ones
+            var sessionsToClose = new List<string>();
+            // A copy: a window that closes removes itself from the map.
+            foreach (var kvp in _sessionWindowMap.ToList())
             {
-                // Session is busy (waiting for AI response) — keep it open
-                continue;
+                var window = FindToolWindow(typeof(ChatSessionToolWindow), kvp.Value, false);
+                if (window is ChatSessionToolWindow chatWindow
+                    && chatWindow.ChatControl.DataContext is ChatSessionViewModel vm
+                    && vm.IsBusy)
+                {
+                    // Session is busy (waiting for AI response) — keep it open
+                    continue;
+                }
+
+                if (noSolutionYet
+                    && window is ChatSessionToolWindow { ChatControl: { DataContext: ChatSessionViewModel idle } control }
+                    && idle.SessionInfo is { HasCustomTitle: false, IsPinned: false, IsArchived: false } session
+                    && idle.GetUnsentInputOfNewChat() is { } input)
+                {
+                    chatsToMove.Add((session, input, control.IsKeyboardFocusWithin));
+                }
+
+                // Idle session — close the window
+                if (window?.Frame is IVsWindowFrame frame)
+                {
+                    frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+                }
+                sessionsToClose.Add(kvp.Key);
             }
 
-            // Idle session — close the window
-            if (window?.Frame is IVsWindowFrame frame)
+            foreach (var id in sessionsToClose)
             {
-                frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+                _sessionWindowMap.Remove(id);
             }
-            sessionsToClose.Add(kvp.Key);
-        }
 
-        foreach (var id in sessionsToClose)
+            // Switch to the new workspace
+            _solutionDirectory = newSolutionDirectory;
+
+            // Together with the directory, so a new session is created here from
+            // now on, and a chat that waits for the gate finds both changed.
+            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
+        }
+        finally
         {
-            _sessionWindowMap.Remove(id);
+            _openSessionGate.Release();
         }
-
-        // Switch to the new workspace
-        _solutionDirectory = newSolutionDirectory;
 
         try
         {
-            await _sessionStore.EnsureWorkspaceAsync(_solutionDirectory);
+            await _sessionStore.EnsureWorkspaceAsync(newSolutionDirectory);
+
+            // Before the clean-up, so the sessions of the old folder do not stay
+            // in the list while it runs.
+            await _sessionListViewModel.LoadSessionsAsync();
+
+            foreach (var (session, input, hadFocus) in chatsToMove)
+            {
+                if (!await _sessionListViewModel.MoveNewSessionAsync(session)) continue;
+
+                await OpenOrActivateSessionAsync(session);
+                if (_chatWindows.TryGetValue(session.Id, out var moved))
+                    moved.ChatControl.SetUnsentInput(input, hadFocus);
+            }
 
             // The clean-up at start-up only covered the folder known when the
             // package loaded. That is the user profile when the package loads
             // before the solution, which is the usual order.
             await PurgeOldSessionsAsync();
 
-            _sessionListViewModel.Initialize(_sessionStore, _solutionDirectory);
             await _sessionListViewModel.LoadSessionsAsync();
         }
         catch (Exception ex)
@@ -1223,6 +1309,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
     int IVsSolutionEvents.OnAfterOpenSolution(object pUnkReserved, int fNewSolution)
     {
+        _solutionFolders?.ScheduleRefresh();
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -1238,6 +1325,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
     int IVsSolutionEvents.OnAfterCloseSolution(object pUnkReserved)
     {
         _externalAgents?.SetFolder(null);
+        _solutionFolders?.Clear();
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
             var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -1246,13 +1334,54 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }
 
-    int IVsSolutionEvents.OnAfterOpenProject(IVsHierarchy pHierarchy, int fAdded) => Microsoft.VisualStudio.VSConstants.S_OK;
+    // Projects added, removed, loaded or unloaded change the folders a chat
+    // starts with. The list is built again once VS is idle, after the change.
+    int IVsSolutionEvents.OnAfterOpenProject(IVsHierarchy pHierarchy, int fAdded) => RefreshSolutionFolders();
     int IVsSolutionEvents.OnQueryCloseProject(IVsHierarchy pHierarchy, int fRemoving, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
-    int IVsSolutionEvents.OnBeforeCloseProject(IVsHierarchy pHierarchy, int fRemoved) => Microsoft.VisualStudio.VSConstants.S_OK;
-    int IVsSolutionEvents.OnAfterLoadProject(IVsHierarchy pStubHierarchy, IVsHierarchy pRealHierarchy) => Microsoft.VisualStudio.VSConstants.S_OK;
+    int IVsSolutionEvents.OnBeforeCloseProject(IVsHierarchy pHierarchy, int fRemoved) => RefreshSolutionFolders();
+    int IVsSolutionEvents.OnAfterLoadProject(IVsHierarchy pStubHierarchy, IVsHierarchy pRealHierarchy) => RefreshSolutionFolders();
     int IVsSolutionEvents.OnQueryUnloadProject(IVsHierarchy pRealHierarchy, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
-    int IVsSolutionEvents.OnBeforeUnloadProject(IVsHierarchy pRealHierarchy, IVsHierarchy pStubHierarchy) => Microsoft.VisualStudio.VSConstants.S_OK;
+    int IVsSolutionEvents.OnBeforeUnloadProject(IVsHierarchy pRealHierarchy, IVsHierarchy pStubHierarchy) => RefreshSolutionFolders();
+
+    private int RefreshSolutionFolders()
+    {
+        _solutionFolders?.ScheduleRefresh();
+        return Microsoft.VisualStudio.VSConstants.S_OK;
+    }
     int IVsSolutionEvents.OnQueryCloseSolution(object pUnkReserved, ref int pfCancel) => Microsoft.VisualStudio.VSConstants.S_OK;
+
+    // --- IVsSolutionEvents7 implementation ---
+
+    // A folder opened with Open Folder is the workspace, like the folder of a
+    // solution. Visual Studio reports it here and not as an opened solution.
+    void IVsSolutionEvents7.OnAfterOpenFolder(string folderPath)
+    {
+        _solutionFolders?.ScheduleRefresh();
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            // The solution service writes the folder with a trailing backslash.
+            // Its form is preferred, so one folder does not get two session lists.
+            var newDir = GetSolutionDirectory()
+                ?? folderPath.TrimEnd('\\', '/') + "\\";
+            await SwitchWorkspaceAsync(newDir);
+        });
+    }
+
+    void IVsSolutionEvents7.OnBeforeCloseFolder(string folderPath) { }
+    void IVsSolutionEvents7.OnQueryCloseFolder(string folderPath, ref int pfCancel) { }
+
+    void IVsSolutionEvents7.OnAfterCloseFolder(string folderPath)
+    {
+        _solutionFolders?.Clear();
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            await SwitchWorkspaceAsync(fallback);
+        });
+    }
+
+    void IVsSolutionEvents7.OnAfterLoadAllDeferredProjects() { }
 
     private void OnFileLinkRequested(string rawPath, FileLinkAction action)
     {
@@ -1260,25 +1389,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
 
-            // Parse optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+            var filePath = ParseLinkPath(rawPath, out var lineMatch);
             int line = 0;
-            var lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
-            var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
-
-            // A markdown link can carry a file URI or percent-encoded characters
-            if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-                && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
-                filePath = fileUri.LocalPath;
-            else
-                filePath = Uri.UnescapeDataString(filePath);
-
-            // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
-            var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
-            if (msysMatch.Success)
-                filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
-
-            // Normalize forward slashes
-            filePath = filePath.Replace('/', '\\');
 
             var resolved = ResolveLinkedPath(filePath);
             if (resolved is null)
@@ -1309,6 +1421,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
                         OpenDocumentAtLine(resolved, line);
                         break;
 
+                    case FileLinkAction.OpenWithDefaultApp:
+                        OpenWithDefaultApp(resolved);
+                        break;
+
                     case FileLinkAction.CopyPath:
                         Clipboard.SetText(resolved);
                         SetStatusBarText($"VsAgentic: Copied {resolved}");
@@ -1316,6 +1432,30 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
                     case FileLinkAction.ShowInExplorer:
                         StartExplorer($"/select,\"{resolved}\"");
+                        break;
+
+                    case FileLinkAction.CopyContents when WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved):
+                        // The link comes from Claude's reply. Copying a key or
+                        // a credentials file would put it in the clipboard
+                        // history and the next paste.
+                        SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: only files in the repository are copied");
+                        break;
+
+                    case FileLinkAction.CopyContents:
+                        var text = File.Exists(resolved) ? FileOpening.ReadText(resolved) : null;
+                        if (text is null)
+                        {
+                            var problem = File.Exists(resolved) ? FileOpening.TextProblem(resolved) ?? "cannot be read" : "folder";
+                            SetStatusBarText($"VsAgentic: Not copying {Path.GetFileName(resolved)}: {problem}");
+                            break;
+                        }
+                        if (text.Length == 0)
+                        {
+                            SetStatusBarText($"VsAgentic: {Path.GetFileName(resolved)} is empty");
+                            break;
+                        }
+                        Clipboard.SetText(text);
+                        SetStatusBarText($"VsAgentic: Copied the contents of {Path.GetFileName(resolved)}");
                         break;
                 }
             }
@@ -1378,6 +1518,184 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
 
     private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
+    /// <summary>
+    /// Opens a linked file in the program Windows uses for its type. The link
+    /// comes from Claude's reply, so only files in the repository (or the
+    /// solution folder) open, a plain document opens at once, anything else
+    /// is confirmed with its full path and program first, and a program or a
+    /// script never runs. The user can turn the question off for web pages.
+    /// </summary>
+    private void OpenWithDefaultApp(string resolved)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var name = Path.GetFileName(resolved.TrimEnd('\\'));
+
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: only files in the repository open in their app");
+            return;
+        }
+
+        if (Directory.Exists(resolved))
+        {
+            StartExplorer($"\"{resolved}\"");
+            return;
+        }
+
+        var decision = LinkedFileSafety.Classify(resolved);
+        if (decision == DefaultAppDecision.Refuse)
+        {
+            SetStatusBarText($"VsAgentic: Not opening {name}: it would run as a program");
+            return;
+        }
+
+        var isWebPage = LinkedFileSafety.IsWebPage(resolved);
+        var options = isWebPage ? GetDialogPage(typeof(VsAgenticOptionsPage)) as VsAgenticOptionsPage : null;
+        if (decision == DefaultAppDecision.Confirm && options is not { OpenHtmlWithoutAsking: true })
+        {
+            if (FileOpening.DefaultApp(Path.GetExtension(resolved)) is not { } program)
+            {
+                SetStatusBarText($"VsAgentic: Not opening {name}: no program is set for this file type");
+                return;
+            }
+
+            var question = $"Open {name} with {program.Name}?";
+            var details = $"{resolved}\n\nProgram: {program.Name}" +
+                (program.Executable is { } exe ? $"\n{exe}" : "");
+
+            if (options is not null)
+            {
+                var dialog = new OpenWebPageDialog(question, details +
+                    "\n\nThe link comes from Claude's reply. A web page can run scripts in the browser.");
+                if (dialog.ShowModal() != true) return;
+                if (dialog.DontAskAgain)
+                {
+                    options.OpenHtmlWithoutAsking = true;
+                    try { options.SaveSettingsToStorage(); } catch { /* kept for this run even if saving fails */ }
+                }
+            }
+            else
+            {
+                var answer = VsShellUtilities.ShowMessageBox(
+                    this,
+                    details +
+                    "\n\nThe link comes from Claude's reply. This file type is not a plain document, " +
+                    "and the program may do more than show it.",
+                    question,
+                    OLEMSGICON.OLEMSGICON_WARNING,
+                    OLEMSGBUTTON.OLEMSGBUTTON_YESNO,
+                    // Not opening is the safe answer, so it is the one Enter picks.
+                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND);
+                if (answer != (int)Microsoft.VisualStudio.VSConstants.MessageBoxResult.IDYES) return;
+            }
+        }
+
+        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }))
+        {
+        }
+    }
+
+    /// <summary>
+    /// The folder chat links may act on beyond opening in the editor: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// None while no solution is open (the chats then work in the user
+    /// profile; a folder opened with Open Folder has no solution folder
+    /// either), and none when the folder would be the profile, contain it or
+    /// be a drive root (see <see cref="LinkedFileSafety.Boundary"/>).
+    /// </summary>
+    private string? WorkspaceRoot() =>
+        LinkedFileSafety.Boundary(_solutionDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    /// <summary>
+    /// Turns the path of a chat link into a Windows path: drops a ":line"
+    /// suffix (returned in <paramref name="lineMatch"/>), reads a file URI or
+    /// percent-encoding, and converts an MSYS path ("/c/foo") and forward
+    /// slashes.
+    /// </summary>
+    private static string ParseLinkPath(string rawPath, out Match lineMatch)
+    {
+        // Optional :line suffix (e.g. "file.cs:42" or "file.cs:42-51")
+        lineMatch = Regex.Match(rawPath, @":(\d+)(?:-\d+)?$");
+        var filePath = lineMatch.Success ? rawPath.Substring(0, lineMatch.Index) : rawPath;
+
+        // A markdown link can carry a file URI or percent-encoded characters
+        if (filePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(filePath, UriKind.Absolute, out var fileUri))
+            filePath = fileUri.LocalPath;
+        else
+            filePath = Uri.UnescapeDataString(filePath);
+
+        // Convert MSYS/Git-Bash style paths ("/c/foo/bar") to Windows form ("c:\foo\bar")
+        var msysMatch = Regex.Match(filePath, @"^/([A-Za-z])/");
+        if (msysMatch.Success)
+            filePath = msysMatch.Groups[1].Value + ":/" + filePath.Substring(3);
+
+        return filePath.Replace('/', '\\');
+    }
+
+    /// <summary>Program icons by executable, as PNG data URIs; "" when there is none.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AppIcons =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What the file link menu offers for a link: the program the file opens
+    /// in, with its icon, and whether the file is text to copy. Runs off the
+    /// UI thread; the menu is already open and fills this in when it comes.
+    /// </summary>
+    private Task<FileLinkInfo?> DescribeFileLinkAsync(string rawPath) => Task.Run<FileLinkInfo?>(() =>
+    {
+        var resolved = ResolveLinkedPath(ParseLinkPath(rawPath, out _));
+        if (resolved is null) return new FileLinkInfo(false, null, null, false, "file not found");
+
+        // Nothing is read from a file outside the repository: not its type's
+        // program, not whether it is text.
+        if (WorkspaceRoot() is not { } root || !LinkedFileSafety.IsInside(root, resolved))
+            return new FileLinkInfo(true, null, null, false, null, OutsideWorkspace: true);
+
+        if (Directory.Exists(resolved)) return new FileLinkInfo(true, "File Explorer", null, false, "folder");
+
+        var isProgram = LinkedFileSafety.Classify(resolved) == DefaultAppDecision.Refuse;
+        string? name = null, icon = null;
+        if (!isProgram && FileOpening.DefaultApp(Path.GetExtension(resolved)) is { } app)
+        {
+            name = app.Name;
+            if (app.Executable is { } exe)
+                icon = AppIcons.GetOrAdd(exe, IconDataUri);
+        }
+        return new FileLinkInfo(true, name, string.IsNullOrEmpty(icon) ? null : icon, isProgram, FileOpening.TextProblem(resolved));
+    });
+
+    private static string IconDataUri(string executable)
+    {
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(executable);
+            if (icon is null) return "";
+            using var bitmap = icon.ToBitmap();
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            return "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Looks up file names the model wrote without a folder. The search runs
+    /// where <see cref="ResolveLinkedPath"/> looks for a relative path: the
+    /// repository the solution sits in, or the solution folder outside one.
+    /// It runs off the UI thread, since a large repository takes a while.
+    /// </summary>
+    private Task<IReadOnlyDictionary<string, string>> ResolveFileNamesAsync(IReadOnlyList<string> names)
+    {
+        if (WorkspaceRoot() is not { } root)
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+
+        return Task.Run(() => FileNameSearch.Find(names, root));
+    }
+
     private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo start)
     {
         for (var dir = start; dir is not null; dir = dir.Parent)
@@ -1426,6 +1744,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents
         if (disposing)
         {
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
+            ChatWebView.FileNameResolver = null;
+            ChatWebView.FileLinkInfoProvider = null;
 
             _externalAgents?.Dispose();
             _externalAgents = null;

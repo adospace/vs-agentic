@@ -27,6 +27,8 @@ public static class ConflictResolutionRequest
         sb.AppendLine("2. Edit the file in the working folder so that it keeps what both sides meant, and remove every conflict marker. Keep the rest of the file as it is.");
         sb.AppendLine("3. When only one side has the file (deleted by us or them, added by us or them), do not delete it. If it has conflict markers (both sides renamed it and changed the same lines), edit it as in step 2; otherwise do not edit it. Recommend keeping it or deleting it, and say why.");
         sb.AppendLine("4. When a file is missing from the working folder, do not recreate it. Say whether it should be deleted or restored, and why.");
+        if (state.Open.Any(f => f.IsBinary))
+            sb.AppendLine("5. A binary file cannot be merged by editing it. Leave it as it is, and say which side to keep and why.");
         sb.AppendLine();
         sb.AppendLine("Do not stage or finish anything unless I ask: no `git add`, `git rm`, `git commit`, `git reset`, `git stash`, and no `--continue`, `--skip` or `--abort`. Do not replace a file with one side either: no `git checkout --ours`/`--theirs`, `git checkout -- <path>` or `git restore`, which throw away the other side and my uncommitted edits. I review your changes and mark the files as resolved myself, in Visual Studio; do not give me git commands for that.");
         sb.AppendLine();
@@ -43,6 +45,7 @@ public static class ConflictResolutionRequest
 
     private static string Describe(GitConflictFile file) =>
         file.IsMissing ? file.Kind + ", missing from the working folder"
+        : file.IsBinary ? file.Kind + ", binary"
         : file.IsKeepOrDeleteConflict && file.HasMarkers ? file.Kind + ", has conflict markers"
         : file.Kind;
 

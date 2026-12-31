@@ -20,17 +20,8 @@ namespace VsAgentic.UI.ViewModels;
 /// </summary>
 public partial class ChatSessionViewModel
 {
-    // Git rewrites several files in a row; one reading after the last is enough.
-    private static readonly TimeSpan ConflictReadDelay = TimeSpan.FromMilliseconds(500);
-
     /// <summary>The agent's name in the notice.</summary>
     private const string ConflictsAgentName = "Claude";
-
-    // The files in the Git folder that change when conflicts come or go.
-    private static readonly string[] ConflictTriggerNames =
-    {
-        "index", "HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply",
-    };
 
     /// <summary>
     /// The conflicts notice. Shown beside <see cref="ActiveBanner"/>, not in
@@ -39,10 +30,10 @@ public partial class ChatSessionViewModel
     [ObservableProperty]
     private ConflictBannerViewModel? _conflictBanner;
 
-    private FileSystemWatcher? _gitWatcher;
-    private Timer? _conflictReadTimer;
+    // This chat's place in the watch of its repository, which every chat in
+    // the repository shares: one watcher and one reading per change.
+    private GitConflictWatch.Subscription? _conflictWatch;
     private readonly CancellationTokenSource _conflictCts = new();
-    private int _conflictReadVersion;
 
     // The conflicts the user dismissed. The notice stays away until they change.
     private string? _dismissedConflicts;
@@ -54,7 +45,6 @@ public partial class ChatSessionViewModel
     private void InitializeConflicts()
     {
         if (string.IsNullOrWhiteSpace(WorkingDirectory)) return;
-        _conflictReadTimer = new Timer(_ => _ = ReadConflictsAsync(), null, Timeout.Infinite, Timeout.Infinite);
         _ = StartConflictWatchAsync();
     }
 
@@ -62,84 +52,47 @@ public partial class ChatSessionViewModel
     {
         try
         {
-            var repo = await GitConflicts.FindRepositoryAsync(WorkingDirectory, _conflictCts.Token).ConfigureAwait(false);
-            if (repo is null || _conflictCts.IsCancellationRequested) return;
-
-            var watcher = new FileSystemWatcher(repo.Value.GitDir)
-            {
-                IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
-            };
-            watcher.Changed += OnGitFolderChanged;
-            watcher.Created += OnGitFolderChanged;
-            watcher.Deleted += OnGitFolderChanged;
-            watcher.Renamed += OnGitFolderChanged;
-            watcher.Error += (_, _) => ScheduleConflictRead();
-            watcher.EnableRaisingEvents = true;
-            _gitWatcher = watcher;
+            var watch = await GitConflictWatch.SubscribeAsync(WorkingDirectory, OnConflictReading, _conflictCts.Token).ConfigureAwait(false);
+            if (watch is null) return;
 
             // The session closed while git was still answering.
             if (_conflictCts.IsCancellationRequested)
             {
-                watcher.Dispose();
+                watch.Dispose();
                 return;
             }
-
-            await ReadConflictsAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Watching the Git folder of {Folder} failed", WorkingDirectory);
+            _conflictWatch = watch;
         }
         catch (OperationCanceledException)
         {
-        }
-    }
-
-    private void OnGitFolderChanged(object sender, FileSystemEventArgs e)
-    {
-        foreach (var name in ConflictTriggerNames)
-        {
-            if (string.Equals(e.Name, name, StringComparison.Ordinal))
-            {
-                ScheduleConflictRead();
-                return;
-            }
-        }
-    }
-
-    /// <summary>Reads the conflicts again after a short pause; later calls move the pause.</summary>
-    private void ScheduleConflictRead()
-    {
-        try { _conflictReadTimer?.Change(ConflictReadDelay, Timeout.InfiniteTimeSpan); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private async Task ReadConflictsAsync()
-    {
-        var version = Interlocked.Increment(ref _conflictReadVersion);
-        GitConflictState? state;
-        try
-        {
-            state = await GitConflicts.ReadAsync(WorkingDirectory, _conflictCts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Reading the Git conflicts in {Folder} failed", WorkingDirectory);
+            _logger.LogWarning(ex, "Watching the Git folder of {Folder} failed", WorkingDirectory);
+        }
+    }
+
+    private void OnConflictReading(GitConflictReading reading)
+    {
+        if (reading.Error is { } error)
+        {
+            // Not a sign the conflicts are gone: the notice stays as it is.
+            _logger.LogWarning(error, "Reading the Git conflicts in {Folder} failed", WorkingDirectory);
             return;
         }
 
         Dispatch(() =>
         {
-            // A later reading has started; it decides.
-            if (version != Volatile.Read(ref _conflictReadVersion) || _conflictCts.IsCancellationRequested) return;
-            ApplyConflicts(state);
+            if (_conflictCts.IsCancellationRequested) return;
+            ApplyConflicts(reading.State);
         });
     }
+
+    /// <summary>
+    /// Reads the conflicts again after a short pause, for every chat in the
+    /// repository; later calls move the pause.
+    /// </summary>
+    private void ScheduleConflictRead() => _conflictWatch?.Refresh();
 
     private void ApplyConflicts(GitConflictState? state)
     {
@@ -287,9 +240,8 @@ public partial class ChatSessionViewModel
     private void DisposeConflicts()
     {
         try { _conflictCts.Cancel(); } catch { }
-        try { _gitWatcher?.Dispose(); } catch { }
-        try { _conflictReadTimer?.Dispose(); } catch { }
-        _gitWatcher = null;
-        _conflictReadTimer = null;
+        // The watch ends with the last chat in the repository.
+        try { _conflictWatch?.Dispose(); } catch { }
+        _conflictWatch = null;
     }
 }

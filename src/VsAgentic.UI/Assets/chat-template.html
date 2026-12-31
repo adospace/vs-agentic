@@ -3874,6 +3874,9 @@ function showCtxMenu(e, items) {
     }
     _ctxMenu.innerHTML = '';
     _ctxMenuItems = {};
+    // An answer about a file that is still on its way belongs to the menu
+    // before this one, also when this one asks nothing.
+    _fileLinkRequest++;
     items.forEach(function(item) {
         if (item.separator) {
             // Only between two groups: not first, and not twice in a row.

@@ -178,6 +178,9 @@ public partial class SessionListViewModel : ObservableObject
 
     public ICollectionView FilteredSessions { get; }
 
+    /// <summary>The sessions of the other Visual Studio instances.</summary>
+    public OtherSolutionsViewModel OtherSolutions { get; } = new();
+
     [ObservableProperty]
     private SessionInfo? _selectedSession;
 

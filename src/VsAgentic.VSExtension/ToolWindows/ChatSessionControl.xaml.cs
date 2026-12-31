@@ -872,6 +872,18 @@ public partial class ChatSessionControl : UserControl
     }
 
     /// <summary>
+    /// The new chat of a handoff: takes the old chat's model and sends the
+    /// handoff note as its first message.
+    /// </summary>
+    public Task StartFromHandoffAsync(HandoffChatRequest request)
+    {
+        if (DataContext is not ChatSessionViewModel vm)
+            throw new InvalidOperationException("The new chat is not ready.");
+
+        return vm.StartFromHandoffAsync(request);
+    }
+
+    /// <summary>
     /// Puts the unsent input of another chat into this one, with the caret at
     /// the end of the text.
     /// </summary>

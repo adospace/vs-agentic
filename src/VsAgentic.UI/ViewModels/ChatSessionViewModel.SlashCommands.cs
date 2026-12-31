@@ -120,6 +120,12 @@ public partial class ChatSessionViewModel
             && SideQuestionMenuRow() is { } btw)
             options.Insert(options.FindLastIndex(o => o.Group == SlashCommandOption.CommandsGroup) + 1, btw);
 
+        // /handoff is VsAgentic's own as well; it needs the CLI's side questions.
+        if (HasReportedSlashCommands
+            && !options.Any(o => string.Equals(o.Name, ChatHandoff.CommandName, StringComparison.OrdinalIgnoreCase))
+            && HandoffMenuRow() is { } handoff)
+            options.Insert(options.FindLastIndex(o => o.Group == SlashCommandOption.CommandsGroup) + 1, handoff);
+
         _slashCommands = options;
         OnPropertyChanged(nameof(SlashCommands));
 

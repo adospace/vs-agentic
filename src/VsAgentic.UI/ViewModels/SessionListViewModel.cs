@@ -494,6 +494,17 @@ public partial class SessionListViewModel : ObservableObject
     [RelayCommand]
     public async Task NewSessionAsync()
     {
+        var session = await CreateSessionAsync();
+        SessionOpenRequested?.Invoke(session);
+    }
+
+    /// <summary>
+    /// Creates a session, puts it in the list and selects it, without opening
+    /// its window. The caller opens it, so it can tie work to this session
+    /// alone.
+    /// </summary>
+    public async Task<SessionInfo> CreateSessionAsync()
+    {
         // A new session is never archived, so it would be created into a list
         // that cannot show it.
         ShowArchived = false;
@@ -528,7 +539,7 @@ public partial class SessionListViewModel : ObservableObject
             SelectedSession = session;
         }
 
-        SessionOpenRequested?.Invoke(session);
+        return session;
     }
 
     /// <summary>

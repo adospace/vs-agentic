@@ -365,6 +365,7 @@
         <Grid Grid.Row="1" Margin="4,2,4,4">
             <!-- Escape empties the box, like the clear button. -->
             <TextBox x:Name="SearchBox"
+                     PreviewKeyDown="SearchBox_PreviewKeyDown"
                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                      Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
                      Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
@@ -465,7 +466,8 @@
         </DockPanel>
 
         <!-- Session List -->
-        <ListBox Grid.Row="3"
+        <ListBox x:Name="SessionList"
+                 Grid.Row="3"
                  ItemsSource="{Binding FilteredSessions}"
                  SelectedItem="{Binding SelectedSession}"
                  SelectionChanged="ListBox_SelectionChanged"

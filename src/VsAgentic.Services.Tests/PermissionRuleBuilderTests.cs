@@ -454,6 +454,101 @@ public class PermissionRuleBuilderTests
         Assert.False(HasDistinctSimilar(tool, property, value));
     }
 
+    private static string FileTypeRules(string tool, string path, out string? name)
+    {
+        var json = JsonSerializer.Serialize(new Dictionary<string, string> { ["file_path"] = path });
+        using var doc = JsonDocument.Parse(json);
+        return string.Join(" | ", PermissionRuleBuilder.BuildFileType(tool, doc.RootElement.Clone(), out name).Select(r => r.Display));
+    }
+
+    /// <summary>
+    /// "Always allow reading .md files": one rule for the extension, in any
+    /// folder, in the //**/ form the CLI matches outside the working folder.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\no-such-dir\notes.md", "Read(//**/*.md)", ".md files")]
+    [InlineData(@"C:\no-such-dir\README.MD", "Read(//**/*.md)", ".md files")]
+    [InlineData(@"C:\Users\A B Čšž\AppData\Local\Temp\x\Program.cs", "Read(//**/*.cs)", ".cs files")]
+    [InlineData("/srv/app/site.css", "Read(//**/*.css)", ".css files")]
+    [InlineData(@"C:\no-such-dir\MainWindow.g.xaml", "Read(//**/*.xaml)", ".xaml files")]
+    public void File_type_is_the_extension_anywhere(string path, string expected, string expectedName)
+    {
+        Assert.Equal(expected, FileTypeRules("Read", path, out var name));
+        Assert.Equal(expectedName, name);
+    }
+
+    /// <summary>
+    /// An image stands for all images: screenshots come as .png one day and
+    /// .jpg the next.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\Users\A B Čšž\AppData\Local\Temp\kbshot\v1.png")]
+    [InlineData(@"C:\no-such-dir\photo.JPG")]
+    [InlineData("/tmp/x.webp")]
+    public void File_type_of_an_image_is_all_images(string path)
+    {
+        Assert.Equal(
+            "Read(//**/*.png) | Read(//**/*.jpg) | Read(//**/*.jpeg) | Read(//**/*.gif) | Read(//**/*.webp) | Read(//**/*.bmp)",
+            FileTypeRules("Read", path, out var name));
+        Assert.Equal("images", name);
+    }
+
+    /// <summary>
+    /// Offered only for the listed types: not where a rule for every such file
+    /// could reach keys, passwords or settings, and not for an unknown type.
+    /// Nor where the path is not one exact file, nor for any tool but Read.
+    /// </summary>
+    [Theory]
+    // Types that often hold secrets
+    [InlineData("Read", @"C:\no-such-dir\server.pem")]
+    [InlineData("Read", @"C:\no-such-dir\id.KEY")]
+    [InlineData("Read", @"C:\no-such-dir\cert.pfx")]
+    [InlineData("Read", @"C:\no-such-dir\vault.kdbx")]
+    [InlineData("Read", @"C:\no-such-dir\putty.ppk")]
+    [InlineData("Read", @"C:\no-such-dir\prod.env")]
+    [InlineData("Read", @"C:\no-such-dir\Profile.publishsettings")]
+    [InlineData("Read", @"C:\no-such-dir\Cookies.sqlite")]
+    // Ordinary types that hold secrets in some projects
+    [InlineData("Read", @"C:\no-such-dir\appsettings.json")]
+    [InlineData("Read", @"C:\no-such-dir\web.config")]
+    [InlineData("Read", @"C:\no-such-dir\settings.xml")]
+    [InlineData("Read", @"C:\no-such-dir\deploy.yml")]
+    [InlineData("Read", @"C:\no-such-dir\deploy.yaml")]
+    [InlineData("Read", @"C:\no-such-dir\app.ini")]
+    [InlineData("Read", @"C:\no-such-dir\passwords.txt")]
+    [InlineData("Read", @"C:\no-such-dir\build.log")]
+    [InlineData("Read", @"C:\no-such-dir\dump.sql")]
+    [InlineData("Read", @"C:\no-such-dir\settings.py")]
+    [InlineData("Read", @"C:\no-such-dir\config.js")]
+    [InlineData("Read", @"C:\no-such-dir\report.pdf")]
+    // A type nobody listed
+    [InlineData("Read", @"C:\no-such-dir\archive.tar.gz")]
+    [InlineData("Read", @"C:\no-such-dir\file.xyz")]
+    // The last extension counts
+    [InlineData("Read", @"C:\no-such-dir\notes.md.json")]
+    // No extension, or a name that starts with a dot
+    [InlineData("Read", @"C:\no-such-dir\Makefile")]
+    [InlineData("Read", @"C:\no-such-dir\.env")]
+    [InlineData("Read", @"C:\no-such-dir\.npmrc")]
+    [InlineData("Read", @"C:\no-such-dir\.env.local")]
+    [InlineData("Read", @"C:\no-such-dir\name.")]
+    // An extension a rule could not name exactly
+    [InlineData("Read", @"C:\no-such-dir\a.c-s")]
+    [InlineData("Read", @"C:\no-such-dir\a.čš")]
+    // Not one exact file
+    [InlineData("Read", @"src\a.md")]
+    [InlineData("Read", @"C:\src\..\a.md")]
+    [InlineData("Read", @"C:\src\*.md")]
+    // Other tools
+    [InlineData("Edit", @"C:\no-such-dir\a.md")]
+    [InlineData("Write", @"C:\no-such-dir\a.png")]
+    [InlineData("Grep", @"C:\no-such-dir\a.md")]
+    public void File_type_is_not_offered(string tool, string path)
+    {
+        Assert.Equal("", FileTypeRules(tool, path, out var name));
+        Assert.Null(name);
+    }
+
     [Fact]
     public void Similar_is_distinct_for_a_file()
         => Assert.True(HasDistinctSimilar("Edit", "file_path", @"C:\no-such-dir\a.cs"));

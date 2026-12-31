@@ -58,4 +58,11 @@ public class PersistedMessage
     public List<string>? TurnStepIds { get; set; }
 
     public DateTime CreatedUtc { get; set; }
+
+    /// <summary>
+    /// A copy with every field, including ones added later. Lists and the
+    /// file change are shared with this message, so change them only by
+    /// assigning new ones.
+    /// </summary>
+    public PersistedMessage Clone() => (PersistedMessage)MemberwiseClone();
 }

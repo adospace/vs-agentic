@@ -98,6 +98,55 @@ public class SessionUsageRestoreTests
         Assert.Equal(0, usage.GetProperty("contextTokens").GetInt64());
     }
 
+    private static string? Field(string json, string name)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
+
+    [Fact]
+    public void A_fork_keeps_its_source_and_point_across_a_restart()
+    {
+        // A fork that has not sent its first message yet: closing VS must not
+        // lose which conversation it copies, nor where the copy ends.
+        using var first = NewService();
+        first.RestoreHistory("{\"cliSessionId\":null,\"forkFromCliSessionId\":\"abc\",\"forkAtMessageUuid\":\"m-7\"}");
+
+        using var second = NewService();
+        second.RestoreHistory(first.SerializeHistory());
+        var saved = second.SerializeHistory();
+
+        Assert.Null(second.CliSessionId);
+        Assert.Equal("abc", Field(saved, ClaudeCliConversationForker.ForkFromProperty));
+        Assert.Equal("m-7", Field(saved, ClaudeCliConversationForker.ForkAtProperty));
+    }
+
+    [Fact]
+    public void The_last_message_survives_a_restart()
+    {
+        using var first = NewService();
+        first.RestoreHistory("{\"cliSessionId\":\"abc\",\"lastMessageUuid\":\"m-9\"}");
+
+        using var second = NewService();
+        second.RestoreHistory(first.SerializeHistory());
+
+        Assert.Equal("m-9", Field(second.SerializeHistory(), ClaudeCliConversationForker.LastMessageProperty));
+    }
+
+    [Fact]
+    public void Clear_forgets_the_fork()
+    {
+        using var service = NewService();
+        service.RestoreHistory("{\"cliSessionId\":null,\"forkFromCliSessionId\":\"abc\",\"forkAtMessageUuid\":\"m-7\",\"lastMessageUuid\":\"m-7\"}");
+
+        service.ClearHistory();
+        var saved = service.SerializeHistory();
+
+        Assert.Null(Field(saved, ClaudeCliConversationForker.ForkFromProperty));
+        Assert.Null(Field(saved, ClaudeCliConversationForker.ForkAtProperty));
+        Assert.Null(Field(saved, ClaudeCliConversationForker.LastMessageProperty));
+    }
+
     private sealed class NullListener : IOutputListener
     {
         public void OnStepStarted(OutputItem item) { }

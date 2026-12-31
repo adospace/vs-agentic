@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The helper is a program of its own, not referenced here. -->
+    <Compile Include="..\VsAgentic.Services.McpPermissionServer\InstanceSelector.cs" Link="InstanceSelector.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\VsAgentic.Services\VsAgentic.Services.csproj" />
     <!-- To make a recording for the Windows recognizer: the engine speaks it. -->
     <Reference Include="System.Speech" />

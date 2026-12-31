@@ -21,6 +21,7 @@ using VsAgentic.Services.Configuration;
 using VsAgentic.Services.Diagnostics;
 using VsAgentic.Services.IdeContext;
 using VsAgentic.VSExtension.Editor;
+using VsAgentic.VSExtension.ExternalAgents;
 using VsAgentic.VSExtension.IdeContext;
 using VsAgentic.VSExtension.Notifications;
 using VsAgentic.VSExtension.Options;
@@ -62,6 +63,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     private DebuggerStateTracker? _debuggerState;
     private ErrorListReader? _errorList;
     private ReviewFindingsTable? _reviewFindings;
+    private ExternalAgentHost? _externalAgents;
     private SolutionFolderTracker? _solutionFolders;
 
     // For "Add to VsAgentic Chat" and "Fix in VsAgentic Chat": the open chat
@@ -93,6 +95,13 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         var package = _instance;
         return package is null ? null : SetupFixHost.ApplyAsync(package, fix, ct);
     }
+
+    /// <summary>
+    /// Installs the helper that other agents start, for the dialog in Tools →
+    /// Options, and returns its path. Null when the package is not loaded.
+    /// </summary>
+    internal static System.Threading.Tasks.Task<string>? InstallExternalAgentHelperAsync() =>
+        _instance?._externalAgents?.InstallHelperAsync();
 
     // The options of every chat created in this Visual Studio, so a path to
     // claude.exe set by the setup check reaches chats already open. Weak: a
@@ -296,6 +305,21 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         // on a background thread without touching GetDialogPage from off it.
         var updateOptions = (VsAgenticOptionsPage?)GetDialogPage(typeof(VsAgenticOptionsPage));
 
+        // The review findings belong to a chat, so other agents do not get that tool.
+        if (updateOptions is not null)
+        {
+            try
+            {
+                _externalAgents = new ExternalAgentHost(updateOptions, _ideContextProviders);
+                _externalAgents.SetFolder(GetSolutionDirectory());
+                _externalAgents.Apply();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Could not set up the tools for other agents");
+            }
+        }
+
         // Check the Marketplace for a newer published version and surface an InfoBar
         // if one is available. Fire-and-forget on a background task with a small delay
         // so we don't compete with VS startup work.
@@ -484,6 +508,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         ThreadHelper.ThrowIfNotOnUIThread();
 
         if (sender is not VsAgenticOptionsPage optionsPage) return;
+
+        _externalAgents?.Apply();
 
         // A changed debugger setting applies to open chats too, replacing what
         // their switch was set to: turning it off in Options must not leave a
@@ -1287,9 +1313,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
-            var newDir = GetSolutionDirectory()
-                ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            await SwitchWorkspaceAsync(newDir);
+            var solutionDir = GetSolutionDirectory();
+            _externalAgents?.SetFolder(solutionDir);
+            await SwitchWorkspaceAsync(solutionDir
+                ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         });
         return Microsoft.VisualStudio.VSConstants.S_OK;
     }
@@ -1297,6 +1324,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     int IVsSolutionEvents.OnBeforeCloseSolution(object pUnkReserved) => Microsoft.VisualStudio.VSConstants.S_OK;
     int IVsSolutionEvents.OnAfterCloseSolution(object pUnkReserved)
     {
+        _externalAgents?.SetFolder(null);
         _solutionFolders?.Clear();
         _ = JoinableTaskFactory.RunAsync(async () =>
         {
@@ -1718,6 +1746,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
             ChatWebView.FileNameResolver = null;
             ChatWebView.FileLinkInfoProvider = null;
+
+            _externalAgents?.Dispose();
+            _externalAgents = null;
 
             _editorContext?.Dispose();
             _editorContext = null;

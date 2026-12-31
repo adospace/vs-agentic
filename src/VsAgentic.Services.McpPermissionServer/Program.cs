@@ -24,10 +24,13 @@ namespace VsAgentic.Services.McpPermissionServer;
 /// MCP transport: JSON-RPC 2.0, one message per line on stdin/stdout.
 /// Methods we implement: <c>initialize</c>, <c>tools/list</c>, <c>tools/call</c>.
 /// We also accept (but ignore) <c>notifications/initialized</c>.
+///
+/// With <c>--connect</c> it serves an agent that VsAgentic did not start; see
+/// <see cref="ConnectMode"/>.
 /// </summary>
 internal static class Program
 {
-    private const string ProtocolVersion = "2024-11-05";
+    internal const string ProtocolVersion = "2024-11-05";
 
     // The extension answers this from memory; waiting longer would only delay
     // the CLI's start.
@@ -56,7 +59,7 @@ internal static class Program
     private static readonly object _logLock = new object();
     private static string? _logFilePath;
 
-    private static void Log(string message)
+    internal static void Log(string message)
     {
         try
         {
@@ -76,7 +79,7 @@ internal static class Program
     /// fails to load on net472 inside the Claude CLI's spawn environment.
     /// Wraps the result in surrounding double quotes.
     /// </summary>
-    private static string JsonEscape(string s)
+    internal static string JsonEscape(string s)
     {
         if (s == null) return "null";
         var sb = new StringBuilder(s.Length + 2);
@@ -104,8 +107,22 @@ internal static class Program
         return sb.ToString();
     }
 
+    /// <summary>Sets the log file of this process. Without it nothing is logged.</summary>
+    internal static void StartLog(string directory, string name)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            _logFilePath = Path.Combine(directory, $"{name}-{DateTime.Now:yyyyMMdd}.log");
+        }
+        catch { }
+    }
+
     public static async Task<int> Main(string[] args)
     {
+        if (Array.IndexOf(args, "--connect") >= 0)
+            return await ConnectMode.RunAsync(args).ConfigureAwait(false);
+
         // File logging: stdio is reserved for MCP, so anything we want to see
         // about the helper's lifecycle has to go to a file. Place it next to
         // the parent's log directory if we can guess it; fall back to %TEMP%.
@@ -490,7 +507,7 @@ internal static class Program
         return BuildIdeToolResult(text, isError);
     }
 
-    private static string BuildIdeToolResult(string text, bool isError)
+    internal static string BuildIdeToolResult(string text, bool isError)
     {
         var sb = new StringBuilder();
         sb.Append("{\"content\":[{\"type\":\"text\",\"text\":");

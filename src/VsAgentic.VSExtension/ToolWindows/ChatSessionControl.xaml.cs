@@ -286,6 +286,11 @@ public partial class ChatSessionControl : UserControl
         // The "Run in background" button on a running step.
         ChatWebView.MoveToBackgroundRequested += OnMoveToBackgroundRequested;
 
+        // The speaker button on a reply.
+        ChatWebView.ReadAloudRequested += OnReadAloudRequested;
+        ChatWebView.ReadAloudOptionsRequested += OnReadAloudOptionsRequested;
+        ChatWebView.ReadAloudPauseRequested += OnReadAloudPauseRequested;
+
         // The "Diff" button on a step that changed a file.
         ChatWebView.DiffRequested += OnDiffRequested;
         // The same on a file of the card that ends a turn.
@@ -460,6 +465,10 @@ public partial class ChatSessionControl : UserControl
         ChatWebView.ZoomChangeRequested -= OnZoomChangeRequested;
         ChatWebView.AttachFilesRequested -= OnAttachFilesRequested;
         ChatWebView.MoveToBackgroundRequested -= OnMoveToBackgroundRequested;
+        ChatWebView.ReadAloudRequested -= OnReadAloudRequested;
+        ChatWebView.ReadAloudOptionsRequested -= OnReadAloudOptionsRequested;
+        ChatWebView.ReadAloudPauseRequested -= OnReadAloudPauseRequested;
+        ReplyReader.Stop(this);
         ChatWebView.DiffRequested -= OnDiffRequested;
         ChatWebView.TurnDiffRequested -= OnTurnDiffRequested;
         ChatWebView.NoticeActionRequested -= OnNoticeActionRequested;

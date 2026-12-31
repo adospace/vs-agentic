@@ -402,6 +402,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
 
     partial void OnSessionTitleChanged(string value) => UpdateDisplayTitle();
 
+    /// <summary>Whether a reply of this chat is being read aloud; the caption shows a speaker while it is.</summary>
+    [ObservableProperty]
+    private bool _isReadingAloud;
+
+    partial void OnIsReadingAloudChanged(bool value) => UpdateDisplayTitle();
+
     private void UpdateActivityIndicator()
     {
         // Activity and everything derived from it are computed, so they have to
@@ -537,7 +543,9 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         var prefix = animation is not null && !animation.HasExpired(_tick)
             ? animation.FrameAt(_tick)
             : StaticPrefix;
-        DisplayTitle = prefix + SessionTitle;
+        // First, so the animation behind it does not move it. U+FE0E asks for
+        // the one-colour glyph, like the button on the reply.
+        DisplayTitle = (IsReadingAloud ? "\U0001F50A\uFE0E " : "") + prefix + SessionTitle;
     }
 
     public string WorkingDirectory { get; }

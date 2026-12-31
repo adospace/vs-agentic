@@ -143,6 +143,23 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         return page?.Shortcut ?? VsAgentic.Services.Dictation.DictationShortcut.Default;
     }
 
+    /// <summary>The voice, speed and speaker for reading replies; read at each start, so a change applies at once.</summary>
+    internal static (string Voice, int Speed, string Output) GetReadingVoice()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var page = _instance?.OptionsPage;
+        return (page?.ReadingVoice ?? "", page?.ReadingSpeed ?? 0, page?.SpeechOutput ?? "");
+    }
+
+    /// <summary>Opens the General options with the voice for reading replies selected.</summary>
+    internal static void ShowReadingOptions()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_instance?.OptionsPage is not { } page) return;
+        page.SelectOnOpen(nameof(VsAgenticOptionsPage.ReadingVoice));
+        _instance.ShowOptionPage(typeof(VsAgenticOptionsPage));
+    }
+
     internal static void ShowDictationOptions()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
@@ -405,6 +422,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         _attention = new AttentionNotifier(
             optionsPage,
             toast,
+            new VsAgentic.Services.Speech.WindowsSpeaker(LogFailure, interruptsReading: true),
             GetSolutionName,
             session => OpenOrActivateSessionAsync(session),
             LogFailure);
@@ -1718,6 +1736,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             ChatWebView.FileLinkRequested -= OnFileLinkRequested;
             ChatWebView.FileNameResolver = null;
             ChatWebView.FileLinkInfoProvider = null;
+            ToolWindows.ReplyReader.StopCurrent();
 
             _editorContext?.Dispose();
             _editorContext = null;

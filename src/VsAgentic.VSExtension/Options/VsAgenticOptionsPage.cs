@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.IdeContext;
@@ -46,6 +47,74 @@ public class VsAgenticOptionsPage : DialogPage
         if (_open) return;
         _open = true;
         _zoomWhenOpened = ZoomPercent;
+    }
+
+    private PropertyGrid? _grid;
+
+    /// <summary>Makes a new grid at each call, so the one that is shown has to be remembered here.</summary>
+    protected override IWin32Window Window
+    {
+        get
+        {
+            var window = base.Window;
+            _grid = window as PropertyGrid;
+            return window;
+        }
+    }
+
+    /// <summary>
+    /// Selects a property when the page shows, so that a link to it need not be
+    /// searched for. Call it before opening the page.
+    /// </summary>
+    /// <remarks>
+    /// Waits until the page is on the screen and the selection holds: the grid
+    /// selects an item of its own while it is laid out.
+    /// </remarks>
+    internal void SelectOnOpen(string property)
+    {
+        var ticks = 0;
+        var held = 0;
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) =>
+        {
+            if (_grid is { IsHandleCreated: true } grid && IsWindowVisible(grid.Handle))
+            {
+                if (grid.SelectedGridItem?.PropertyDescriptor?.Name == property) held++;
+                else
+                {
+                    held = 0;
+                    Select(grid, property);
+                }
+            }
+            if (held < 3 && ++ticks < 100) return;
+            timer.Dispose();
+        };
+        timer.Start();
+    }
+
+    private static void Select(PropertyGrid grid, string property)
+    {
+        var root = grid.SelectedGridItem;
+        while (root?.Parent is { } parent) root = parent;
+        if (root is null || Find(root, property) is not { } item) return;
+        if (item.Parent is { Expandable: true } group) group.Expanded = true;
+        item.Select();
+        grid.Focus();
+    }
+
+    // Control.Visible does not see that the Options window around the page is hidden.
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    private static GridItem? Find(GridItem parent, string property)
+    {
+        foreach (GridItem item in parent.GridItems)
+        {
+            if (item.PropertyDescriptor?.Name == property) return item;
+            // Only the groups: the values of a property are not searched.
+            if (item.GridItemType != GridItemType.Property && Find(item, property) is { } found) return found;
+        }
+        return null;
     }
 
     protected override void OnClosed(EventArgs e)
@@ -236,10 +305,42 @@ public class VsAgenticOptionsPage : DialogPage
     public bool NotifyWhenComplete { get; set; } = true;
 
     [Category("Notifications")]
+    [DisplayName("Waiting for input - say it aloud")]
+    [Description("Say aloud that a session waits for you, for example \"Claude asks for permission\", when Visual Studio is not the active window. With more than one chat open, the name of the chat is said too. Uses an English voice installed in Windows; nothing is sent anywhere.")]
+    [DefaultValue(false)]
+    public bool SpeakWhenWaiting { get; set; }
+
+    [Category("Notifications")]
+    [DisplayName("Completed - say it aloud")]
+    [Description("Say aloud \"Claude has finished\" when a turn finishes and Visual Studio is not the active window. With more than one chat open, the name of the chat is said too. Uses an English voice installed in Windows; nothing is sent anywhere.")]
+    [DefaultValue(false)]
+    public bool SpeakWhenComplete { get; set; }
+
+    [Category("Notifications")]
     [DisplayName("Flash the taskbar button")]
     [Description("Flash the Visual Studio button on the taskbar while a session waits for you or has a finished turn you have not seen, and Visual Studio is not the active window. To see the button from another virtual desktop, set Windows to show taskbar windows on all desktops.")]
     [DefaultValue(true)]
     public bool FlashTaskbarButton { get; set; } = true;
+
+    [Category("Speech")]
+    [DisplayName("Speaker")]
+    [Description("The speaker for what VsAgentic says aloud, for example the one in your monitor while music plays on another. Empty: the default speaker of Windows, which is also used while the chosen one is not connected.")]
+    [DefaultValue("")]
+    [TypeConverter(typeof(SpeechOutputConverter))]
+    public string SpeechOutput { get; set; } = "";
+
+    [Category("Speech")]
+    [DisplayName("Reading voice")]
+    [Description("The Windows voice that reads a reply when you press its speaker button. Choose one for the language Claude answers in. Empty: a voice for the display language of Windows. Add voices in the Windows settings, on the Speech page. The speech is made on this computer; nothing is sent.")]
+    [DefaultValue("")]
+    [TypeConverter(typeof(InstalledVoiceConverter))]
+    public string ReadingVoice { get; set; } = "";
+
+    [Category("Speech")]
+    [DisplayName("Reading speed")]
+    [Description("How fast a reply is read, from -10 (slowest) to 10 (fastest). 0 is the normal speed of the voice. Applies from the next reply.")]
+    [DefaultValue(0)]
+    public int ReadingSpeed { get; set; }
 
     [Category("Editor context")]
     [DisplayName("Suggest the active file and selection")]

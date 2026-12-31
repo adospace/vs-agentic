@@ -244,7 +244,10 @@ body::after {
 .msg {
     position: relative;
 }
-.msg-copy-btn {
+.msg-copy-btn,
+.msg-speak-btn,
+.msg-speak-pause-btn,
+.msg-speak-options-btn {
     position: absolute;
     top: 4px;
     right: 4px;
@@ -265,14 +268,38 @@ body::after {
     font-size: 13px;
     line-height: 1;
 }
-.msg:hover .msg-copy-btn {
+.msg-speak-btn {
+    right: 32px;
+}
+.msg-speak-pause-btn {
+    right: 60px;
+}
+.msg-speak-options-btn {
+    right: 88px;
+}
+.msg:hover .msg-copy-btn,
+.msg:hover .msg-speak-btn,
+.msg-speak-btn:focus-visible {
     opacity: 1;
 }
-.msg.code-hover .msg-copy-btn {
+.msg.code-hover .msg-copy-btn,
+.msg.code-hover .msg-speak-btn {
     opacity: 0;
     pointer-events: none;
 }
-.msg-copy-btn:hover {
+/* While a reply is read, its buttons stay in view: they are the way to
+   stop, to pause and to change the voice. */
+.msg .msg-speak-btn.reading,
+.msg .msg-speak-pause-btn,
+.msg .msg-speak-options-btn {
+    opacity: 1;
+    pointer-events: auto;
+    color: var(--text-primary);
+}
+.msg-copy-btn:hover,
+.msg-speak-btn:hover,
+.msg-speak-pause-btn:hover,
+.msg-speak-options-btn:hover {
     color: var(--text-primary);
     background: var(--bg-input);
 }
@@ -3172,7 +3199,7 @@ var _findRefreshTimer = 0;
 var _findCanPaint = !!(window.CSS && CSS.highlights && window.Highlight);
 
 // Text that belongs to the page's own controls, not to the conversation.
-var FIND_SKIP = '.msg-label, .msg-status, .msg-copy-btn, .code-copy-btn, .quote-copy-btn, ' +
+var FIND_SKIP = '.msg-label, .msg-status, .msg-copy-btn, .msg-speak-btn, .code-copy-btn, .quote-copy-btn, ' +
     '.show-more-link, .activity-arrow, .toolstep-expander-arrow, .thinking-arrow';
 
 var ICON_ARROW_UP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13.5" x2="8" y2="3.5"/><polyline points="3.5 7.5 8 3 12.5 7.5"/></svg>';
@@ -3655,12 +3682,127 @@ function addCopyButton(msgDiv) {
     msgDiv.appendChild(btn);
 }
 
+// --- Read a reply aloud ---
+// The page only picks the text; the host speaks it and says which reply is
+// being read (setReading).
+var ICON_SPEAKER = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6v4h2.5L8 13V3L4.5 6z"/><path d="M10.5 6a3 3 0 010 4"/><path d="M12.5 4a6 6 0 010 8"/></svg>';
+var ICON_STOP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>';
+var ICON_GEAR = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.16 3.67L6.54 1.67L9.46 1.67L9.84 3.67L10.83 4.25L12.75 3.57L14.22 6.10L12.66 7.43L12.66 8.57L14.22 9.90L12.75 12.43L10.83 11.75L9.84 12.33L9.46 14.33L6.54 14.33L6.16 12.33L5.17 11.75L3.25 12.43L1.78 9.90L3.34 8.57L3.34 7.43L1.78 6.10L3.25 3.57L5.17 4.25z"/><circle cx="8" cy="8" r="2"/></svg>';
+var ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="3.5" width="3" height="9" rx="0.8"/><rect x="9" y="3.5" width="3" height="9" rx="0.8"/></svg>';
+var ICON_RESUME = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.6v8.8a.6.6 0 00.9.5l7-4.4a.6.6 0 000-1l-7-4.4a.6.6 0 00-.9.5z"/></svg>';
+var _readingId = null;
+var _readingPaused = false;
+
+// The reply as it is said: no code blocks, tables or buttons. Each paragraph,
+// heading and list item ends as a sentence, so the voice pauses after it.
+function spokenText(content) {
+    var copy = content.cloneNode(true);
+    var skip = copy.querySelectorAll('pre, table, button, svg, img, .question-heading');
+    for (var i = 0; i < skip.length; i++) skip[i].remove();
+
+    // A path or an address is said by its last or first part alone.
+    var names = copy.querySelectorAll('code, a');
+    for (var j = 0; j < names.length; j++) {
+        if (names[j].children.length) continue;
+        var name = names[j].textContent;
+        if (!/^https?:/i.test(name)) {
+            names[j].textContent = name.replace(/(?:[A-Za-z]:)?(?:[\w.\-]*[\\\/])+([\w.\-]+\.\w+)(?::\d+(?:-\d+)?)?/g, '$1');
+        }
+    }
+
+    var blocks = copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, div, br');
+    for (var k = 0; k < blocks.length; k++) {
+        blocks[k].before('\n');
+        blocks[k].after('\n');
+    }
+
+    return copy.textContent
+        .replace(/https?:\/\/([^\/\s]+)\S*/gi, '$1')
+        .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+        .split('\n')
+        .map(function(line) { return line.replace(/\s+/g, ' ').replace(/ ([.,;:!?])(?= |$)/g, '$1').trim(); })
+        .filter(function(line) { return /[\p{L}\p{N}]/u.test(line); })
+        .map(function(line) { return /[.!?:;,\u2026]["')\]\u201c\u201d]?$/.test(line) ? line : line + '.'; })
+        .join('\n');
+}
+
+function addSpeakButton(msgDiv) {
+    if (!msgDiv.classList.contains('msg-assistant') || msgDiv.querySelector('.msg-speak-btn')) return;
+    var btn = document.createElement('button');
+    btn.className = 'msg-speak-btn';
+    btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var id = msgDiv.id.replace(/^msg-/, '');
+        var content = msgDiv.querySelector('.msg-content');
+        var text = content ? spokenText(content) : '';
+        // The text does not matter for stopping, and must not prevent it.
+        if (!text && id === _readingId) text = ' ';
+        if (!text) {
+            btn.title = 'Nothing to read: only code or tables';
+            return;
+        }
+        window.chrome.webview.postMessage(JSON.stringify({type:'readAloud', id:id, text:text}));
+    });
+    msgDiv.appendChild(btn);
+    showReadingState(msgDiv);
+}
+
+function showReadingState(msgDiv) {
+    var btn = msgDiv.querySelector('.msg-speak-btn');
+    if (!btn) return;
+    var reading = msgDiv.id === 'msg-' + _readingId;
+    btn.classList.toggle('reading', reading);
+    btn.innerHTML = reading ? ICON_STOP : ICON_SPEAKER;
+    btn.title = reading ? 'Stop reading' : 'Read aloud';
+    btn.setAttribute('aria-label', btn.title);
+
+    // These two are there only while the reply is read.
+    showReadingButton(msgDiv, reading, 'msg-speak-pause-btn', 'readAloudPause',
+        _readingPaused ? ICON_RESUME : ICON_PAUSE, _readingPaused ? 'Continue reading' : 'Pause reading');
+    showReadingButton(msgDiv, reading, 'msg-speak-options-btn', 'readAloudOptions',
+        ICON_GEAR, 'Voice, speed and speaker');
+}
+
+// Changes a button that is already there, so it keeps the keyboard focus.
+function showReadingButton(msgDiv, show, className, message, icon, title) {
+    var btn = msgDiv.querySelector('.' + className);
+    if (!show) {
+        if (btn) btn.remove();
+        return;
+    }
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.className = className;
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            window.chrome.webview.postMessage(JSON.stringify({type:message}));
+        });
+        msgDiv.appendChild(btn);
+    }
+    btn.innerHTML = icon;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+}
+
+function setReading(id, paused) {
+    var before = _readingId;
+    _readingId = id;
+    _readingPaused = !!paused;
+    [before, id].forEach(function(which) {
+        var el = which && document.getElementById('msg-' + which);
+        if (el) showReadingState(el);
+    });
+}
+
 // Patch addMessage to include copy button
 var _origAddMessage = addMessage;
 addMessage = function(id, type, dataJson) {
     _origAddMessage(id, type, dataJson);
     var el = document.getElementById('msg-' + id);
-    if (el) addCopyButton(el);
+    if (el) {
+        addCopyButton(el);
+        addSpeakButton(el);
+    }
 };
 
 // Patch loadMessages to include copy buttons
@@ -3672,6 +3814,7 @@ loadMessages = function(jsonArray) {
         if (!msgs[i].querySelector('.msg-copy-btn')) {
             addCopyButton(msgs[i]);
         }
+        addSpeakButton(msgs[i]);
     }
 };
 

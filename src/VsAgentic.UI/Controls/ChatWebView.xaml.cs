@@ -87,6 +87,18 @@ public partial class ChatWebView : UserControl
     public event Action<string>? MoveToBackgroundRequested;
 
     /// <summary>
+    /// Raised when the user presses the speaker button on a reply. The
+    /// arguments are the message id and the text to read, without code and tables.
+    /// </summary>
+    public event Action<string, string>? ReadAloudRequested;
+
+    /// <summary>Raised when the user presses the settings button on the reply that is being read.</summary>
+    public event Action? ReadAloudOptionsRequested;
+
+    /// <summary>Raised when the user pauses the reply that is being read, or lets it go on.</summary>
+    public event Action? ReadAloudPauseRequested;
+
+    /// <summary>
     /// Raised when the user presses "Diff" on a step that changed a file.
     /// The argument is the step id.
     /// </summary>
@@ -702,6 +714,21 @@ public partial class ChatWebView : UserControl
                 if (!string.IsNullOrEmpty(id))
                     MoveToBackgroundRequested?.Invoke(id!);
             }
+            else if (type == "readAloud")
+            {
+                var id = root.GetProperty("id").GetString();
+                var text = root.GetProperty("text").GetString();
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(text))
+                    ReadAloudRequested?.Invoke(id!, text!);
+            }
+            else if (type == "readAloudOptions")
+            {
+                ReadAloudOptionsRequested?.Invoke();
+            }
+            else if (type == "readAloudPause")
+            {
+                ReadAloudPauseRequested?.Invoke();
+            }
             else if (type == "diff")
             {
                 var id = root.GetProperty("id").GetString();
@@ -1014,6 +1041,10 @@ public partial class ChatWebView : UserControl
         });
         return tcs.Task;
     }
+
+    /// <summary>Marks the reply that is being read aloud, or none (null).</summary>
+    public Task SetReadingAsync(string? id, bool paused) =>
+        ExecuteScriptSafeAsync($"setReading({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(paused)})");
 
     private async Task ExecuteScriptSafeAsync(string script)
     {

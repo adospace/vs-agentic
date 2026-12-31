@@ -54,7 +54,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 
 **Appearance and notifications**
 - **Zoom (%)** — size of the chat text. Ctrl+mouse wheel, Ctrl+Plus and Ctrl+Minus in the chat change it too, and Ctrl+0 restores 100%
-- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off
+- Signals for a chat that works, waits for you, or has finished: a spinner, a waving hand or a sparkle on the tab title, a pulse in the bar under the input, a Windows notification when Visual Studio is not the active window, and a flashing taskbar button. Each one can be turned off. VsAgentic can also say aloud, with a voice installed in Windows, that Claude has finished or waits for you; this is off by default. The speaker for it can be another one than the Windows default
 
 **Editor context, debugger and sessions**
 - **Suggest the active file and selection** — offer the file open in the editor and its selected lines as a chip above the chat input. Nothing is sent until you click the chip
@@ -116,6 +116,7 @@ Until then — and with a Claude Code that cannot report plan limits, or when th
 Responses are rendered with full Markdown support — syntax-highlighted code blocks, tables, lists, and inline formatting — via an embedded WebView2 control.
 
 - Code blocks and block quotes have their own copy button, and pointing at inline code shows one too. Copying a message gives the Markdown it was built from, with tables and code fences intact
+- The speaker button on a reply reads it aloud, without code blocks and tables. Press it again to stop. While it reads, a button next to it pauses the reading and lets it go on, the tab of the chat shows a speaker, and the gear opens the settings for the voice, the speed and the speaker. They are under **Tools → Options → VsAgentic → General → Speech**
 - File paths in the chat are links that open the file in the editor
 - **Ctrl+F** finds text in the open chat
 - The chat follows the colors of your Visual Studio theme
@@ -335,6 +336,7 @@ src/VsAgentic.slnx
 - Your code is sent to **Anthropic** via the Claude Code CLI to fulfill requests. Review [Anthropic's privacy policy](https://www.anthropic.com/privacy) before use on sensitive or proprietary codebases.
 - **No Claude API keys are stored or required.** Authentication is handled entirely by the Claude Code CLI via your Claude subscription.
 - **Dictation** sends each recording to the speech provider you choose, and to no one else. With OpenAI or Azure Speech the recording leaves your machine. With WindowsSpeech or a local server it stays on the computer. The provider key is stored in Windows Credential Manager under your account.
+- **Reading aloud** and the spoken announcements use the voices installed in Windows. The speech is made on the computer; no text is sent anywhere.
 - Session history (messages) is stored **locally** in `%AppData%\VsAgentic\` and never leaves your machine.
 
 ---

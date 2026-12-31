@@ -518,6 +518,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                     optionsPage.FlashStatusBarWhenComplete);
                 if (debuggerAccessChanged)
                     vm.DebuggerAccess = optionsPage.DebuggerAccess;
+                // Turning it off ends remote control in the chat as well.
+                vm.RemoteControlAllowed = optionsPage.AllowRemoteControl;
             }
         }
     }
@@ -639,6 +641,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                 options.CommitAttributionText = optionsPage.CommitAttributionText;
                 options.PullRequestAttributionText = optionsPage.PullRequestAttributionText;
                 options.UseClaudeMcpServers = optionsPage.UseClaudeMcpServers;
+                options.AllowRemoteControl = optionsPage.AllowRemoteControl;
                 options.AddProjectFoldersOutsideSolution = optionsPage.AddProjectFoldersOutsideSolution;
                 options.BackgroundCommandLimit = optionsPage.BackgroundCommandLimit;
                 options.UsagePlan = optionsPage.UsagePlan;

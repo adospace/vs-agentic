@@ -107,6 +107,12 @@ public class VsAgenticOptionsPage : DialogPage
     public bool UseClaudeMcpServers { get; set; }
 
     [Category("Access and connections")]
+    [DisplayName("Allow Remote Control")]
+    [Description("False (default): chats do not offer Remote Control. True: turn it on in a chat, under the input, to continue the chat from the Claude app or claude.ai. Anyone signed in to your Claude account can then send messages, which run with the chat's permissions. False also ends it in open chats.")]
+    [DefaultValue(false)]
+    public bool AllowRemoteControl { get; set; }
+
+    [Category("Access and connections")]
     [DisplayName("Give Claude the project folders outside the solution")]
     [Description("False (default): Claude works in the solution folder. A project the solution includes from another folder, such as ..\\Shared, is outside it: reading there asks first, Accept edits does not cover it, and its CLAUDE.md and skills are not loaded. True: each such project folder is passed to the CLI with --add-dir, so Claude reads there without asking and loads its CLAUDE.md and skills. Turn this on only for solutions you trust: a solution decides where its projects are. Drive roots, network paths, your user profile folder itself and the secret folders in it (.ssh, .aws, .azure, .gnupg and the like) are never added. Applies to sessions started after the change.")]
     [DefaultValue(false)]

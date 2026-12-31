@@ -68,6 +68,13 @@ public class VsAgenticOptions
     public bool UseClaudeMcpServers { get; set; }
 
     /// <summary>
+    /// Offer remote control in each chat: the chat can then be continued from
+    /// the Claude app or claude.ai, signed in to the same account. Off by
+    /// default; each chat still has to turn it on.
+    /// </summary>
+    public bool AllowRemoteControl { get; set; }
+
+    /// <summary>
     /// Pass the folders of the solution's projects that lie outside the
     /// working directory to the CLI with <c>--add-dir</c>. Off by default: a
     /// cloned solution decides where its projects are, and an added folder is

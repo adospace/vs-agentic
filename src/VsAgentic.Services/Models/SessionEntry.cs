@@ -28,4 +28,16 @@ public class SessionEntry
     /// such field, which deserializes to null and so reads as not archived.
     /// </summary>
     public DateTime? ArchivedUtc { get; set; }
+
+    /// <summary>
+    /// The user chose "Don't ask again: In this chat" on the large context
+    /// warning. An index written by an older build reads as false.
+    /// </summary>
+    public bool LargeContextWarningOff { get; set; }
+
+    /// <summary>
+    /// The context reading after this chat's first turn, which the large
+    /// context warning compares against. Null when not known.
+    /// </summary>
+    public long? FirstTurnContextTokens { get; set; }
 }

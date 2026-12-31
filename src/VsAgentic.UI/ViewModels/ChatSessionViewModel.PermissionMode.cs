@@ -45,6 +45,9 @@ public partial class ChatSessionViewModel
 
     partial void OnDenyPermissionPromptsChanged(bool value)
     {
+        // Run unattended: no strip that waits for a click.
+        if (value) LargeContextBanner = null;
+
         if (_suppressPermissionModeApply || _chatService is null) return;
 
         try

@@ -79,6 +79,34 @@ public class FileOpeningTests : IDisposable
     [Fact]
     public void DefaultApp_NullForAnUnknownType()
         => Assert.Null(FileOpening.DefaultApp(".vsagentic-no-such-type"));
+
+    [Theory]
+    // The key under UserChoiceLatest wins over the older choice.
+    [InlineData(@"UserChoiceLatest\ProgId=New;UserChoice=Old", "New")]
+    [InlineData(@"UserChoiceLatest\ProgId=New", "New")]
+    [InlineData("UserChoiceLatest=New;UserChoice=Old", "New")]
+    [InlineData("UserChoice=Old", "Old")]
+    [InlineData("", null)]
+    public void ChosenProgId_ReadsTheNewestChoice(string choices, string? expected)
+    {
+        var name = @"Software\VsAgentic.Tests." + Guid.NewGuid().ToString("N");
+        using var root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(name);
+        try
+        {
+            foreach (var choice in choices.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = choice.Split('=');
+                using var key = root.CreateSubKey(parts[0]);
+                key.SetValue("ProgId", parts[1]);
+            }
+
+            Assert.Equal(expected, FileOpening.ChosenProgId(root));
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(name, throwOnMissingSubKey: false);
+        }
+    }
 }
 
 internal static class ByteArrayExtensions

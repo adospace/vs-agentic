@@ -123,11 +123,8 @@ public static class FileOpening
         try
         {
             const string fileExts = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\";
-            foreach (var choice in new[] { "UserChoiceLatest", "UserChoice" })
-            {
-                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(fileExts + extension + "\\" + choice);
-                if (key?.GetValue("ProgId") is string progId && progId.Length > 0) return progId;
-            }
+            using var extensionKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(fileExts + extension);
+            if (extensionKey is not null && ChosenProgId(extensionKey) is { } chosen) return chosen;
             using var classKey = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(extension);
             return classKey?.GetValue(null) is string registered && registered.Length > 0 ? registered : null;
         }
@@ -135,6 +132,22 @@ public static class FileOpening
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The program the user chose for an extension, from its key under
+    /// FileExts. Newer Windows builds keep the choice in a ProgId key under
+    /// UserChoiceLatest and can leave an older one in UserChoice, so the newer
+    /// place is read first.
+    /// </summary>
+    internal static string? ChosenProgId(Microsoft.Win32.RegistryKey extensionKey)
+    {
+        foreach (var choice in new[] { "UserChoiceLatest", @"UserChoiceLatest\ProgId", "UserChoice" })
+        {
+            using var key = extensionKey.OpenSubKey(choice);
+            if (key?.GetValue("ProgId") is string progId && progId.Length > 0) return progId;
+        }
+        return null;
     }
 
     private enum AssocStr

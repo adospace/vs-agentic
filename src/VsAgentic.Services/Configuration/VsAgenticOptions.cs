@@ -68,6 +68,13 @@ public class VsAgenticOptions
     public bool UseClaudeMcpServers { get; set; }
 
     /// <summary>
+    /// Folder of the VsAgentic plugins; see <see cref="Plugins.PluginCatalog"/>.
+    /// The plugins turned on there are loaded into every chat started after
+    /// the change. Not on the Options page: the Plugins page manages it.
+    /// </summary>
+    public string PluginsFolder { get; set; } = Plugins.PluginCatalog.DefaultRoot;
+
+    /// <summary>
     /// Pass the folders of the solution's projects that lie outside the
     /// working directory to the CLI with <c>--add-dir</c>. Off by default: a
     /// cloned solution decides where its projects are, and an added folder is

@@ -129,10 +129,21 @@ public static class RiskNotes
                     downloaded.Add(file);
             }
 
+        // A name without an extension (curl -LO https://x/run) looks like any
+        // other word, so only the file the download really writes counts.
+        var written = new HashSet<string>(
+            segments.Where(IsDownload).SelectMany(s => WrittenFiles(Words(s.Text))),
+            StringComparer.OrdinalIgnoreCase);
+
         for (var i = 0; i < segments.Count; i++)
         {
             var segment = segments[i];
             if (!segment.Piped) pipelineDownloads = false;
+
+            // & ([scriptblock]::Create((irm …))): PowerShell makes code of the
+            // text in the brackets.
+            if (!posix && segment.OpensGroup && segment.Text.EndsWith("scriptblock]::Create", StringComparison.OrdinalIgnoreCase))
+                lineEvaluates = true;
 
             var words = Words(segment.Text);
             var (name, args, programWord) = Program(words, notes, posix);
@@ -154,6 +165,16 @@ public static class RiskNotes
                 ((RunsInput.Contains(name) && args.Any(a => FileName(a) is { } f && downloaded.Contains(f))) ||
                  (FileName(programWord) is { } run && downloaded.Contains(run))))
                 notes.Add(RunsDownloadedCode);
+
+            // curl -LO https://x/run && chmod +x run && ./run, … && sh run.
+            if (written.Count > 0 && !IsDownload(segment))
+            {
+                var script = RunsInput.Contains(name)
+                    ? args.FirstOrDefault(a => !a.StartsWith("-", StringComparison.Ordinal))
+                    : programWord.IndexOfAny(new[] { '/', '\\' }) >= 0 ? programWord : null;
+                if (script is not null && FileName(script) is { } started && written.Contains(started))
+                    notes.Add(RunsDownloadedCode);
+            }
 
             if (IsDownload(segment)) pipelineDownloads = true;
 
@@ -276,6 +297,79 @@ public static class RiskNotes
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// The files a download command writes: the target of > or of -o, -O and
+    /// -OutFile, and the name at the end of the URL when the command saves
+    /// under that name (curl -O, wget without -O).
+    /// </summary>
+    private static IEnumerable<string> WrittenFiles(List<string> words)
+    {
+        var at = words.FindIndex(w => Downloaders.Contains(Leaf(w)));
+        if (at < 0) yield break;
+
+        var program = Leaf(words[at]);
+        var wget = program == "wget";
+        var curl = program == "curl";
+        var keepsUrlName = wget;
+        var targets = new List<string>();
+
+        for (var i = at + 1; i < words.Count; i++)
+        {
+            var w = words[i];
+            var next = i + 1 < words.Count ? words[i + 1] : "";
+
+            if (w == ">" || w == ">>")
+            {
+                targets.Add(next);
+            }
+            else if (w.StartsWith(">", StringComparison.Ordinal))
+            {
+                targets.Add(w.TrimStart('>'));
+            }
+            else if (w.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (curl && w is "--remote-name" or "--remote-name-all") keepsUrlName = true;
+                else if ((curl && w == "--output") || (wget && w == "--output-document"))
+                {
+                    targets.Add(next);
+                    keepsUrlName &= curl;
+                }
+                else if (wget && w.StartsWith("--output-document=", StringComparison.Ordinal))
+                {
+                    targets.Add(w.Substring("--output-document=".Length));
+                    keepsUrlName = false;
+                }
+            }
+            else if (w.Length > 1 && w[0] == '-')
+            {
+                // A cluster of short flags: -fsSLo run, -LO, -qO run.
+                var letters = w.Substring(1);
+                if (curl)
+                {
+                    if (letters.IndexOf('O') >= 0) keepsUrlName = true;
+                    if (letters[letters.Length - 1] == 'o') targets.Add(next);
+                }
+                if (wget && letters[letters.Length - 1] == 'O')
+                {
+                    targets.Add(next);
+                    keepsUrlName = false;
+                }
+
+                // iwr and irm; curl and wget are aliases of iwr in Windows PowerShell.
+                if (letters.Equals("OutFile", StringComparison.OrdinalIgnoreCase)) targets.Add(next);
+            }
+        }
+
+        foreach (var target in targets)
+            if (FileName(target) is { } file)
+                yield return file;
+
+        if (!keepsUrlName) yield break;
+        foreach (var w in words.Where(w => w.Contains("://")))
+            if (UrlFileName(w) is { } file)
+                yield return file;
     }
 
     /// <summary>The last part of a URL's path, without query and fragment; null when there is none.</summary>

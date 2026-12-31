@@ -42,7 +42,8 @@ internal sealed class OpenWebPageDialog : DialogWindow
 
         _dontAsk = new CheckBox
         {
-            Content = "_Don't ask again for .html files in the repository",
+            // The option is stored for the user, not for the solution.
+            Content = "_Don't ask again for HTML files, in all solutions",
             Margin = new Thickness(0, 14, 0, 0),
             ToolTip = "To be asked again: Tools, Options, VsAgentic, Open HTML files without asking",
         };

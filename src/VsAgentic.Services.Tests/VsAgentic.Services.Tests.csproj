@@ -25,6 +25,12 @@
     <ProjectReference Include="..\VsAgentic.Services\VsAgentic.Services.csproj" />
     <!-- To make a recording for the Windows recognizer: the engine speaks it. -->
     <Reference Include="System.Speech" />
+    <!-- For the dispatcher tests. -->
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\VsAgentic.UI\ViewModels\DispatcherOrder.cs" Link="DispatcherOrder.cs" />
   </ItemGroup>
 
 </Project>

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Web.WebView2.Core;
 using VsAgentic.Services.Abstractions;
+using VsAgentic.Services.Services;
 using VsAgentic.UI.ViewModels;
 
 namespace VsAgentic.UI.Controls;
@@ -33,6 +34,31 @@ public partial class ChatWebView : UserControl
     public static ILogger Logger { get; set; } = NullLogger.Instance;
 
     /// <summary>
+    /// Set by the host. Takes file names without a folder, as the model wrote
+    /// them in code spans, and returns the full path found for each; a name
+    /// that is not found is left out. The page links a name only once it has
+    /// a path, so a word that merely looks like a file name stays plain code.
+    /// </summary>
+    public static Func<IReadOnlyList<string>, Task<IReadOnlyDictionary<string, string>>>? FileNameResolver { get; set; }
+
+    /// <summary>
+    /// Set by the host. Takes the raw path of a file link whose menu has just
+    /// opened and says what the menu should offer for it.
+    /// </summary>
+    public static Func<string, Task<FileLinkInfo?>>? FileLinkInfoProvider { get; set; }
+
+    /// <summary>
+    /// The page asks once per rendered message. A message rarely names more
+    /// than a few files; the cap keeps a list of names from turning into a
+    /// long search.
+    /// </summary>
+    private const int MaxFileNamesPerLookup = 50;
+
+    // Names the page asked for that wait for the search; see ResolveFileNamesAsync.
+    private readonly HashSet<string> _fileNamesToFind = new(StringComparer.OrdinalIgnoreCase);
+    private bool _findingFileNames;
+
+    /// <summary>
     /// How long a user data folder survives once its owner can no longer be
     /// confirmed. See <see cref="IsTooOld"/> and
     /// <see cref="PurgeLegacySharedFolder"/>.
@@ -47,6 +73,12 @@ public partial class ChatWebView : UserControl
     /// single level that the chat and the chrome around it share.
     /// </summary>
     public event Action<int>? ZoomChangeRequested;
+
+    /// <summary>
+    /// Raised when Ctrl+U is pressed while the page has the focus. WPF does
+    /// not see that key, so the page forwards it.
+    /// </summary>
+    public event Action? AttachFilesRequested;
 
     /// <summary>
     /// Raised when the user presses "Run in background" on a running step.
@@ -134,6 +166,11 @@ public partial class ChatWebView : UserControl
 
             WebView.NavigationCompleted += OnNavigationCompleted;
             WebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            // Links in replies open with target=_blank. Left alone, WebView2
+            // opens them in a window of its own, a browser without the user's
+            // profile, sign-ins or extensions. They go to the default browser.
+            WebView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+            WebView.CoreWebView2.NavigationStarting += OnNavigationStarting;
 
             var html = LoadHtmlTemplate();
             WebView.NavigateToString(html);
@@ -564,6 +601,44 @@ public partial class ChatWebView : UserControl
         }
     }
 
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // No new window ever: the chat has nothing that needs one.
+        e.Handled = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        // The page itself comes from NavigateToString. A web address here is a
+        // link without a target: it would replace the chat with the page.
+        if (WebLink.ToOpenableUri(e.Uri) is null) return;
+        e.Cancel = true;
+        if (e.IsUserInitiated) OpenInDefaultBrowser(e.Uri);
+    }
+
+    /// <summary>
+    /// Hands a web or mail address to the shell, which opens the user's
+    /// default browser or mail program. Anything else is dropped.
+    /// </summary>
+    private void OpenInDefaultBrowser(string? url)
+    {
+        var uri = WebLink.ToOpenableUri(url);
+        if (uri is null)
+        {
+            Logger.LogInformation("[ChatWebView] Link not opened, only http, https and mailto go to the browser: {Url}", url);
+            return;
+        }
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] Could not open {Url} in the default browser.", uri.AbsoluteUri);
+        }
+    }
+
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var json = e.TryGetWebMessageAsString();
@@ -581,16 +656,45 @@ public partial class ChatWebView : UserControl
                 var action = root.GetProperty("action").GetString() switch
                 {
                     "open" => FileLinkAction.Open,
+                    "openWithDefaultApp" => FileLinkAction.OpenWithDefaultApp,
                     "copyPath" => FileLinkAction.CopyPath,
+                    "copyContents" => FileLinkAction.CopyContents,
                     "showInExplorer" => FileLinkAction.ShowInExplorer,
                     _ => (FileLinkAction?)null,
                 };
                 if (!string.IsNullOrEmpty(path) && action.HasValue)
                     FileLinkRequested?.Invoke(path!, action.Value);
             }
+            else if (type == "fileLinkInfo")
+            {
+                var path = root.GetProperty("path").GetString();
+                var request = root.GetProperty("request").GetInt32();
+                if (!string.IsNullOrEmpty(path))
+                    _ = DescribeFileLinkAsync(path!, request);
+            }
+            else if (type == "resolveFileNames")
+            {
+                foreach (var name in root.GetProperty("names").EnumerateArray()
+                    .Select(n => n.GetString())
+                    .Where(n => !string.IsNullOrEmpty(n) && n!.Length <= 255)
+                    .Take(MaxFileNamesPerLookup))
+                {
+                    _fileNamesToFind.Add(name!);
+                }
+                if (!_findingFileNames && _fileNamesToFind.Count > 0)
+                    _ = ResolveFileNamesAsync();
+            }
+            else if (type == "openUrl")
+            {
+                OpenInDefaultBrowser(root.GetProperty("url").GetString());
+            }
             else if (type == "zoom")
             {
                 ZoomChangeRequested?.Invoke(root.GetProperty("step").GetInt32());
+            }
+            else if (type == "attachFiles")
+            {
+                AttachFilesRequested?.Invoke();
             }
             else if (type == "moveToBackground")
             {
@@ -630,6 +734,77 @@ public partial class ChatWebView : UserControl
         {
             // Ignore malformed messages
         }
+    }
+
+    /// <summary>
+    /// Looks the waiting names up and hands the answer back to the page. Every
+    /// name gets an answer, found or not, so the page stops waiting for it.
+    /// Only one search runs at a time: names the page asks for meanwhile wait,
+    /// and the next search takes them together. The page asks for each name
+    /// once, so the names waiting are no more than the chat holds.
+    /// </summary>
+    private async Task ResolveFileNamesAsync()
+    {
+        _findingFileNames = true;
+        try
+        {
+            while (_fileNamesToFind.Count > 0)
+            {
+                var names = _fileNamesToFind.Take(MaxFileNamesPerLookup).ToList();
+                foreach (var name in names) _fileNamesToFind.Remove(name);
+
+                IReadOnlyDictionary<string, string> found = new Dictionary<string, string>();
+                try
+                {
+                    if (FileNameResolver is { } resolver)
+                        found = await resolver(names);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[ChatWebView] File name lookup failed.");
+                }
+
+                var answer = names.ToDictionary(
+                    n => n,
+                    n => found.TryGetValue(n, out var path) ? path : null,
+                    StringComparer.OrdinalIgnoreCase);
+                await ExecuteOrQueueAsync($"fileNamesResolved({JsonSerializer.Serialize(answer)})");
+            }
+        }
+        finally
+        {
+            _findingFileNames = false;
+        }
+    }
+
+    /// <summary>
+    /// Answers the menu that has just opened on a file link. The page shows
+    /// the menu at once and fills in the program name when this arrives.
+    /// </summary>
+    private async Task DescribeFileLinkAsync(string path, int request)
+    {
+        FileLinkInfo? info = null;
+        try
+        {
+            if (FileLinkInfoProvider is { } provider)
+                info = await provider(path);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ChatWebView] File link info failed.");
+        }
+        if (info is null) return;
+
+        var answer = new
+        {
+            found = info.Found,
+            appName = info.AppName,
+            appIcon = info.AppIcon,
+            isProgram = info.IsProgram,
+            textProblem = info.TextProblem,
+            outsideWorkspace = info.OutsideWorkspace,
+        };
+        await ExecuteOrQueueAsync($"fileLinkInfo({request}, {JsonSerializer.Serialize(answer)})");
     }
 
     // --- Public API ---
@@ -713,6 +888,16 @@ public partial class ChatWebView : UserControl
     {
         return ExecuteOrQueueAsync(
             $"setBody({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(body)}, {JsonSerializer.Serialize(bodyMode.ToString())})");
+    }
+
+    /// <summary>
+    /// Shows the images a tool step returned. Like the images of a message,
+    /// they go to the page as virtual-host URLs, written when the script runs.
+    /// </summary>
+    public Task SetImagesAsync(string id, List<string> images)
+    {
+        return ExecuteOrQueueAsync(() =>
+            $"setImages({JsonSerializer.Serialize(id)}, {JsonSerializer.Serialize(MaterializeImages(new ChatMessageData { Images = images }).Images)})");
     }
 
     public Task CompleteMessageAsync(string id)

@@ -24,20 +24,26 @@
 ## ✨ Features
 
 ### 🤖 Powered by Claude Code CLI
-VsAgentic uses the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) as its backend, leveraging your Claude subscription (Pro/Max) to understand your questions and act on your codebase — not just answer them. The CLI handles model selection, tool execution, and all agentic capabilities natively.
+VsAgentic uses the [Claude Code CLI](https://code.claude.com/docs/en/overview) as its backend, leveraging your Claude subscription (Pro/Max) to understand your questions and act on your codebase — not just answer them. The CLI handles model selection, tool execution, and all agentic capabilities natively.
 
 ### ⚙️ Configurable Settings
 Settings are available in the Visual Studio **Tools → Options → VsAgentic** dialog:
 
 **Claude CLI**
 - **Claude CLI Path** — path to the `claude` executable (defaults to `claude` on PATH)
+- **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
+- **Check setup** — click **…** to check the CLI and its version, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check. For a problem it can fix, the check offers a button: **Install Claude Code**, **Update Claude Code**, **Sign in**, or **Use this Claude Code** when `claude.exe` is on disk but not on Visual Studio's PATH
+
+**Model and permissions**
 - **CLI Permission Mode** — the permission mode a new chat starts in. The dropdown under the chat input changes it for one chat. See [Permissions](#-permissions)
 - **Model** / **Reasoning effort** — remembered from the model button under the chat input
 - **Show thinking summaries** — show a **Thinking** step with a short summary of what Claude thought before it answered (on by default)
-- **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
+
+**Context and limits**
 - **Background command limit** — most time Claude may give a shell command before the CLI stops it. The CLI allows 2 hours (`CliDefault`, the default); the other values raise this through `BASH_MAX_TIMEOUT_MS` for a background command (dev server, watcher) and for a foreground command alike
-- **Check for CLI updates** — show a banner when a newer Claude Code CLI is available. The banner offers to run `claude update`; nothing is installed without a click
-- **Check setup** — click **…** to check the CLI and its version, the sign-in, the Visual Studio tools, the chat view and your Claude Code settings files. Typing `/doctor` in a chat runs the same check. For a problem it can fix, the check offers a button: **Install Claude Code**, **Update Claude Code**, **Sign in**, or **Use this Claude Code** when `claude.exe` is on disk but not on Visual Studio's PATH
+
+**Access and connections**
+- **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
 
 **Commits and pull requests**
 - **Attribution** — the line Claude adds at the end of a commit message and a pull request description: your Claude Code setting (`CliSetting`, the default), no line (`Off`), or your own text (`Custom`)
@@ -130,7 +136,7 @@ Responses are rendered with full Markdown support — syntax-highlighted code bl
 
 ### 📎 Context and Attachments
 - **@ menu** — type `@` to insert a file or folder path, or to attach a commit, the changes of the current branch, or a pull request
-- **Files and images** — paste with Ctrl+V (screenshots and files copied in Explorer), drop files on the message box, or use the attach button. Images go inline; other files are sent as a path
+- **Files and images** — paste with Ctrl+V (screenshots and files copied in Explorer), drop files on the message box, or use the attach button (**Ctrl+U**). Images go inline; other files are sent as a path
 - **Editor** — click the chip with the active file and selection, or right-click in the editor and choose **Add to VsAgentic Chat**
 - **AGENTS.md** — when the solution has an `AGENTS.md` that your `CLAUDE.md` does not load, a banner offers **Import AGENTS.md**. It adds `@AGENTS.md` to `CLAUDE.md`, or creates `CLAUDE.md` with that line
 
@@ -164,7 +170,7 @@ The permission mode dropdown under the chat input changes the mode for that chat
 
 - **Visual Studio 2026** version **17.14 or later** (Community, Professional, or Enterprise)
 - **Windows x64** (amd64)
-- **[Node.js](https://nodejs.org/)** (v18 or later) — required to install the Claude Code CLI
+- **The [Claude Code CLI](https://code.claude.com/docs/en/setup)** — see **Setup** below. The native installer needs nothing else. Only the npm package needs [Node.js](https://nodejs.org/) 18 or later
 - **An active [Claude Pro or Max subscription](https://claude.ai/pricing)** — VsAgentic uses the Claude Code CLI which requires a paid Claude subscription. API keys are **not** supported.
 
 ---
@@ -187,25 +193,29 @@ The permission mode dropdown under the chat input changes the mode for that chat
 
 ### 1. Install the Claude Code CLI
 
-Follow the official [Claude Code installation guide](https://docs.anthropic.com/en/docs/claude-code/getting-started) or run:
+Open PowerShell and run the native installer:
 
 ```
-npm install -g @anthropic-ai/claude-code
+irm https://claude.ai/install.ps1 | iex
 ```
+
+The installer puts `claude.exe` in `%USERPROFILE%\.local\bin`. Visual Studio keeps the `PATH` it started with, so if it was open during the install, run **Check setup** and click **Use this Claude Code**, or restart Visual Studio. You can also skip this step: when Claude Code is missing, **Check setup** offers **Install Claude Code**, which runs the same installer.
+
+If you use npm, `npm install -g @anthropic-ai/claude-code` also works and needs Node.js 18 or later. For other ways, see the official [Claude Code setup guide](https://code.claude.com/docs/en/setup).
 
 ### 2. Log in with your Claude subscription
 
 Open a terminal (PowerShell or Command Prompt) and run:
 
 ```
-claude login
+claude auth login
 ```
 
 This will open your browser to authenticate with your Claude account. You need an active **Pro** or **Max** subscription.
 
 If you skip this step, or the login expires, the chat shows a **Sign in with Claude** button that runs the login in a console window.
 
-> For detailed instructions, see the official [Claude Code authentication docs](https://docs.anthropic.com/en/docs/claude-code/getting-started#authentication).
+> For detailed instructions, see the official [Claude Code authentication docs](https://code.claude.com/docs/en/authentication).
 
 ### 3. Verify the CLI works
 
@@ -217,7 +227,7 @@ If you see a response from Claude, you're all set.
 
 ### 4. Configure VsAgentic (optional)
 
-- If `claude` is not on your PATH, go to **Tools → Options → VsAgentic → General** and set **Claude CLI Path** to the full path (e.g. `C:\Users\<you>\AppData\Roaming\npm\claude.cmd`)
+- If `claude` is not on your PATH, go to **Tools → Options → VsAgentic → General** and set **Claude CLI Path** to the full path: `C:\Users\<you>\.local\bin\claude.exe` for the native installer, or `C:\Users\<you>\AppData\Roaming\npm\claude.cmd` for npm. **Check setup** finds both and offers **Use this Claude Code**
 
 ### 5. Set up dictation (optional)
 
@@ -252,9 +262,9 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 
 | Error | Cause | Fix |
 |-------|-------|-----|
-| **"Not logged in · Please run /login"** | The CLI is not authenticated | Run `claude login` from a terminal and complete the browser-based login flow |
+| **"Not logged in · Please run /login"** | The CLI is not authenticated | Click **Sign in with Claude** in the chat, or run `claude auth login` from a terminal and complete the browser-based login flow |
 | **"Invalid API key"** | A Claude Code settings file sets an API key: `ANTHROPIC_API_KEY` in its `env` block, or `apiKeyHelper`. VsAgentic clears the `ANTHROPIC_API_KEY` environment variable, but the CLI applies these settings after that | Remove `ANTHROPIC_API_KEY` from `env` and remove `apiKeyHelper` in `%USERPROFILE%\.claude\settings.json` and in `.claude\settings.json` / `.claude\settings.local.json` of the solution folder, then start a new chat — VsAgentic uses subscription auth, not API keys |
-| **"Failed to start Claude CLI"** | The `claude` command was not found | Install the CLI with `npm install -g @anthropic-ai/claude-code`, or set the full path in **Tools → Options → VsAgentic** |
+| **"Failed to start Claude CLI"** | The `claude` command was not found | Install the CLI (see **Setup** above), or set the full path in **Tools → Options → VsAgentic** |
 | **Update banner keeps appearing after upgrading** | Visual Studio may keep stale extension directories from a previous version and continue loading old files | Close VS, go to `%LOCALAPPDATA%\Microsoft\VisualStudio\<instance>\Extensions\`, delete any old VsAgentic folders (check `extension.vsixmanifest` inside each to identify the version), and restart VS |
 | **The microphone button opens the options** | No speech provider is chosen | Set **Provider** in **Tools → Options → VsAgentic → Dictation** (see [Set up dictation](#5-set-up-dictation-optional)) |
 | **"The microphone recorded only silence"** or **"The microphone could not be opened"** | Windows blocks the microphone for desktop apps, the microphone is muted, or another program is using it | In **Settings → Privacy & security → Microphone**, turn on **Microphone access** and **Let desktop apps access your microphone**. VsAgentic offers to open this page |
@@ -281,6 +291,7 @@ To check the setup, type `/doctor` in a chat, or click **…** next to **Check s
 | **Escape** | Message box | Clear the text (Ctrl+Z brings it back); press again to remove the attachments |
 | **Tab** | Empty message box | Take the suggested next prompt |
 | **@** / **/** | Message box | Open the @ menu or the command menu |
+| **Ctrl+U** | Chat | Attach files |
 | **Ctrl+F**, **F3**, **Shift+F3** | Chat | Find text, next match, previous match |
 | **Ctrl+mouse wheel**, **Ctrl+Plus**, **Ctrl+Minus**, **Ctrl+0** | Chat | Zoom in, zoom out, back to 100% |
 | **Alt+1…9**, **Ctrl+Enter** | Question card | Pick an option, submit |

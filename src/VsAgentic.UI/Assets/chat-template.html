@@ -327,9 +327,56 @@ body::after {
     color: var(--text-primary);
     user-select: none;
 }
+.ctx-menu-item {
+    display: flex;
+    align-items: center;
+}
 .ctx-menu-item:hover {
     background: var(--accent);
     color: #fff;
+}
+/* A fixed column, so the labels line up whether or not an item has an icon. */
+.ctx-menu-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0 8px 0 -8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.ctx-menu-icon img { width: 16px; height: 16px; }
+.ctx-menu-item.disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.ctx-menu-item.disabled:hover {
+    background: transparent;
+    color: var(--text-primary);
+}
+/* A line about the menu's subject (which file a name matched, why the items
+   below are disabled). Not an item: no hover, no click. */
+.ctx-menu-note {
+    display: flex;
+    align-items: center;
+    padding: 4px 16px;
+    font-size: 12px;
+    /* Full text color: the note must read better than the greyed items. */
+    color: var(--text-primary);
+    max-width: 360px;
+    cursor: default;
+    user-select: none;
+}
+.ctx-menu-note .ctx-menu-icon { color: var(--error); }
+.ctx-menu-note-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ctx-menu-sep {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--border);
 }
 
 /* Message containers */
@@ -618,6 +665,8 @@ body::after {
     text-overflow: ellipsis;
 }
 .msg-notice > .file-link { flex: none; }
+/* In a row, a task's end lines up with the steps and replies around it. */
+.activity-items > .msg-notice { padding: 0 8px; }
 .notice-Success .notice-icon { color: var(--success); }
 .notice-Error .notice-icon { color: var(--error); }
 .notice-Info .notice-icon { color: var(--text-muted); }
@@ -703,6 +752,10 @@ body::after {
 }
 .plan-header .msg-status { font-size: 10px; }
 .plan-body { margin-top: 6px; }
+/* Under the body, at its indent. */
+.msg-toolstep > .msg-images {
+    margin: 6px 0 4px 18px;
+}
 .toolstep-body.capped {
     max-height: 120px;
     overflow: hidden;
@@ -837,6 +890,16 @@ body::after {
     flex-shrink: 0;
     font-size: 11px;
 }
+/* Says that a step in the row returned an image, so the row is worth opening. */
+.activity-images {
+    flex-shrink: 0;
+    display: none;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+}
+.activity-images.visible { display: inline-flex; }
+.activity-images svg { width: 13px; height: 13px; }
 .activity-items {
     display: none;
     border-top: 1px solid var(--border);
@@ -1127,6 +1190,100 @@ var wholePathRe = /^(?:(?:[A-Za-z]:[\\\/]|\.{0,2}\/)(?:(?:[\w\-\.@]+|[\w@][\w\-@
 // ordinary prose opens a run that swallows half a sentence.
 var textScanRe = new RegExp('"[^"\\r\\n]+"|' + filePathRe.source, 'g');
 
+// A file name without a folder, as a whole code span: `PREDLOG_047.sql`,
+// `App.xaml.cs:42`. Unlike a path, a name alone does not say where the file
+// is, and many words in code spans have the same shape (`node.nodeValue`). So
+// such a span becomes a link only once the file is found: in the paths the
+// session's own steps show, or by the host searching the repository.
+var bareNameRe = /^([\w\-@][\w\-\.@]*\.[a-z][a-zA-Z0-9]{0,9})((?::\d+)(?:-\d+)?)?$/;
+
+// Lower-cased name -> full path, or null when the host found nothing. A name
+// that is in the map but undefined is waiting for the host's answer.
+var _fileNames = {};
+var _fileNamesToAsk = [];
+
+function fileNameOf(path) {
+    var clean = path.replace(/:\d+(?:-\d+)?$/, '');
+    var parts = clean.split(/[\\\/]/);
+    return parts[parts.length - 1];
+}
+
+// The last link in the chat to a file with this name: the step that wrote or
+// read it shows its full path. A link with a drive wins over a relative one.
+function knownPathFor(name) {
+    var lower = name.toLowerCase();
+    var links = document.querySelectorAll('a.file-link[data-path]');
+    var relative = null;
+    for (var i = links.length - 1; i >= 0; i--) {
+        // A link made from a bare name is a guess itself.
+        if (links[i].dataset.matchedByName) continue;
+        var path = links[i].dataset.path.replace(/:\d+(?:-\d+)?$/, '');
+        if (!/[\\\/]/.test(path)) continue;
+        if (fileNameOf(path).toLowerCase() !== lower) continue;
+        if (/^[A-Za-z]:[\\\/]/.test(path)) return path;
+        if (!relative) relative = path;
+    }
+    return relative;
+}
+
+function makeBareNameLink(code, path, line) {
+    var a = document.createElement('a');
+    a.href = '#';
+    a.className = 'file-link';
+    a.dataset.path = path + (line || '');
+    a.dataset.matchedByName = '1';
+    a.textContent = code.textContent;
+    a.title = path;
+    code.textContent = '';
+    code.appendChild(a);
+}
+
+function linkBareFileName(code) {
+    var m = bareNameRe.exec(code.textContent.trim());
+    if (!m) return;
+    var name = m[1];
+    var key = name.toLowerCase();
+    var known = knownPathFor(name);
+    if (known) { makeBareNameLink(code, known, m[2]); return; }
+    if (key in _fileNames) {
+        if (_fileNames[key]) makeBareNameLink(code, _fileNames[key], m[2]);
+        return;
+    }
+    _fileNames[key] = undefined;
+    _fileNamesToAsk.push(name);
+}
+
+function requestFileNames() {
+    if (!_fileNamesToAsk.length) return;
+    var names = _fileNamesToAsk;
+    _fileNamesToAsk = [];
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'resolveFileNames', names:names}));
+    } catch (e) {
+        // No host (a page opened on its own): the names stay plain code.
+    }
+}
+
+// The host's answer: name -> full path, or null. Links every code span that
+// names one of the files found, also those rendered while the search ran.
+function fileNamesResolved(map) {
+    var any = false;
+    for (var name in map) {
+        _fileNames[name.toLowerCase()] = map[name] || null;
+        if (map[name]) any = true;
+    }
+    if (!any) return;
+    var codes = document.querySelectorAll('code');
+    for (var i = 0; i < codes.length; i++) {
+        var code = codes[i];
+        if (code.closest('pre') || code.querySelector('a')) continue;
+        var m = bareNameRe.exec(code.textContent.trim());
+        if (!m) continue;
+        var path = _fileNames[m[1].toLowerCase()];
+        if (path) makeBareNameLink(code, path, m[2]);
+    }
+}
+
 // Appends txt[from, start) as text and txt[start, end) as a file link, and
 // returns where the next piece starts.
 function appendFileLink(frag, txt, from, start, end) {
@@ -1161,8 +1318,11 @@ function linkifyFilePaths(container) {
             a.title = 'Open in editor';
             code.textContent = '';
             code.appendChild(a);
+        } else {
+            linkBareFileName(code);
         }
     }
+    requestFileNames();
     var links = container.querySelectorAll('a[href]');
     for (var j = 0; j < links.length; j++) {
         var link = links[j];
@@ -1302,9 +1462,25 @@ function createScrollButton() {
 // know that a block of text is the reply until the turn ends without anything
 // following it. So text is left out in the open as it arrives and pulled into
 // the row only once a further step proves it was commentary after all.
+//
+// A subagent or command in the background that ends wakes the CLI, which then
+// starts a turn of its own. Those turns belong to the user's prompt as much as
+// the first one, so they fold into its row as well: the line for the end of
+// the task goes into the row, and so does the reply before it once the next
+// turn shows that it was not the last word. What stands in the end is the
+// prompt, one row, and the reply the work ended on.
 
 var _activityGroup = null;
 var _pendingText = null;
+
+// The row of the user's latest prompt, kept after the turn ends so that a turn
+// the end of a background task starts can fold into it.
+var _turnRow = null;
+// The text the last turn ended on, while it still stands in the open.
+var _turnReply = null;
+// That text once a background task has ended after it: the next thing the
+// session does moves it into the row, ahead of the line for the task's end.
+var _replyToFold = null;
 
 function isActivityType(type) {
     return type === 'ToolStep' || type === 'Thinking';
@@ -1391,13 +1567,45 @@ function setActivityCount(group, count) {
     if (el) el.textContent = count === 1 ? '1 step' : count + ' steps';
 }
 
+// A picture outline; drawn in the text colour, so it follows the theme.
+var IMAGE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3">' +
+    '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6" r="1.3"/>' +
+    '<path d="M2 12l4-4 3 3 2-2 3.5 3.5"/></svg>';
+
+// Shows in the header of every row around `el` how many images its steps hold,
+// a subagent's row included. The row's own header, not one inside it: a row
+// nests inside an Agent step of another row.
+function refreshActivityImages(el) {
+    for (var group = el.closest('.activity'); group; group = group.parentNode.closest('.activity')) {
+        var n = group.querySelectorAll('.activity-items .msg-toolstep > .msg-images > img').length;
+        var badge = group.querySelector(':scope > .activity-header > .activity-images');
+        if (!badge) continue;
+        badge.classList.toggle('visible', n > 0);
+        badge.querySelector('.activity-images-count').textContent = n > 1 ? String(n) : '';
+        badge.title = n === 0 ? '' : n === 1 ? '1 image in these steps' : n + ' images in these steps';
+    }
+}
+
 // The one-line summary a group carries once it is closed: which tools ran,
 // most recent last, so the row still says what happened without being opened.
 function activitySummary(group) {
     var tools = group._tools || [];
-    if (!tools.length) return 'Earlier output';
-    if (tools.length <= 4) return tools.join(', ');
-    return tools.slice(0, 4).join(', ') + ' +' + (tools.length - 4) + ' more';
+    var text = !tools.length ? (group._ended ? '' : 'Earlier output')
+             : tools.length <= 4 ? tools.join(', ')
+             : tools.slice(0, 4).join(', ') + ' +' + (tools.length - 4) + ' more';
+    var ended = endedTasksSummary(group);
+    return text && ended ? text + ' · ' + ended : (text || ended);
+}
+
+// "3 agents finished · 19:24–19:32": the background tasks that ended in the
+// row, and when. The times are missing for lines saved before they had one.
+function endedTasksSummary(group) {
+    var ended = group._ended;
+    if (!ended || !ended.count) return '';
+    var noun = ended.commands === 0 ? 'agent' : ended.agents === 0 ? 'command' : 'background task';
+    var text = ended.count + ' ' + noun + (ended.count === 1 ? '' : 's') + ' finished';
+    if (ended.first) text += ' · ' + ended.first + (ended.last !== ended.first ? '–' + ended.last : '');
+    return text;
 }
 
 // The step's own body is markdown meant for the expanded view; the header has
@@ -1448,9 +1656,14 @@ function createActivityGroup(before, host) {
     var count = document.createElement('span');
     count.className = 'activity-count';
 
+    var images = document.createElement('span');
+    images.className = 'activity-images';
+    images.innerHTML = IMAGE_ICON + '<span class="activity-images-count"></span>';
+
     header.appendChild(arrow);
     header.appendChild(dot);
     header.appendChild(current);
+    header.appendChild(images);
     header.appendChild(count);
 
     var items = document.createElement('div');
@@ -1476,22 +1689,129 @@ function createActivityGroup(before, host) {
 // Text the turn has moved on from. Called before anything else is added, so
 // the row it goes into is always the one it chronologically belongs to.
 function absorbPendingText() {
+    foldReply();
     if (!_pendingText) return;
     var text = _pendingText;
     _pendingText = null;
-    if (!_activityGroup) _activityGroup = createActivityGroup(text);
+    if (!_activityGroup) _activityGroup = rememberTurnRow(createActivityGroup(text));
     _activityGroup.querySelector('.activity-items').appendChild(text);
+}
+
+// A row of the prompt's, unless it is a check's: those keep to their block.
+function rememberTurnRow(row) {
+    if (!_checkBlock) _turnRow = row;
+    return row;
+}
+
+// Text is standing in the open if it is not in a row yet.
+function isStanding(el) {
+    return !!(el && el.parentNode && !el.closest('.activity'));
+}
+
+// Moves the reply a background task ended after into the row. It goes ahead
+// of the lines for tasks that ended after it, where it was in time.
+function foldReply() {
+    var text = _replyToFold;
+    _replyToFold = null;
+    var row = _activityGroup || _turnRow;
+    var items = row ? row.querySelector('.activity-items') : null;
+    var waiting = items ? items.querySelectorAll(':scope > .msg-notice.after-reply') : [];
+    if (isStanding(text)) {
+        if (_pendingText === text) _pendingText = null;
+        if (_turnReply === text) _turnReply = null;
+        if (!row) {
+            row = _turnRow = createActivityGroup(text);
+            items = row.querySelector('.activity-items');
+        }
+        items.insertBefore(text, waiting[0] || null);
+    }
+    for (var i = 0; i < waiting.length; i++) waiting[i].classList.remove('after-reply');
+}
+
+// The end of a subagent or command that ran in the background. The line for
+// it is written by the view model, which also opens the turn it starts with a
+// BackgroundUpdate mark that names the same task.
+function isTaskEndNotice(type, data) {
+    return type === 'Notice' && !!data.TaskStepId && !isCheckMark(type, data);
+}
+
+// Puts the line for a task's end into the row of the prompt instead of the
+// transcript. It does not count as a step, and does not join the list of
+// tools; the header counts it among the tasks that ended. False when there is
+// no row to put it in.
+function addTaskEndToRow(div, data) {
+    // A check keeps its block; the line stands, and the turn after it opens a
+    // block of its own as before.
+    if (_checkBlock) return false;
+    var running = !!_activityGroup;
+    // Text of the turn that is still open, or, once it closed, its reply. A
+    // restored session closes no turns, so both cases come here.
+    var reply = _pendingText || (isStanding(_turnReply) ? _turnReply : null);
+    var row = _activityGroup || _turnRow;
+    if (!row && reply) row = _turnRow = createActivityGroup(reply);
+    if (!row) return false;
+    if (!running) row.classList.remove('running');
+
+    // The reply stays where it is until the session does something more.
+    // Should the task end be the last thing, the reply is still the answer.
+    if (reply) {
+        _replyToFold = reply;
+        div.classList.add('after-reply');
+    }
+    row.querySelector('.activity-items').appendChild(div);
+
+    var ended = row._ended || (row._ended = { count: 0, agents: 0, commands: 0, first: '', last: '' });
+    ended.count++;
+    if (/^(Agent "|Background agent)/.test(data.Content || '')) ended.agents++;
+    else ended.commands++;
+    if (data.Title) {
+        if (!ended.first) ended.first = data.Title;
+        ended.last = data.Title;
+    }
+    if (data.Status === 'Error') row.classList.add('has-error');
+
+    // A row at work says what just happened; one at rest sums it up.
+    if (running) {
+        setActivityLabel(row, data.Content || '');
+        setActivityDetail(row, '');
+    } else {
+        setActivityLabel(row, activitySummary(row));
+        setActivityDetail(row, '');
+    }
+    return true;
+}
+
+// The turn a background task's end starts goes on in the row of the prompt.
+// Whichever comes first, the mark or the line for the end, the turn shows
+// that the reply before it was not the last word.
+// False when there is nothing of the prompt's to go on in: the caller then
+// opens a block for the turn, as for any other task.
+function resumeTurnRow() {
+    if (_checkBlock) return false;
+    if (!_replyToFold) _replyToFold = _pendingText || (isStanding(_turnReply) ? _turnReply : null);
+    if (!_activityGroup && !_turnRow && !isStanding(_replyToFold)) {
+        _replyToFold = null;
+        return false;
+    }
+    foldReply();
+    if (!_activityGroup) {
+        _activityGroup = _turnRow;
+        _activityGroup.classList.add('running');
+    }
+    return true;
 }
 
 function addToActivityGroup(div, type, data, group) {
     if (!group) {
-        if (!_activityGroup) _activityGroup = createActivityGroup();
+        if (!_activityGroup) _activityGroup = rememberTurnRow(createActivityGroup());
         group = _activityGroup;
     }
 
     group.querySelector('.activity-items').appendChild(div);
     group._count++;
     setActivityCount(group, group._count);
+    // A restored step arrives with its images already in it.
+    refreshActivityImages(div);
 
     // Marked here rather than only in updateStatus, so a step that is already
     // finished when it arrives still marks the row. That is every step in a
@@ -1611,9 +1931,19 @@ function refreshSubagentGroup(group) {
     setActivityDetail(group, '');
 }
 
+// Nothing later folds into the rows above: a new prompt, a check.
+function forgetTurn() {
+    _turnRow = null;
+    _turnReply = null;
+    _replyToFold = null;
+}
+
 function closeActivityGroup() {
     // Whatever text is standing outside at this point is the reply the turn
-    // ended on, and stays where the user can read it.
+    // ended on, and stays where the user can read it. Called again at the end
+    // of a turn already closed, so only text that stands replaces it.
+    // A check's reply is the check's.
+    if (_pendingText && !_checkBlock) _turnReply = _pendingText;
     _pendingText = null;
     if (!_activityGroup) return;
     var group = _activityGroup;
@@ -1716,6 +2046,9 @@ function foldableCheckBlock(kind) {
 
 function startCheck(data) {
     endCheck();
+    // A check is a turn of its own; a task that ends after it does not fold
+    // into the prompt's row above it.
+    forgetTurn();
     var kind = checkKind(data);
     var block = foldableCheckBlock(kind);
     if (block) {
@@ -1763,6 +2096,9 @@ function takeEndedTaskNotice(block, notice) {
     var noticeIcon = notice.querySelector('.notice-icon');
     if (icon && noticeIcon) icon.textContent = noticeIcon.textContent;
     var text = notice.querySelector('.notice-text');
+    // The block's label gives the time of the turn already.
+    var time = text && text.querySelector('.notice-time');
+    if (time) time.remove();
     if (text) header.insertBefore(text, block._label);
     var link = notice.querySelector('a.file-link');
     if (link) header.appendChild(link);
@@ -1784,6 +2120,41 @@ function endActivity() {
     endCheck();
 }
 
+// Thumbnails of the images of a user message or a tool step; click one to see
+// all of it. The sources are URLs the host built, never user-authored markup.
+function imageStrip(images) {
+    var strip = document.createElement('div');
+    strip.className = 'msg-images';
+    for (var ii = 0; ii < images.length; ii++) {
+        var thumb = document.createElement('img');
+        thumb.src = images[ii];
+        thumb.className = 'msg-image';
+        thumb.addEventListener('click', function() {
+            this.classList.toggle('expanded');
+        });
+        // A thumbnail has no height until it decodes, so the scroll that
+        // followed the message ran against a container that was still too
+        // short. Land on the bottom again once it does.
+        thumb.addEventListener('load', function() {
+            if (!_userScrolledUp) scrollToBottom();
+        });
+        strip.appendChild(thumb);
+    }
+    return strip;
+}
+
+// The images a tool step returned, under its body. Sent once, when the step
+// completes; a second call replaces the strip rather than adding one.
+function setImages(id, images) {
+    var el = messageElement(id);
+    if (!el || !images || !images.length) return;
+    var old = el.querySelector(':scope > .msg-images');
+    if (old) old.remove();
+    el.appendChild(imageStrip(images));
+    refreshActivityImages(el);
+    maybeScrollToBottom();
+}
+
 function addMessage(id, type, dataJson) {
     var data = typeof dataJson === 'string' ? JSON.parse(dataJson) : dataJson;
     var div = document.createElement('div');
@@ -1800,27 +2171,7 @@ function addMessage(id, type, dataJson) {
         label.textContent = 'YOU';
         div.appendChild(label);
 
-        if (data.Images && data.Images.length) {
-            var strip = document.createElement('div');
-            strip.className = 'msg-images';
-            for (var ii = 0; ii < data.Images.length; ii++) {
-                var thumb = document.createElement('img');
-                // Data URI built on the host side; never user-authored markup.
-                thumb.src = data.Images[ii];
-                thumb.className = 'msg-image';
-                thumb.addEventListener('click', function() {
-                    this.classList.toggle('expanded');
-                });
-                // A thumbnail has no height until it decodes, so the scroll
-                // that follows the prompt runs against a container that is
-                // still too short. Land on the bottom again once it does.
-                thumb.addEventListener('load', function() {
-                    if (!_userScrolledUp) scrollToBottom();
-                });
-                strip.appendChild(thumb);
-            }
-            div.appendChild(strip);
-        }
+        if (data.Images && data.Images.length) div.appendChild(imageStrip(data.Images));
 
         var content = document.createElement('div');
         content.className = 'md-content msg-content';
@@ -1975,6 +2326,9 @@ function addMessage(id, type, dataJson) {
         body.className = 'md-content toolstep-body msg-body';
         body.style.display = 'none';
         div.appendChild(body);
+
+        // A restored step brings its images along; a live one gets them from setImages.
+        if (data.Images && data.Images.length) div.appendChild(imageStrip(data.Images));
     }
     else if (isTurnChanges(type, data)) {
         renderTurnChanges(div, id, data);
@@ -1982,12 +2336,25 @@ function addMessage(id, type, dataJson) {
     else if (type === 'Notice') {
         div.classList.add('msg-notice', 'notice-' + (data.Status || 'Info'));
         if (data.TaskStepId) div.dataset.taskStep = data.TaskStepId;
+        // The line for a task's end marks its step with the outcome. A live
+        // session has marked it already; a restored one has only this line.
+        if (data.TaskStepId && !isCheckMark(type, data))
+            setBackgroundState(data.TaskStepId, NOTICE_BG_STATES[data.Status] || 'Stopped', data.Content || '');
         var icon = document.createElement('span');
         icon.className = 'notice-icon';
         icon.textContent = NOTICE_ICONS[data.Status] || NOTICE_ICONS.Info;
         var text = document.createElement('span');
         text.className = 'notice-text';
         fillNoticeText(text, data.Content || '');
+        // When a background task ended. The line sits among the steps of the
+        // prompt's row, which may take an hour; the time places it. Part of
+        // the text, so it follows with one space, not the line's gap.
+        if (data.TaskStepId && data.Title) {
+            var time = document.createElement('span');
+            time.className = 'notice-time';
+            time.textContent = '\u00a0· ' + data.Title;
+            text.appendChild(time);
+        }
         div.appendChild(icon);
         div.appendChild(text);
         // A shell command that ran in the background: the file the CLI wrote
@@ -2072,6 +2439,9 @@ function placeMessage(div, type, data) {
     if (data.ParentId) {
         addSubagentStep(div, type, data);
         maybeScrollToBottom();
+    } else if (isCheckMark(type, data) && data.TaskStepId && resumeTurnRow()) {
+        // A turn the end of a background task started: it goes on in the
+        // prompt's row. The mark is not shown; the line for the end is there.
     } else if (isCheckMark(type, data)) {
         // The notice is not shown; the check's block says it all.
         closeActivityGroup();
@@ -2081,6 +2451,7 @@ function placeMessage(div, type, data) {
         // A new prompt ends the previous turn's row for good.
         closeActivityGroup();
         endCheck();
+        forgetTurn();
         _container.appendChild(div);
         // A prompt the user just sent themselves: take them to it no matter
         // where they were reading. Only output that arrives on its own is
@@ -2094,12 +2465,14 @@ function placeMessage(div, type, data) {
         closeActivityGroup();
         outputHost().appendChild(div);
         maybeScrollToBottom();
+    } else if (isTaskEndNotice(type, data) && addTaskEndToRow(div, data)) {
+        // In the prompt's row; see addTaskEndToRow.
     } else if (type === 'Notice') {
-        // Background work ending is a boundary like a prompt: the CLI wakes up
-        // after it and starts a turn of its own. Close the row so that turn's
-        // steps do not fold into the last one, nor take its reply with them,
-        // and leave the notice standing.
+        // Any other notice, or the end of a task with no row to go into: a
+        // boundary like a prompt. Close the row so that what follows does not
+        // fold into it, and leave the notice standing.
         closeActivityGroup();
+        forgetTurn();
         endCheck();
         _container.appendChild(div);
         maybeScrollToBottom();
@@ -2135,6 +2508,9 @@ function placeMessage(div, type, data) {
         // "Processing stopped." or "Error:" message the view model adds when a
         // turn is cancelled or throws — and the reply it interrupts has to stay
         // where it can be read.
+        // The one exception is a reply a background task ended after: the
+        // turn the task started has a reply of its own, which takes its place.
+        foldReply();
         outputHost().appendChild(div);
         _pendingText = div;
         maybeScrollToBottom();
@@ -2238,6 +2614,9 @@ function fillNoticeText(text, content) {
     });
 }
 
+// The outcome of a task by the status of the line for its end.
+var NOTICE_BG_STATES = { Success: 'Completed', Error: 'Failed', Info: 'Stopped' };
+
 var BG_LABELS = {
     Running: '⧗ running in background',
     Completed: '✓ background done',
@@ -2250,7 +2629,9 @@ var BG_LABELS = {
 // code) goes into the tooltip.
 function setBackgroundState(id, state, summary) {
     removeMoveToBackground(id);
-    var el = document.getElementById('msg-' + id);
+    // Also a subagent's step still waiting for its Agent step: in a restored
+    // session the line for its end can come first.
+    var el = messageElement(id);
     if (!el) return;
     var header = el.querySelector('.toolstep-header');
     if (!header) return;
@@ -2663,8 +3044,12 @@ function clearAll() {
     if (_container) _container.innerHTML = '';
     _activityGroup = null;
     _pendingText = null;
+    forgetTurn();
     _checkBlock = null;
     _orphanSteps = {};
+    // A file not found before may exist by now.
+    _fileNames = {};
+    _fileNamesToAsk = [];
     _userScrolledUp = false;
     updateScrollButton();
     hideSideQuestion();
@@ -2718,8 +3103,28 @@ document.addEventListener('click', function(e) {
         e.preventDefault();
         var path = link.dataset.path;
         if (path) requestFileLink('open', path);
+        return;
+    }
+    // A web link opens in the user's default browser, not in a window of the
+    // chat's own browser. A link with its own click handler has dealt with it.
+    var web = webLinkAt(e.target);
+    if (web && !e.defaultPrevented) {
+        e.preventDefault();
+        openWebLink(web.href);
     }
 });
+
+// An http, https or mailto link that is not a file link, or null. The host
+// checks the address again before it hands it to the shell.
+function webLinkAt(target) {
+    var a = target && target.closest ? target.closest('a[href]') : null;
+    if (!a || a.classList.contains('file-link')) return null;
+    return /^(https?|mailto):/i.test(a.href) ? a : null;
+}
+
+function openWebLink(url) {
+    window.chrome.webview.postMessage(JSON.stringify({type:'openUrl', url:url}));
+}
 
 // Clicking in the transcript means the user is looking at this session, which
 // is one of the things that clears its "turn finished" indicator. The host
@@ -2768,6 +3173,16 @@ window.addEventListener('keydown', function(e) {
     else if (e.key === '0' || e.code === 'Numpad0') requestZoom(0);
     else return;
     e.preventDefault();
+});
+
+// --- Attach files ---
+// Ctrl+U opens the host's file picker. In a browser the key shows the page
+// source, so it is always stopped here. A held key asks once.
+window.addEventListener('keydown', function(e) {
+    if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    if (e.key !== 'u' && e.key !== 'U') return;
+    e.preventDefault();
+    if (!e.repeat) window.chrome.webview.postMessage(JSON.stringify({type:'attachFiles'}));
 });
 
 // --- Find in transcript ---
@@ -3601,23 +4016,164 @@ function showCtxMenu(e, items) {
         document.body.appendChild(_ctxMenu);
     }
     _ctxMenu.innerHTML = '';
+    _ctxMenuItems = {};
     items.forEach(function(item) {
+        if (item.separator) {
+            // Only between two groups: not first, and not twice in a row.
+            var last = _ctxMenu.lastElementChild;
+            if (last && !last.classList.contains('ctx-menu-sep')) {
+                var sep = document.createElement('div');
+                sep.className = 'ctx-menu-sep';
+                _ctxMenu.appendChild(sep);
+            }
+            return;
+        }
         var el = document.createElement('div');
+        if (item.note) {
+            el.className = 'ctx-menu-note';
+            el.setAttribute('role', 'note');
+            var noteIcon = document.createElement('span');
+            noteIcon.className = 'ctx-menu-icon';
+            el.appendChild(noteIcon);
+            var noteText = document.createElement('span');
+            noteText.className = 'ctx-menu-note-text';
+            noteText.textContent = item.note;
+            el.appendChild(noteText);
+            el.title = item.note;
+            el.addEventListener('click', function(ev) { ev.stopPropagation(); });
+            _ctxMenu.appendChild(el);
+            return;
+        }
         el.className = 'ctx-menu-item';
-        el.textContent = item.label;
-        el.addEventListener('click', function() {
+        var icon = document.createElement('span');
+        icon.className = 'ctx-menu-icon';
+        el.appendChild(icon);
+        var label = document.createElement('span');
+        label.textContent = item.label;
+        el.appendChild(label);
+        el.addEventListener('click', function(ev) {
+            if (el.classList.contains('disabled')) {
+                // A disabled item keeps the menu open, as in Windows menus.
+                ev.stopPropagation();
+                return;
+            }
             _ctxMenu.style.display = 'none';
             item.run();
         });
         _ctxMenu.appendChild(el);
+        if (item.id) _ctxMenuItems[item.id] = { el: el, icon: icon, label: label };
     });
+    var lastEl = _ctxMenu.lastElementChild;
+    if (lastEl && lastEl.classList.contains('ctx-menu-sep')) lastEl.remove();
     _ctxMenu.style.display = 'block';
-    // Position near cursor, clamped to viewport. Measured once shown, since
-    // the size depends on the items.
-    var x = Math.min(e.clientX, window.innerWidth - _ctxMenu.offsetWidth - 4);
-    var y = Math.min(e.clientY, window.innerHeight - _ctxMenu.offsetHeight - 4);
+    _ctxMenuAt = { x: e.clientX, y: e.clientY };
+    placeCtxMenu();
+}
+
+var _ctxMenuItems = {};
+var _ctxMenuAt = null;
+
+// Position near the cursor, clamped to the viewport. Measured once shown,
+// since the size depends on the items, and again when a label changes.
+function placeCtxMenu() {
+    var x = Math.min(_ctxMenuAt.x, window.innerWidth - _ctxMenu.offsetWidth - 4);
+    var y = Math.min(_ctxMenuAt.y, window.innerHeight - _ctxMenu.offsetHeight - 4);
     _ctxMenu.style.left = Math.max(0, x) + 'px';
     _ctxMenu.style.top = Math.max(0, y) + 'px';
+}
+
+function setCtxItemDisabled(id, disabled, reason) {
+    var item = _ctxMenuItems[id];
+    if (!item) return;
+    item.el.classList.toggle('disabled', disabled);
+    item.el.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    item.el.title = disabled && reason ? reason : '';
+}
+
+// The file link menu asks the host about the file when it opens: which
+// program opens it, whether that would run it, whether it is text. The
+// menu is shown at once; the answer only renames and disables items.
+var _fileLinkRequest = 0;
+var _fileLinkPath = null;
+
+function requestFileLinkInfo(path) {
+    _fileLinkRequest++;
+    _fileLinkPath = path;
+    try {
+        window.chrome.webview.postMessage(JSON.stringify({type:'fileLinkInfo', path:path, request:_fileLinkRequest}));
+    } catch (e) {
+        // No host: the menu keeps its plain labels.
+    }
+}
+
+function fileLinkInfo(request, info) {
+    // An answer for a menu that has closed or been replaced changes nothing.
+    if (request !== _fileLinkRequest || !_ctxMenu || _ctxMenu.style.display === 'none') return;
+    // A disabled item says why in its own words: a tooltip alone is found
+    // only by someone who already wonders why the item is grey.
+    if (!info.found) {
+        // Every file item would only report "File not found". Copy of the
+        // link text stays: it needs no file. One line on top says why.
+        ['open', 'defaultApp', 'copyPath', 'copyContents', 'showInExplorer'].forEach(function(id) {
+            setCtxItemDisabled(id, true, 'File not found');
+        });
+        var note = document.createElement('div');
+        note.className = 'ctx-menu-note';
+        note.setAttribute('role', 'note');
+        var mark = document.createElement('span');
+        mark.className = 'ctx-menu-icon';
+        mark.textContent = '⚠';
+        note.appendChild(mark);
+        var text = document.createElement('span');
+        text.className = 'ctx-menu-note-text';
+        text.textContent = 'File not found: ' + (_fileLinkPath || '');
+        note.appendChild(text);
+        note.title = text.textContent;
+        note.addEventListener('click', function(ev) { ev.stopPropagation(); });
+        _ctxMenu.insertBefore(note, _ctxMenu.firstChild);
+        var sep = document.createElement('div');
+        sep.className = 'ctx-menu-sep';
+        _ctxMenu.insertBefore(sep, note.nextSibling);
+        placeCtxMenu();
+        return;
+    }
+    // A link can point anywhere on the machine, and Claude's replies can be
+    // steered by what it reads. Running a file's program and reading a file
+    // onto the clipboard are kept to the repository.
+    if (info.outsideWorkspace) {
+        if (_ctxMenuItems.defaultApp) {
+            _ctxMenuItems.defaultApp.label.textContent = 'Open with default app – outside the repository';
+            setCtxItemDisabled('defaultApp', true, 'Only files in the repository open in their app from the chat');
+        }
+        if (_ctxMenuItems.copyContents) {
+            _ctxMenuItems.copyContents.label.textContent = 'Copy file contents – outside the repository';
+            setCtxItemDisabled('copyContents', true, 'Only files in the repository are copied from the chat');
+        }
+        placeCtxMenu();
+        return;
+    }
+    var app = _ctxMenuItems.defaultApp;
+    if (app) {
+        if (info.isProgram) {
+            app.label.textContent = 'Open with default app – not for programs';
+            setCtxItemDisabled('defaultApp', true, 'Opening a program or a script from the chat would run it');
+        } else if (info.appName) {
+            app.label.textContent = 'Open in ' + info.appName;
+            if (info.appIcon) {
+                var img = document.createElement('img');
+                img.src = info.appIcon;
+                img.alt = '';
+                app.icon.textContent = '';
+                app.icon.appendChild(img);
+            }
+        }
+    }
+    var copy = _ctxMenuItems.copyContents;
+    if (copy && info.textProblem) {
+        copy.label.textContent = 'Copy file contents – ' + info.textProblem;
+        setCtxItemDisabled('copyContents', true, 'Only text files up to 1 MB are copied');
+    }
+    placeCtxMenu();
 }
 
 document.addEventListener('contextmenu', function(e) {
@@ -3631,9 +4187,35 @@ document.addEventListener('contextmenu', function(e) {
     var link = e.target.closest('a.file-link');
     var path = link && link.dataset.path;
     if (path) {
-        items.push({ label: 'Open', run: function() { requestFileLink('open', path); } });
-        items.push({ label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
-        items.push({ label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        // A bare file name was matched to a file by name alone: the newest
+        // file of that name in the repository, or a path elsewhere in the
+        // chat. Say which one before the user acts on it.
+        if (link.dataset.matchedByName) {
+            items.push({ note: 'Matched by name: ' + path.replace(/:\d+(?:-\d+)?$/, '') });
+            items.push({ separator: true });
+        }
+        // Opening first, then the rest, as in Explorer's own menu.
+        items.push({ id: 'open', label: 'Open', run: function() { requestFileLink('open', path); } });
+        items.push({ id: 'defaultApp', label: 'Open with default app', run: function() { requestFileLink('openWithDefaultApp', path); } });
+        items.push({ separator: true });
+        items.push({ id: 'copyPath', label: 'Copy path', run: function() { requestFileLink('copyPath', path); } });
+        items.push({ id: 'copyContents', label: 'Copy file contents', run: function() { requestFileLink('copyContents', path); } });
+        items.push({ id: 'showInExplorer', label: 'Show in Explorer', run: function() { requestFileLink('showInExplorer', path); } });
+        items.push({ separator: true });
+    }
+
+    var web = webLinkAt(e.target);
+    if (web) {
+        var url = web.href;
+        if (/^mailto:/i.test(url)) {
+            var address = url.replace(/^mailto:/i, '').split('?')[0];
+            try { address = decodeURIComponent(address); } catch (err) { /* keep it encoded */ }
+            items.push({ label: 'Open in default mail app', run: function() { openWebLink(url); } });
+            items.push({ label: 'Copy email address', run: function() { copyToClipboard(address); } });
+        } else {
+            items.push({ label: 'Open in default browser', run: function() { openWebLink(url); } });
+            items.push({ label: 'Copy link', run: function() { copyToClipboard(url); } });
+        }
     }
 
     var sel = window.getSelection().toString();
@@ -3652,6 +4234,7 @@ document.addEventListener('contextmenu', function(e) {
     if (items.length) {
         e.preventDefault();
         showCtxMenu(e, items);
+        if (path) requestFileLinkInfo(path);
     }
 });
 

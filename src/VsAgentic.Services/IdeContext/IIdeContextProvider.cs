@@ -62,6 +62,12 @@ public sealed class IdeTool
     /// </summary>
     public string? Group { get; }
 
+    /// <summary>
+    /// True when the answer describes the solution Visual Studio has open, so
+    /// the registry says so when the chat works in another copy of the code.
+    /// </summary>
+    public bool DescribesOpenSolution { get; }
+
     private readonly Func<JsonElement, CancellationToken, Task<IdeToolResult>> _invoke;
 
     public IdeTool(
@@ -71,12 +77,14 @@ public sealed class IdeTool
         string inputSchemaJson,
         Func<JsonElement, CancellationToken, Task<IdeToolResult>> invoke,
         bool isReadOnly,
-        string? group = null)
+        string? group = null,
+        bool describesOpenSolution = false)
     {
         Name = name;
         Title = title;
         Description = description;
         Group = group;
+        DescribesOpenSolution = describesOpenSolution;
 
         // Re-emitted on one line: the tool list travels over the pipe as one
         // line, and a schema written across several lines would cut it short.
@@ -124,4 +132,7 @@ public sealed class IdeToolResult
     public static IdeToolResult Success(string text) => new(text, false);
 
     public static IdeToolResult Error(string message) => new(message, true);
+
+    /// <summary>The same result with a line of text in front of it.</summary>
+    public IdeToolResult WithNote(string note) => new(note + "\n" + Text, IsError);
 }

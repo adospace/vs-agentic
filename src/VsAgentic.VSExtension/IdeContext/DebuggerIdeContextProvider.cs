@@ -97,7 +97,8 @@ internal sealed class DebuggerIdeContextProvider : IIdeContextProvider
                 """,
                 GetDebugContextAsync,
                 isReadOnly: true,
-                group: IdeToolGroups.Debugger),
+                group: IdeToolGroups.Debugger,
+                describesOpenSolution: true),
             new IdeTool(
                 "get_debug_values",
                 "Reading values from the debugger",
@@ -119,7 +120,8 @@ internal sealed class DebuggerIdeContextProvider : IIdeContextProvider
                 """,
                 GetDebugValuesAsync,
                 isReadOnly: false,
-                group: IdeToolGroups.DebuggerValues),
+                group: IdeToolGroups.DebuggerValues,
+                describesOpenSolution: true),
         };
     }
 

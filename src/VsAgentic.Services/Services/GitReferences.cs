@@ -16,6 +16,9 @@ namespace VsAgentic.Services.Services;
 /// </summary>
 public static class GitReferences
 {
+    // The status git exits with outside a repository.
+    internal const int NotARepositoryExitCode = 128;
+
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(5);
 
     // gh asks GitHub, which can be slow; the menu shows the rest meanwhile.
@@ -211,7 +214,18 @@ public static class GitReferences
     public static async Task<string?> RunAsync(
         string exe, string folder, TimeSpan timeout, CancellationToken ct, params string[] args)
     {
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
+        var result = await RunDetailedAsync(exe, folder, timeout, ct, args).ConfigureAwait(false);
+        return result.Completed && result.ExitCode == 0 ? result.Output : null;
+    }
+
+    /// <summary>
+    /// Like <see cref="RunAsync"/>, but tells a command that ran and failed
+    /// (git outside a repository) from one that could not run or was stopped.
+    /// </summary>
+    public static async Task<GitRunResult> RunDetailedAsync(
+        string exe, string folder, TimeSpan timeout, CancellationToken ct, params string[] args)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return GitRunResult.Failed;
 
         var psi = new ProcessStartInfo
         {
@@ -232,18 +246,18 @@ public static class GitReferences
         // The stat lines are parsed as English ("3 files changed").
         psi.EnvironmentVariables["LC_ALL"] = "C";
 
-        if (ct.IsCancellationRequested) return null;
+        if (ct.IsCancellationRequested) return GitRunResult.Failed;
 
         Process process;
         try
         {
             process = Process.Start(psi)!;
-            if (process is null) return null;
+            if (process is null) return GitRunResult.Failed;
         }
         catch
         {
             // Not installed, or not on the PATH VS was started with.
-            return null;
+            return GitRunResult.Failed;
         }
 
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -273,13 +287,13 @@ public static class GitReferences
                 _ = t.Exception;
                 process.Dispose();
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            return null;
+            return GitRunResult.Failed;
         }
 
         try
         {
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            return process.ExitCode == 0 ? stdout.Result : null;
+            return new GitRunResult(true, process.ExitCode, stdout.Result);
         }
         finally
         {
@@ -317,4 +331,23 @@ public static class GitReferences
         arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '"', '\t' }) < 0
             ? arg
             : "\"" + arg.Replace("\"", "\\\"") + "\"";
+}
+
+/// <summary>The outcome of a process run by <see cref="GitReferences.RunDetailedAsync"/>.</summary>
+public sealed class GitRunResult
+{
+    public GitRunResult(bool completed, int exitCode, string output)
+    {
+        Completed = completed;
+        ExitCode = exitCode;
+        Output = output;
+    }
+
+    /// <summary>The process ran to its end.</summary>
+    public bool Completed { get; }
+    public int ExitCode { get; }
+    public string Output { get; }
+
+    /// <summary>It did not start, was stopped, or its folder is missing.</summary>
+    public static GitRunResult Failed { get; } = new(false, -1, "");
 }

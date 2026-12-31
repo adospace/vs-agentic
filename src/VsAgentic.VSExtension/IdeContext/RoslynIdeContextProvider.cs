@@ -58,7 +58,8 @@ internal sealed class RoslynIdeContextProvider : IIdeContextProvider
                 GetSymbolContextAsync,
                 // The three symbol tools read the solution's source, which
                 // Claude can read anyway. No banner.
-                isReadOnly: true),
+                isReadOnly: true,
+                describesOpenSolution: true),
             new IdeTool(
                 "find_references",
                 "Finding references",
@@ -72,7 +73,8 @@ internal sealed class RoslynIdeContextProvider : IIdeContextProvider
                 "\"maxResults\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200,\"description\":\"Default 25.\"}," +
                 "\"skip\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"References to skip, to continue a truncated list.\"}}}",
                 FindReferencesAsync,
-                isReadOnly: true),
+                isReadOnly: true,
+                describesOpenSolution: true),
             new IdeTool(
                 "find_implementations",
                 "Finding implementations",
@@ -82,7 +84,8 @@ internal sealed class RoslynIdeContextProvider : IIdeContextProvider
                 "{\"type\":\"object\",\"properties\":{" + QueryProperties + "," +
                 "\"maxResults\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200,\"description\":\"Default 25.\"}}}",
                 FindImplementationsAsync,
-                isReadOnly: true),
+                isReadOnly: true,
+                describesOpenSolution: true),
         };
     }
 

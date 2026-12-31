@@ -60,7 +60,8 @@ internal sealed class DiagnosticsIdeContextProvider : IIdeContextProvider
                 GetDiagnosticsAsync,
                 // What the user sees in the Error List; Claude could get the
                 // same by building. No banner.
-                isReadOnly: true),
+                isReadOnly: true,
+                describesOpenSolution: true),
         };
     }
 

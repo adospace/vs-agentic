@@ -41,9 +41,13 @@ internal sealed class PermissionPipeServer : IDisposable
     public string PipeName => _pipeName;
     public string Secret => _secret;
 
-    public PermissionPipeServer(IdeContextRegistry? ideContext, ILogger logger)
+    // The folder the CLI of this pipe runs in; one pipe serves one CLI process.
+    private readonly string? _workingDirectory;
+
+    public PermissionPipeServer(IdeContextRegistry? ideContext, ILogger logger, string? workingDirectory = null)
     {
         _ideContext = ideContext;
+        _workingDirectory = workingDirectory;
         _logger = logger;
         _pipeName = $"vsagentic-perm-{Guid.NewGuid():N}";
         _secret = Guid.NewGuid().ToString("N");
@@ -274,7 +278,7 @@ internal sealed class PermissionPipeServer : IDisposable
     {
         var result = _ideContext is null
             ? IdeToolResult.Error("No IDE tools are available.")
-            : await _ideContext.InvokeAsync(toolName, arguments, ct).ConfigureAwait(false);
+            : await _ideContext.InvokeAsync(toolName, arguments, ct, _workingDirectory).ConfigureAwait(false);
 
         _logger.LogInformation(
             "[PermissionPipeServer] IDE tool {Tool} -> {Length} chars{Error}",

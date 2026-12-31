@@ -68,6 +68,16 @@ public class VsAgenticOptions
     public bool UseClaudeMcpServers { get; set; }
 
     /// <summary>
+    /// Pass the folders of the solution's projects that lie outside the
+    /// working directory to the CLI with <c>--add-dir</c>. Off by default: a
+    /// cloned solution decides where its projects are, and an added folder is
+    /// read without asking and gets its CLAUDE.md and skills loaded. The user
+    /// profile itself and its secret folders are left out even when on; see
+    /// <see cref="Services.WorkspaceFolderList"/>.
+    /// </summary>
+    public bool AddProjectFoldersOutsideSolution { get; set; }
+
+    /// <summary>
     /// Most the model may give a shell command before the CLI stops it.
     /// Passed as <c>BASH_MAX_TIMEOUT_MS</c>; see <see cref="BackgroundCommandLimit"/>.
     /// </summary>

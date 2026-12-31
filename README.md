@@ -19,6 +19,8 @@
 - **Work on several things at once.** Run many chats side by side, keep typing while Claude works, ask a side question without interrupting it, and get a notification when a chat needs you.
 - **Know what you spend.** The bar under the input shows the context window, your 5-hour and weekly plan limits, and the cost of the session.
 
+What is new in each version: [CHANGELOG.md](https://github.com/adospace/vs-agentic/blob/main/CHANGELOG.md).
+
 ---
 
 ## ✨ Features

@@ -116,7 +116,7 @@
                                                              ToolTip="Cheapest and fastest. Searching, reading, running tests."/>
                                                 <RadioButton Content="Sonnet" IsChecked="{Binding IsSonnet}" Style="{StaticResource FluentRadioButtonStyle}" Margin="0,0,6,0"
                                                              ToolTip="Good value for writing code."/>
-                                                <RadioButton Content="Opus" IsChecked="{Binding IsOpus}" Style="{StaticResource FluentRadioButtonStyle}"
+                                                <RadioButton Content="Opus" IsChecked="{Binding IsOpus}" Style="{StaticResource FluentRadioButtonStyle}" Margin="0"
                                                              ToolTip="Most capable and most expensive. Reviews and hard problems."/>
                                             </WrapPanel>
                                                 <TextBlock Text="{Binding Task}"

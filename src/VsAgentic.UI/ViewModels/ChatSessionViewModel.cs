@@ -1190,9 +1190,10 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     {
         Dispatch(() =>
         {
+            HoldSplitPlan();
             ActiveBanner = new LoginBannerViewModel(errorMessage, () =>
             {
-                ActiveBanner = null;
+                ActiveBanner = TakeHeldSplitPlan();
                 _chatService?.LaunchLogin();
             });
         });
@@ -1468,6 +1469,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // just clicked, the same as one from the queue.
         if (prompt is IQueuedPrompt fresh && _sinceLastAnswer?.Elapsed < PromptHold)
             fresh.HoldInput(PromptHold);
+        HoldSplitPlan();
         ActiveBanner = prompt;
     }
 
@@ -1476,7 +1478,11 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     private void ShowNextPrompt()
     {
         ActiveBanner = null;
-        if (_waitingPrompts.Count == 0) return;
+        if (_waitingPrompts.Count == 0)
+        {
+            ActiveBanner = TakeHeldSplitPlan();
+            return;
+        }
 
         var next = _waitingPrompts[0];
         _waitingPrompts.RemoveAt(0);
@@ -1840,11 +1846,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         }
 
         // "/split" asks for a plan; it is not a message for the CLI.
-        if (PendingAttachments.Count == 0 && TryRunSplitCommand(typed))
-        {
-            InputText = "";
-            return;
-        }
+        if (PendingAttachments.Count == 0 && TryRunSplitCommand(typed)) return;
 
         InputText = "";
 
@@ -2585,6 +2587,8 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try { FlushTurnMarker(); } catch { }
 
         try { _activityTimer?.Stop(); } catch { }
+        // A plan nobody will see stops here, not when it is paid for.
+        try { _planCts?.Cancel(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }
 

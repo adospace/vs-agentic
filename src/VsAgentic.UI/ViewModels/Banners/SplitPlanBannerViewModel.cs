@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VsAgentic.Services.Abstractions;
@@ -71,7 +72,7 @@ public partial class SplitTaskRowViewModel : ObservableObject
 /// The card above the message box that shows a split plan while Claude makes
 /// it, then the parts with a model each, and runs it or drops it.
 /// </summary>
-public partial class SplitPlanBannerViewModel : ObservableObject, IBannerViewModel
+public partial class SplitPlanBannerViewModel : ObservableObject, IQueuedPrompt
 {
     public static readonly IReadOnlyList<string> Models = new[] { "haiku", "sonnet", "opus" };
 
@@ -112,7 +113,31 @@ public partial class SplitPlanBannerViewModel : ObservableObject, IBannerViewMod
         OnPropertyChanged(nameof(PreferAlone)); OnPropertyChanged(nameof(PreferAgents));
     }
 
-    [RelayCommand]
+    /// <summary>True for a moment after the card comes back from behind a prompt. See <see cref="HoldInput"/>.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(AloneCommand), nameof(CancelCommand), nameof(PlanWithHistoryCommand))]
+    private bool _isInputHeld;
+
+    /// <summary>
+    /// Keeps the buttons disabled for a moment: the card comes back where the
+    /// user just answered a prompt, and the second click of a double-click
+    /// must not run the plan.
+    /// </summary>
+    public void HoldInput(TimeSpan time)
+    {
+        IsInputHeld = true;
+        var timer = new DispatcherTimer { Interval = time };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            IsInputHeld = false;
+        };
+        timer.Start();
+    }
+
+    private bool CanAct() => !IsInputHeld;
+
+    [RelayCommand(CanExecute = nameof(CanAct))]
     private void PlanWithHistory() => _onPlanWithHistory?.Invoke();
 
     partial void OnIsPlanningChanged(bool value)
@@ -262,14 +287,14 @@ public partial class SplitPlanBannerViewModel : ObservableObject, IBannerViewMod
     }
 
     /// <summary>Sends the task as an ordinary message, without a split.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanAct))]
     private void Alone() => _onAlone();
 
-    private bool CanRun() => IsReady && Rows.Count > 0;
+    private bool CanRun() => CanAct() && IsReady && Rows.Count > 0;
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     private void Run() => _onRun(Rows.Select(r => r.ToTask()).ToList());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanAct))]
     private void Cancel() => _onCancel();
 }

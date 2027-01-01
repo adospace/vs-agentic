@@ -67,36 +67,23 @@ public sealed class SessionSavingTests : IDisposable
         Assert.Equal(Enumerable.Range(1, messages).Select(i => $"message {i}"), await ContentsAsync(id));
     }
 
-    [Fact]
-    public async Task A_save_waits_for_a_program_that_does_not_let_go_of_the_file()
+    // The second lets others write to the file, but not replace it. Writing into it would let
+    // a reader find half a file.
+    [Theory]
+    [InlineData(FileShare.Read)]
+    [InlineData(FileShare.ReadWrite)]
+    public async Task A_save_waits_for_a_program_that_does_not_let_go_of_the_file(FileShare share)
     {
         var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
 
         Task save;
-        using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, share))
         {
             save = _store.AppendMessageAsync(Folder, id, Message(1));
-            await Task.WhenAny(save, Task.Delay(300));
+            await Task.WhenAny(save, Task.Delay(1500));
             Assert.False(save.IsCompleted);
         }
         await save;
-
-        Assert.Equal(new[] { "message 1" }, await ContentsAsync(id));
-        Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(id));
-    }
-
-    [Fact]
-    public async Task A_program_that_lets_others_write_does_not_stop_a_save()
-    {
-        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
-
-        // It allows writing to the file, but not replacing it.
-        using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        {
-            var save = _store.AppendMessageAsync(Folder, id, Message(1));
-            Assert.Same(save, await Task.WhenAny(save, Task.Delay(5000)));
-            await save;
-        }
 
         Assert.Equal(new[] { "message 1" }, await ContentsAsync(id));
         Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(id));

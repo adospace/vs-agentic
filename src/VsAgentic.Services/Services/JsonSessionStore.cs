@@ -551,11 +551,11 @@ public class JsonSessionStore : ISessionStore
         new(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
 
     // The file cannot be replaced while somebody reads it. Our own readers are
-    // done in a moment. A virus scanner or a backup can take longer: then the
-    // text is copied into the file if that program allows it, and otherwise
-    // the save waits for it.
+    // done in a moment. A virus scanner or a backup can take longer, and the
+    // save waits for it. Do not write into the file instead, even if that
+    // program allows it: a reader could find half of the text, and a write that
+    // breaks off would damage what was saved before.
     private static readonly TimeSpan SaveRetryInterval = TimeSpan.FromMilliseconds(20);
-    private static readonly TimeSpan CopyAfter = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -585,28 +585,14 @@ public class JsonSessionStore : ISessionStore
             while (!MoveFileEx(temp, path, MoveFileReplaceExisting))
             {
                 var error = new Win32Exception();
-                if (waiting.Elapsed >= CopyAfter && TryCopy(temp, path)) return;
                 if (waiting.Elapsed >= SaveTimeout) throw new IOException($"Could not save '{path}': {error.Message}", error);
                 await Task.Delay(SaveRetryInterval);
             }
         }
         finally
         {
-            // Still there when it was copied, or when the save failed.
+            // Still there when the save failed.
             try { File.Delete(temp); } catch (Exception) { }
-        }
-    }
-
-    private static bool TryCopy(string from, string to)
-    {
-        try
-        {
-            File.Copy(from, to, overwrite: true);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
         }
     }
 

@@ -3,6 +3,7 @@ using System.ComponentModel.Design;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 
 namespace VsAgentic.VSExtension.ToolWindows;
 
@@ -47,6 +48,22 @@ public class ChatSessionToolWindow : ToolWindowPane
         commands.AddCommand(new MenuCommand(
             (_, _) => run(),
             new CommandID(VSConstants.GUID_VSStandardCommandSet97, (int)id)));
+    }
+
+    /// <summary>
+    /// Takes the key bindings of the "VsAgentic Chat" scope, so a shortcut
+    /// bound there, such as Alt+Up for the previous prompt, works while this
+    /// window has the focus and nowhere else.
+    /// </summary>
+    public override void OnToolWindowCreated()
+    {
+        base.OnToolWindowCreated();
+        ThreadHelper.ThrowIfNotOnUIThread();
+
+        if (Frame is IVsWindowFrame frame)
+        {
+            frame.SetGuidProperty((int)__VSFPROPID.VSFPROPID_InheritKeyBindings, ChatKeyBindingScope.Guid);
+        }
     }
 
     protected override void OnClose()

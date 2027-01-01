@@ -119,8 +119,7 @@ public sealed partial class ClaudeCliChatService
         // reads the new path and credentials. The conversation is resumed.
         try
         {
-            _host.Stop();
-            lock (_dispatcherLock) { _dispatcherTask = null; }
+            StopProcess();
         }
         catch (Exception ex)
         {

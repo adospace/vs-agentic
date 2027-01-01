@@ -96,6 +96,12 @@ public sealed class ClaudeCliProcessHost : IDisposable
     public bool IsRunning => _process is { HasExited: false };
 
     /// <summary>
+    /// The MCP helper to use instead of the embedded one, for tests: that one
+    /// is unpacked into the user's profile. Null uses the embedded one.
+    /// </summary>
+    internal string? HelperExePath { get; init; }
+
+    /// <summary>
     /// The channel reader the chat service pulls events from. Valid only after
     /// <see cref="EnsureStartedAsync"/> succeeds.
     /// </summary>
@@ -173,7 +179,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         _pipeServer = new PermissionPipeServer(_ideContext, _logger);
         _pipeServer.Start();
 
-        var helperExePath = ResolveHelperExePath(_logger);
+        var helperExePath = HelperExePath ?? ResolveHelperExePath(_logger);
         if (!File.Exists(helperExePath))
         {
             _logger.LogError("[ClaudeCli] Permission helper exe not found at '{Path}'. Claude will have no IDE tools.", helperExePath);

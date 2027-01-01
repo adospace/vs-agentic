@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- fake-claude.exe, which the tests start as the CLI. It lands beside them. -->
+    <ProjectReference Include="..\VsAgentic.Services.Tests.FakeCli\VsAgentic.Services.Tests.FakeCli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\VsAgentic.Services\VsAgentic.Services.csproj" />
     <!-- To make a recording for the Windows recognizer: the engine speaks it. -->
     <Reference Include="System.Speech" />

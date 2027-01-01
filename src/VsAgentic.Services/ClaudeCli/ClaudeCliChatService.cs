@@ -59,9 +59,21 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// <summary>The dispatcher of one process.</summary>
     private sealed class DispatcherRun
     {
-        public DispatcherRun(CliControlChannel control) => Control = control;
+        public DispatcherRun(CliControlChannel control, ChannelReader<JsonElement>? events)
+        {
+            Control = control;
+            Events = events;
+        }
 
         public CliControlChannel Control { get; }
+
+        /// <summary>
+        /// Taken when the run is made, so a dispatcher that gets going late
+        /// does not read the events of the next process. Null when this one was
+        /// stopped before that.
+        /// </summary>
+        public ChannelReader<JsonElement>? Events { get; }
+
         public Task Task { get; set; } = Task.CompletedTask;
 
         /// <summary>
@@ -372,8 +384,13 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             if (!wasRunning)
                 await WaitForEndedDispatcherAsync(cancellationToken).ConfigureAwait(false);
             _host.SetResumeSessionId(_cliSessionId);
-            await _host.EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
-            if (!wasRunning)
+            var started = await _host.EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
+            // The process ended just after the look at it above. Waiting now is
+            // as good: nothing has read an event of the new one yet. Not
+            // cancelled, as that would leave it running without a dispatcher.
+            if (started && wasRunning)
+                await WaitForEndedDispatcherAsync(CancellationToken.None).ConfigureAwait(false);
+            if (started)
             {
                 // A new process starts with the current settings, so a
                 // restart that was due is done, whoever started it.
@@ -398,7 +415,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 lock (_usageLock) ResetTurnUsage();
             }
             EnsureDispatcherStarted();
-            if (!wasRunning)
+            if (started)
             {
                 InitializeProcess();
                 // The note belongs to this process: one an earlier process
@@ -406,7 +423,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
                 Volatile.Write(ref _promptsBackNote, TakePromptsBackNote(freshProcess: true));
                 TellIfCliTooOldForUnattended();
             }
-            return !wasRunning;
+            return started;
         }
         finally
         {
@@ -598,10 +615,15 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     // The next message starts a new process.
     private void StopProcess()
     {
+        DispatcherRun? stopped;
+        lock (_dispatcherLock) stopped = _dispatcher;
         _host.Stop();
         lock (_dispatcherLock)
         {
-            _endedDispatcher = _dispatcher ?? _endedDispatcher;
+            // Another one when a start on another thread came in between: that
+            // one belongs to the process that runs now.
+            if (stopped is null || _dispatcher != stopped) return;
+            _endedDispatcher = stopped;
             _dispatcher = null;
         }
     }
@@ -612,6 +634,9 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     /// 2 s more when something it started keeps its output open. Set by tests.
     /// </summary>
     internal TimeSpan EndedDispatcherTimeout { get; set; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>The dispatcher of the process that runs now. For tests, which wait for it after that process ended.</summary>
+    internal Task? DispatcherTask { get { lock (_dispatcherLock) return _dispatcher?.Task; } }
 
     /// <summary>
     /// Waits until the dispatcher of the previous process has cleared up. The
@@ -638,6 +663,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
             // could hold this start up as well.
             if (TakeLeftovers(ended) is { } leftovers)
                 _ = Task.Run(() => ReportLeftovers(leftovers, exit: null));
+
+            // A side question may wait for an answer. The dispatcher would
+            // give it up only at the end of the clearing up.
+            ended.Control.FailAll(ProcessExitedReason);
         }
 
         lock (_dispatcherLock)
@@ -819,7 +848,7 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         lock (_dispatcherLock)
         {
             if (_dispatcher is { Task.IsCompleted: false }) return;
-            var run = new DispatcherRun(_control);
+            var run = new DispatcherRun(_control, _host.EventReader);
             run.Task = Task.Run(() => DispatcherLoopAsync(run));
             _dispatcher = run;
         }
@@ -830,8 +859,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
         CliProcessExitedException? exit = null;
         try
         {
-            var reader = _host.EventReader;
-            while (await reader.WaitToReadAsync().ConfigureAwait(false))
+            var reader = run.Events;
+            while (reader is not null && await reader.WaitToReadAsync().ConfigureAwait(false))
             {
                 while (reader.TryRead(out var evt))
                 {

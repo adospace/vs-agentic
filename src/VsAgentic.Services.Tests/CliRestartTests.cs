@@ -89,15 +89,19 @@ public sealed class CliRestartTests : IDisposable
         await foreach (var _ in _chat.SendMessageAsync(message, cancellationToken: timeout.Token)) { }
     }
 
-    private async Task AssertNewProcessKeepsItsTaskAsync(string oldStepId, bool letGo = false)
+    private async Task AssertNewProcessKeepsItsTaskAsync(string oldStepId, Task oldDispatcher, bool hangs = false)
     {
         await SendAsync("start-task");
-        if (letGo) _letGo.Set();
         var stepId = _steps.Last(s => s.State == BackgroundStepState.Running).StepId;
         Assert.NotEqual(oldStepId, stepId);
 
-        // Time for a clean-up that was let go only now to do its damage.
-        await Task.Delay(300);
+        // One that hung goes on only now. Whatever damage the old dispatcher does is done when it ends.
+        if (hangs)
+        {
+            Assert.False(oldDispatcher.IsCompleted);
+            _letGo.Set();
+        }
+        Assert.Same(oldDispatcher, await Task.WhenAny(oldDispatcher, Task.Delay(TurnTimeout)));
         Assert.Equal(Command, Assert.Single(_chat.BackgroundTasks).Description);
 
         await SendAsync("end-task");
@@ -123,16 +127,18 @@ public sealed class CliRestartTests : IDisposable
     public async Task A_new_process_keeps_its_task_after_the_old_one_was_stopped()
     {
         var oldStepId = await StartTaskInFirstProcessAsync();
+        var oldDispatcher = _chat.DispatcherTask!;
         _chat.ClearHistory();
-        await AssertNewProcessKeepsItsTaskAsync(oldStepId);
+        await AssertNewProcessKeepsItsTaskAsync(oldStepId, oldDispatcher);
     }
 
     [Fact]
     public async Task A_new_process_keeps_its_task_after_the_old_one_crashed()
     {
         var oldStepId = await StartTaskInFirstProcessAsync();
+        var oldDispatcher = _chat.DispatcherTask!;
         await SendAsync("crash");
-        await AssertNewProcessKeepsItsTaskAsync(oldStepId);
+        await AssertNewProcessKeepsItsTaskAsync(oldStepId, oldDispatcher);
         Assert.Contains(_steps, s => s.StepId == oldStepId && s.State == BackgroundStepState.Stopped);
     }
 
@@ -146,10 +152,30 @@ public sealed class CliRestartTests : IDisposable
         var oldStepId = Assert.Single(_steps).StepId;
 
         Volatile.Write(ref _hangOn, tasks => tasks.Count == 0);
+        var oldDispatcher = _chat.DispatcherTask!;
         _chat.ClearHistory();
         Assert.True(_hanging.Wait(TurnTimeout));
 
-        await AssertNewProcessKeepsItsTaskAsync(oldStepId, letGo: true);
+        await AssertNewProcessKeepsItsTaskAsync(oldStepId, oldDispatcher, hangs: true);
+    }
+
+    [Fact]
+    public async Task A_side_question_does_not_wait_for_a_process_that_ended()
+    {
+        _chat.EndedDispatcherTimeout = TimeSpan.FromMilliseconds(300);
+        await SendAsync("start-task");
+        var answer = _chat.AskSideQuestionAsync("Why?", CancellationToken.None);
+        await Task.Delay(300);
+        Assert.False(answer.IsCompleted);
+
+        // The clean-up hangs before it gets to the question.
+        Volatile.Write(ref _hangOn, tasks => tasks.Count == 0);
+        _chat.ClearHistory();
+        Assert.True(_hanging.Wait(TurnTimeout));
+        Assert.False(answer.IsCompleted);
+
+        await SendAsync("start-task");
+        Assert.Same(answer, await Task.WhenAny(answer, Task.Delay(5000)));
     }
 
     [Fact]
@@ -162,9 +188,10 @@ public sealed class CliRestartTests : IDisposable
         Volatile.Write(ref _hangOn, tasks => tasks.Count == 1);
         var oldTurn = SendAsync("end-task");
         Assert.True(_hanging.Wait(TurnTimeout));
+        var oldDispatcher = _chat.DispatcherTask!;
         _chat.ClearHistory();
 
-        await AssertNewProcessKeepsItsTaskAsync(oldStepId, letGo: true);
+        await AssertNewProcessKeepsItsTaskAsync(oldStepId, oldDispatcher, hangs: true);
         await oldTurn;
     }
 

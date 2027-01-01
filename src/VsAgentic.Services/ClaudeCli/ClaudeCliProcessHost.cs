@@ -102,10 +102,10 @@ public sealed class ClaudeCliProcessHost : IDisposable
     internal string? HelperExePath { get; init; }
 
     /// <summary>
-    /// The channel reader the chat service pulls events from. Valid only after
-    /// <see cref="EnsureStartedAsync"/> succeeds.
+    /// The channel reader the chat service pulls the events of the running
+    /// process from. Null before the first start and after a stop.
     /// </summary>
-    public ChannelReader<JsonElement> EventReader => _stdoutChannel!.Reader;
+    public ChannelReader<JsonElement>? EventReader => _stdoutChannel?.Reader;
 
     /// <summary>
     /// Set the session id to resume on the next start. Call before
@@ -116,12 +116,13 @@ public sealed class ClaudeCliProcessHost : IDisposable
         _resumeSessionId = sessionId;
     }
 
-    public async Task EnsureStartedAsync(CancellationToken cancellationToken)
+    /// <returns>True when this call started a process, false when one runs already.</returns>
+    public async Task<bool> EnsureStartedAsync(CancellationToken cancellationToken)
     {
         Task shutdown;
         lock (_lifecycleLock)
         {
-            if (IsRunning) return;
+            if (IsRunning) return false;
             shutdown = _shutdown;
         }
 
@@ -145,10 +146,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         lock (_lifecycleLock)
         {
-            if (IsRunning) return;
+            if (IsRunning) return false;
             _promptsDenied = deny;
             CliTooOldForDenyingPrompts = tooOld;
             StartLocked();
+            return true;
         }
     }
 

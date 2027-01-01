@@ -24,6 +24,9 @@ internal static class Program
         {
             if (line.Contains("\"control_request\""))
             {
+                // Claude takes its time over a side question: no answer.
+                if (line.Contains("\"side_question\"")) continue;
+
                 var requestId = Regex.Match(line, "\"request_id\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value;
                 Send($$$"""{"type":"control_response","response":{"subtype":"success","request_id":"{{{requestId}}}","response":{} } }""");
                 continue;

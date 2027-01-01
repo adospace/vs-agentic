@@ -639,6 +639,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                 options.CommitAttributionText = optionsPage.CommitAttributionText;
                 options.PullRequestAttributionText = optionsPage.PullRequestAttributionText;
                 options.UseClaudeMcpServers = optionsPage.UseClaudeMcpServers;
+                options.UseChrome = optionsPage.UseChrome;
                 options.AddProjectFoldersOutsideSolution = optionsPage.AddProjectFoldersOutsideSolution;
                 options.BackgroundCommandLimit = optionsPage.BackgroundCommandLimit;
                 options.UsagePlan = optionsPage.UsagePlan;

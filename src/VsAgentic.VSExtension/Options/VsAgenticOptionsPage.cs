@@ -107,6 +107,12 @@ public class VsAgenticOptionsPage : DialogPage
     public bool UseClaudeMcpServers { get; set; }
 
     [Category("Access and connections")]
+    [DisplayName("Use Chrome browser")]
+    [Description("False (default): Claude has no browser tools. True: the CLI starts with --chrome, so Claude can use the Claude in Chrome extension to open pages, click and fill in forms in your own Chrome, signed in as you. The extension must be installed and signed in to the same Claude account as Claude Code, and Chrome must be running when Claude uses it. The 'on by default' choice in the terminal's /chrome menu does not apply here. Applies to sessions started after the change.")]
+    [DefaultValue(false)]
+    public bool UseChrome { get; set; }
+
+    [Category("Access and connections")]
     [DisplayName("Give Claude the project folders outside the solution")]
     [Description("False (default): Claude works in the solution folder. A project the solution includes from another folder, such as ..\\Shared, is outside it: reading there asks first, Accept edits does not cover it, and its CLAUDE.md and skills are not loaded. True: each such project folder is passed to the CLI with --add-dir, so Claude reads there without asking and loads its CLAUDE.md and skills. Turn this on only for solutions you trust: a solution decides where its projects are. Drive roots, network paths, your user profile folder itself and the secret folders in it (.ssh, .aws, .azure, .gnupg and the like) are never added. Applies to sessions started after the change.")]
     [DefaultValue(false)]

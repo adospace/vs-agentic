@@ -335,7 +335,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
             _logger.LogWarning("[ClaudeCli] CLI ended on its own (exit code {Code})", exitCode);
     }
 
-    private string BuildArguments(string mcpConfigPath, string? settingsPath, IReadOnlyList<string> addDirs)
+    internal string BuildArguments(string mcpConfigPath, string? settingsPath, IReadOnlyList<string> addDirs)
     {
         var sb = new StringBuilder();
         // -p (print mode) is required for --permission-prompt-tool to take effect.
@@ -427,6 +427,12 @@ public sealed class ClaudeCliProcessHost : IDisposable
         sb.Append(" --strict-mcp-config");
         sb.Append(" --mcp-config ");
         sb.Append(EscapeArgument(mcpConfigPath));
+
+        // The CLI adds its own claude-in-chrome server for this flag, alongside
+        // the servers in our config file; --strict-mcp-config does not drop it.
+        // Sent only when asked for, so an older CLI without the flag still starts.
+        if (_options.UseChrome)
+            sb.Append(" --chrome");
 
         // --resume must come BEFORE --append-system-prompt.  When the
         // target is a .cmd/.bat file, .NET spawns cmd.exe which can split

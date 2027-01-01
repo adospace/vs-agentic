@@ -24,7 +24,7 @@ public static class AgentSplitText
         var sb = new StringBuilder();
         sb.AppendLine("Split this task across subagents, as planned below. You coordinate and check the results; leave the work itself to the subagents.");
         sb.AppendLine();
-        sb.AppendLine("Task: " + OneLine(task, 400));
+        sb.AppendLine("Task: " + OneLine(task, MaxText));
         sb.AppendLine();
 
         foreach (var stage in tasks.GroupBy(t => t.Stage).OrderBy(g => g.Key))
@@ -39,7 +39,7 @@ public static class AgentSplitText
                   .Append(": Agent tool with subagent_type \"").Append(t.AgentType)
                   .Append("\" and model \"").Append(t.Model).Append('"')
                   .Append(t.Writes ? "" : ", read-only")
-                  .Append(". Prompt: ").AppendLine(OneLine(t.Task, 1200));
+                  .Append(". Prompt: ").AppendLine(OneLine(t.Task, MaxText));
             }
             sb.AppendLine();
         }
@@ -77,6 +77,10 @@ public static class AgentSplitText
         writes && string.Equals(model, "haiku", StringComparison.OrdinalIgnoreCase)
             ? "Haiku is best for searching, logs and tests. Changes to code usually need Sonnet or Opus."
             : null;
+
+    // Far above a normal task or part, which run to about 1,000 characters; a
+    // cut one would leave an agent without the end of its instructions.
+    private const int MaxText = 8000;
 
     private static string OneLine(string text, int max)
     {

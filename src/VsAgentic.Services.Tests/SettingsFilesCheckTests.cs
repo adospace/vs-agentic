@@ -55,6 +55,23 @@ public sealed class SettingsFilesCheckTests : IDisposable
     }
 
     [Theory]
+    [InlineData("{ \"model\": \"haiku\" }", SetupCheckStatus.Ok)]
+    [InlineData("{ \"model\": \"haiku\", }", SetupCheckStatus.Error)]
+    public void A_file_that_is_both_the_user_and_the_project_settings_is_named_once(string text, SetupCheckStatus status)
+    {
+        // As for a chat in the home folder.
+        var folder = Path.Combine(Project, ".claude");
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", folder);
+        var file = Path.Combine(folder, "settings.json");
+        File.WriteAllText(file, text);
+
+        var item = Assert.Single(ClaudeSetupCheck.CheckSettingsFiles(Project + Path.DirectorySeparatorChar));
+
+        Assert.Equal(status, item.Status);
+        Assert.Equal(2, item.Detail.Split(new[] { file }, StringSplitOptions.None).Length);
+    }
+
+    [Theory]
     [InlineData("{ \"model\": \"haiku\", }")]                  // trailing comma
     [InlineData("// note\n{ \"model\": \"haiku\" }")]          // comment
     [InlineData("{ \"model\": \"haiku\"")]                    // missing brace

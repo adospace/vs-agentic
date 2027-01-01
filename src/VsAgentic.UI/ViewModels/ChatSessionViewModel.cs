@@ -1708,6 +1708,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
                     Status = msg.StatusText,
                     IsStreaming = false,
                     Images = imageDataUris is { Count: > 0 } ? imageDataUris : null,
+                    Sent = type == ChatItemType.User ? MessageTime.From(msg.CreatedUtc) : null,
                     // The step the task ran in, by its restored id: the web
                     // view marks that step with the task's outcome. The line
                     // for the end and the mark of the turn it started map to
@@ -1948,6 +1949,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         // Shown before the images are stored: a queued message enters the
         // chat while the turn runs on, and its next step must come after it.
         var userMsgId = $"user-{++_userMsgCounter}";
+        var sentUtc = DateTime.UtcNow;
         UnpinQuestion();
         Items.Add(new ChatItemViewModel
         {
@@ -1961,6 +1963,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Type = "User",
             Content = message,
             Title = "You",
+            Sent = MessageTime.From(sentUtc),
             Images = sentImages?.Select(i => i.ToDataUri()).ToList()
         });
         RequestScroll();
@@ -1981,7 +1984,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             Content = message,
             Title = "You",
             ImageFileNames = storedImageNames,
-            CreatedUtc = DateTime.UtcNow
+            CreatedUtc = sentUtc
         });
     }
 

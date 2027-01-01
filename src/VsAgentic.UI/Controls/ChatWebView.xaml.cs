@@ -505,6 +505,7 @@ public partial class ChatWebView : UserControl
             ParentId = data.ParentId,
             Label = data.Label,
             Actions = data.Actions,
+            Sent = data.Sent,
             Images = urls
         };
     }

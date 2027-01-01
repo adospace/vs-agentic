@@ -29,9 +29,10 @@ public interface ISessionStore
     /// archived, and a session that has been archived for that long is
     /// deleted. A session therefore survives idle for twice
     /// <paramref name="days"/> before anything is lost, and the user has the
-    /// whole second stretch to restore it.
+    /// whole second stretch to restore it. The sessions in
+    /// <paramref name="openSessionIds"/> are left as they are.
     /// </summary>
-    Task PurgeOldSessionsAsync(string folderPath, int days);
+    Task PurgeOldSessionsAsync(string folderPath, int days, IReadOnlyCollection<int> openSessionIds);
 
     // Messages
     Task<IReadOnlyList<PersistedMessage>> GetMessagesAsync(string folderPath, int sessionId);

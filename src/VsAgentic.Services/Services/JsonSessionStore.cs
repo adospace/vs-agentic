@@ -203,7 +203,7 @@ public class JsonSessionStore : ISessionStore
         }
     }
 
-    public async Task PurgeOldSessionsAsync(string folderPath, int days)
+    public async Task PurgeOldSessionsAsync(string folderPath, int days, IReadOnlyCollection<int> openSessionIds)
     {
         if (days <= 0) return;
 
@@ -215,6 +215,8 @@ public class JsonSessionStore : ISessionStore
 
         foreach (var entry in index)
         {
+            if (openSessionIds.Contains(entry.Id)) continue;
+
             if (entry.ArchivedUtc is DateTime archivedUtc)
             {
                 // Stage two: archived long enough, so now it really goes.

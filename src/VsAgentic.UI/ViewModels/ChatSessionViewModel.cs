@@ -2556,7 +2556,12 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
             _messageWriteTail = _messageWriteTail.ContinueWith(async _ =>
             {
                 try { await write(); }
-                catch { /* best effort */ }
+                catch (Exception ex)
+                {
+                    // The chat goes on, but what was written is missing when
+                    // the session is opened again.
+                    _logger.LogWarning(ex, "[VM] Could not save a message with the session");
+                }
             }, TaskScheduler.Default).Unwrap();
         }
     }

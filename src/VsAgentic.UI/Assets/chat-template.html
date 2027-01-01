@@ -1356,9 +1356,19 @@ function renderMd(text) {
     return converter.makeHtml(text);
 }
 
+// A "<" in a typed message, and before it the forms that stay Markdown: the
+// target of a link ([x](<C:/a b.cs>)), a web address and an email address.
+var typedLessThanRe = /(?<=\]\()<[^<>"'=\n]+>(?=\))|<(?:(?:https?|ftp):\/\/|www\.)[^'"<>\s]+>|<[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+>|</g;
+
+// What the user typed is text, not HTML: showdown passes tags through, so
+// "<summary>" or "List<string>" would vanish from the message. The "<" cannot
+// be escaped up front, because showdown escapes the ones in code itself. A
+// stand-in takes its place during the conversion. Its quote ends a web address
+// in front of it, as the "<" would; U+FDD0 is not a character, so no text has it.
 function renderUserMd(text) {
     if (!text) return '';
-    return userConverter.makeHtml(text);
+    var held = text.replace(typedLessThanRe, function(m) { return m === '<' ? '"\uFDD0' : m; });
+    return userConverter.makeHtml(held).replace(/(?:"|&quot;)\uFDD0/g, '&lt;');
 }
 
 // Keep the markdown a block was rendered from, so the copy button can hand

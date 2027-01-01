@@ -539,11 +539,31 @@ public class JsonSessionStore : ISessionStore
         await WriteTextAsync(path, json);
     }
 
+    /// <summary>
+    /// Reads a file, and waits for it while another program keeps everybody out.
+    /// A new message is added to the ones already saved, so a save that could
+    /// not read those would lose it.
+    /// </summary>
     private static async Task<string> ReadTextAsync(string path)
     {
-        using var reader = OpenToRead(path);
-        return await reader.ReadToEndAsync();
+        var waiting = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                using var reader = OpenToRead(path);
+                return await reader.ReadToEndAsync();
+            }
+            catch (IOException ex) when (IsInUse(ex) && waiting.Elapsed < RetryTimeout)
+            {
+                await Task.Delay(RetryInterval);
+            }
+        }
     }
+
+    // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION. A file that is not there,
+    // for one, is not worth waiting for.
+    private static bool IsInUse(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
     // Shares the file with whoever writes it. An older VsAgentic in another
     // Visual Studio writes into the file itself, and would lose the message.
@@ -555,8 +575,8 @@ public class JsonSessionStore : ISessionStore
     // save waits for it. Do not write into the file instead, even if that
     // program allows it: a reader could find half of the text, and a write that
     // breaks off would damage what was saved before.
-    private static readonly TimeSpan SaveRetryInterval = TimeSpan.FromMilliseconds(20);
-    private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan RetryTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Writes a file next to the old one and then puts it in its place in one
@@ -585,8 +605,8 @@ public class JsonSessionStore : ISessionStore
             while (!MoveFileEx(temp, path, MoveFileReplaceExisting))
             {
                 var error = new Win32Exception();
-                if (waiting.Elapsed >= SaveTimeout) throw new IOException($"Could not save '{path}': {error.Message}", error);
-                await Task.Delay(SaveRetryInterval);
+                if (waiting.Elapsed >= RetryTimeout) throw new IOException($"Could not save '{path}': {error.Message}", error);
+                await Task.Delay(RetryInterval);
             }
         }
         finally

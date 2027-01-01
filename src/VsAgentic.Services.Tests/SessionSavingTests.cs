@@ -67,25 +67,27 @@ public sealed class SessionSavingTests : IDisposable
         Assert.Equal(Enumerable.Range(1, messages).Select(i => $"message {i}"), await ContentsAsync(id));
     }
 
-    // The second lets others write to the file, but not replace it. Writing into it would let
-    // a reader find half a file.
+    // None: the save cannot even read the messages that are there. ReadWrite lets others write to
+    // the file, but not replace it; writing into it would let a reader find half a file.
     [Theory]
+    [InlineData(FileShare.None)]
     [InlineData(FileShare.Read)]
     [InlineData(FileShare.ReadWrite)]
     public async Task A_save_waits_for_a_program_that_does_not_let_go_of_the_file(FileShare share)
     {
         var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.AppendMessageAsync(Folder, id, Message(1));
 
         Task save;
         using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, share))
         {
-            save = _store.AppendMessageAsync(Folder, id, Message(1));
+            save = _store.AppendMessageAsync(Folder, id, Message(2));
             await Task.WhenAny(save, Task.Delay(1500));
             Assert.False(save.IsCompleted);
         }
         await save;
 
-        Assert.Equal(new[] { "message 1" }, await ContentsAsync(id));
+        Assert.Equal(new[] { "message 1", "message 2" }, await ContentsAsync(id));
         Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(id));
     }
 

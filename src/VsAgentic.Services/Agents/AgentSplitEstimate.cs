@@ -244,10 +244,13 @@ public static class AgentSplitEstimator
             // The run shows how far off the estimate was; "alone" comes from
             // the same model, so it gets the same correction before the two
             // are compared. Otherwise a low estimate reads as a dear split.
+            // An estimate that was close stays as it is, so the sentence
+            // gives the same number as the table.
             var ratio = (double)(paid / estimate.Agents.CostUsd);
-            var alone = estimate.Alone.CostUsd * (decimal)ratio;
+            var corrected = ratio >= 1.1 || ratio <= 0.9;
+            var alone = corrected ? estimate.Alone.CostUsd * (decimal)ratio : estimate.Alone.CostUsd;
             var saving = 1 - (double)(paid / alone);
-            var off = ratio >= 1.1 || ratio <= 0.9
+            var off = corrected
                 ? string.Format(CultureInfo.InvariantCulture, "The run cost {0:0.0} × the estimate. Corrected the same way, working alone would have cost about {1}", ratio, Money(alone))
                 : $"The run cost about what was estimated. Working alone was estimated at {Money(alone)}";
             verdict = saving >= 0.05

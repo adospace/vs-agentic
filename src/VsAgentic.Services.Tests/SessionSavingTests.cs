@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -118,6 +119,225 @@ public sealed class SessionSavingTests : IDisposable
         await save;
 
         Assert.Equal(new[] { "message 1", "message 2" }, await ContentsAsync(id));
+    }
+
+    // Two stores, as two Visual Studios have.
+    [Fact]
+    public async Task Two_that_save_at_once_do_not_undo_what_the_other_saves()
+    {
+        const int saves = 100;
+        var other = new JsonSessionStore(_root);
+        var id = (await _store.CreateSessionAsync(Folder, "chat 0")).Id;
+
+        async Task SaveAsync(JsonSessionStore store, int first)
+        {
+            for (var i = first; i <= saves; i += 2)
+            {
+                await store.AppendMessageAsync(Folder, id, Message(i));
+                await store.CreateSessionAsync(Folder, $"chat {i}");
+            }
+        }
+        await Task.WhenAll(Task.Run(() => SaveAsync(_store, 1)), Task.Run(() => SaveAsync(other, 2)));
+
+        Assert.Equal(Enumerable.Range(1, saves).Select(i => $"message {i}").OrderBy(text => text), (await ContentsAsync(id)).OrderBy(text => text));
+        var index = await _store.GetSessionIndexAsync(Folder);
+        Assert.Equal(Enumerable.Range(0, saves + 1).Select(i => $"chat {i}").OrderBy(title => title), index.Select(s => s.Title).OrderBy(title => title));
+        Assert.Equal(index.Count, index.Select(s => s.Id).Distinct().Count());
+        Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(id));
+    }
+
+    // Each finds that the list of chats is not there yet, and one is a moment later in making it.
+    [Fact]
+    public async Task Two_that_open_a_new_folder_at_once_both_keep_their_first_chat()
+    {
+        var other = new JsonSessionStore(_root);
+        var folders = Enumerable.Range(1, 50).Select(i => Folder + i).ToArray();
+        await Task.WhenAll(folders.SelectMany(folder => new[]
+        {
+            Task.Run(() => _store.CreateSessionAsync(folder, "one")),
+            Task.Run(() => other.CreateSessionAsync(folder, "two")),
+        }));
+
+        foreach (var folder in folders)
+            Assert.Equal(new[] { "one", "two" }, (await _store.GetSessionIndexAsync(folder)).Select(s => s.Title).OrderBy(title => title));
+    }
+
+    [Fact]
+    public async Task A_busy_Visual_Studio_does_not_hold_up_another_one()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        var busy = new BusyThread();
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(busy);
+        var save = _store.AppendMessageAsync(Folder, id, Message(1));
+        SynchronizationContext.SetSynchronizationContext(before);
+
+        var other = new JsonSessionStore(_root).AppendMessageAsync(Folder, id, Message(2));
+        Assert.Same(other, await Task.WhenAny(other, Task.Delay(5000)));
+        Assert.False(save.IsCompleted);
+
+        for (; !save.IsCompleted; await Task.Delay(1)) busy.Continue();
+        Assert.Equal(new[] { "message 1", "message 2" }, (await ContentsAsync(id)).OrderBy(text => text));
+    }
+
+    // Stands for a UI thread: what is to go on there waits until the thread has time.
+    private sealed class BusyThread : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<Action> _waiting = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) => _waiting.Enqueue(() => callback(state));
+
+        public void Continue()
+        {
+            while (_waiting.TryDequeue(out var next)) next();
+        }
+    }
+
+    // The program that holds the file lets others write to it. So while a save waits to replace
+    // it, an older version in another Visual Studio can save to the same chat or list.
+    [Fact]
+    public async Task A_save_that_waits_does_not_undo_what_others_save_meanwhile()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.AppendMessageAsync(Folder, id, Message(1));
+        var path = Path.Combine(SessionDir(id), "messages.json");
+
+        await WhileOneWaitsAsync(path, () => _store.AppendMessageAsync(Folder, id, Message(3)), () => _store.AppendMessageAsync(Folder, id, Message(2)));
+
+        Assert.Equal(new[] { "message 1", "message 2", "message 3" }, await ContentsAsync(id));
+    }
+
+    [Fact]
+    public async Task A_new_session_that_waits_does_not_take_the_place_of_another_one()
+    {
+        await _store.CreateSessionAsync(Folder, "first");
+        var path = Path.Combine(_root, _store.GetWorkspaceId(Folder), "sessions-index.json");
+
+        await WhileOneWaitsAsync(path, () => _store.CreateSessionAsync(Folder, "third"), () => _store.CreateSessionAsync(Folder, "second"));
+
+        var index = await _store.GetSessionIndexAsync(Folder);
+        Assert.Equal(new[] { "first", "second", "third" }, index.Select(s => s.Title));
+        Assert.Equal(3, index.Select(s => s.Id).Distinct().Count());
+    }
+
+    // An older version gives up at once when the file is open and not shared with it.
+    [Fact]
+    public async Task Reading_does_not_keep_an_older_version_from_saving()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.AppendMessageAsync(Folder, id, Message(1));
+        var path = Path.Combine(SessionDir(id), "messages.json");
+        var text = File.ReadAllText(path);
+
+        using var saved = new CancellationTokenSource();
+        var reads = Task.Run(async () =>
+        {
+            while (!saved.IsCancellationRequested) await _store.GetMessagesAsync(Folder, id);
+        });
+        try
+        {
+            for (var i = 0; i < 300; i++) File.WriteAllText(path, text);
+        }
+        finally
+        {
+            saved.Cancel();
+        }
+        await reads;
+    }
+
+    [Fact]
+    public async Task A_save_that_waits_does_not_hold_up_the_other_chats()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "held")).Id;
+        var other = (await _store.CreateSessionAsync(Folder, "other")).Id;
+
+        Task save;
+        using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            save = _store.AppendMessageAsync(Folder, id, Message(1));
+            var others = Task.WhenAll(_store.AppendMessageAsync(Folder, other, Message(2)), _store.CreateSessionAsync(Folder, "new"));
+            Assert.Same(others, await Task.WhenAny(others, Task.Delay(5000)));
+            Assert.False(save.IsCompleted);
+        }
+        await save;
+        Assert.Equal(new[] { "message 1" }, await ContentsAsync(id));
+    }
+
+    [Fact]
+    public async Task The_newer_one_of_two_histories_that_wait_stays()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.SaveConversationHistoryAsync(Folder, id, "first");
+        for (var i = 1; i <= 10; i++)
+        {
+            Task older, newer;
+            using (new FileStream(Path.Combine(SessionDir(id), "history.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                older = _store.SaveConversationHistoryAsync(Folder, id, $"older {i}");
+                await Task.Delay(15);
+                newer = _store.SaveConversationHistoryAsync(Folder, id, $"newer {i}");
+                await Task.Delay(50);
+            }
+            await Task.WhenAll(older, newer);
+            Assert.Equal($"newer {i}", await _store.GetConversationHistoryAsync(Folder, id));
+        }
+    }
+
+    // That happens now and then while a save replaces it.
+    [Fact]
+    public async Task A_file_that_is_gone_for_a_moment_is_not_taken_for_missing()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.AppendMessageAsync(Folder, id, Message(1));
+        await _store.SaveConversationHistoryAsync(Folder, id, "history");
+
+        Assert.Single(await WhileItIsGoneAsync(Path.Combine(SessionDir(id), "messages.json"), () => _store.GetMessagesAsync(Folder, id)));
+        Assert.Equal("history", await WhileItIsGoneAsync(Path.Combine(SessionDir(id), "history.json"), () => _store.GetConversationHistoryAsync(Folder, id)));
+        var index = Path.Combine(_root, _store.GetWorkspaceId(Folder), "sessions-index.json");
+        Assert.Single(await WhileItIsGoneAsync(index, () => _store.GetSessionIndexAsync(Folder)));
+    }
+
+    private static async Task<T> WhileItIsGoneAsync<T>(string path, Func<Task<T>> read)
+    {
+        File.Move(path, path + ".away");
+        var reading = read();
+        File.Move(path + ".away", path);
+        return await reading;
+    }
+
+    [Fact]
+    public async Task What_a_crash_left_behind_is_removed_by_the_next_save()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        var left = Path.Combine(SessionDir(id), "messages.json.1.tmp");
+        File.WriteAllText(left, "[");
+        File.SetLastWriteTimeUtc(left, DateTime.UtcNow.AddHours(-2));
+        // Of a save that is still at work in another Visual Studio.
+        File.WriteAllText(Path.Combine(SessionDir(id), "messages.json.2.tmp"), "[");
+
+        await _store.AppendMessageAsync(Folder, id, Message(1));
+        Assert.Equal(new[] { "messages.json", "messages.json.2.tmp", "session.json" }, FilesOf(id));
+    }
+
+    private static async Task WhileOneWaitsAsync(string path, Func<Task> waiting, Func<Task> meanwhile)
+    {
+        // What the file holds once the other one has saved, written into it as an older version does.
+        var before = File.ReadAllText(path);
+        await meanwhile();
+        var after = File.ReadAllText(path);
+        File.WriteAllText(path, before);
+
+        Task save;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            save = waiting();
+            await Task.WhenAny(save, Task.Delay(300));
+            Assert.False(save.IsCompleted);
+            File.WriteAllText(path, after);
+            // Time for the save to notice, as it would replace the file the moment that is free.
+            await Task.Delay(200);
+        }
+        await save;
     }
 
     private string?[] FilesOf(int id) => Directory.GetFiles(SessionDir(id)).Select(Path.GetFileName).OrderBy(name => name).ToArray();

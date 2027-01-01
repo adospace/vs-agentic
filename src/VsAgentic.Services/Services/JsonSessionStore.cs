@@ -67,9 +67,9 @@ public class JsonSessionStore : ISessionStore
         };
         await WriteJsonAsync(infoPath, info);
 
+        // Not when another Visual Studio has just made it: there can be a session in it.
         var indexPath = Path.Combine(wsPath, "sessions-index.json");
-        if (!File.Exists(indexPath))
-            await WriteJsonAsync(indexPath, new List<SessionEntry>());
+        await ChangeListAsync<SessionEntry>(indexPath, _ => !File.Exists(indexPath));
     }
 
     // --- Session Index ---
@@ -77,9 +77,6 @@ public class JsonSessionStore : ISessionStore
     public async Task<IReadOnlyList<SessionEntry>> GetSessionIndexAsync(string folderPath)
     {
         var indexPath = GetSessionIndexPath(folderPath);
-        if (!File.Exists(indexPath))
-            return Array.Empty<SessionEntry>();
-
         return await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
     }
 
@@ -91,25 +88,22 @@ public class JsonSessionStore : ISessionStore
         {
             await EnsureWorkspaceAsync(folderPath);
 
-            var indexPath = GetSessionIndexPath(folderPath);
-            var index = await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
-
-            var nextId = index.Count > 0 ? index.Max(s => s.Id) + 1 : 1;
-
             var entry = new SessionEntry
             {
-                Id = nextId,
                 Title = title,
-                Ordinal = index.Count,
                 CreatedUtc = DateTime.UtcNow,
                 LastActivityUtc = DateTime.UtcNow
             };
-
-            index.Add(entry);
-            await WriteJsonAsync(indexPath, index);
+            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index =>
+            {
+                entry.Id = index.Count > 0 ? index.Max(s => s.Id) + 1 : 1;
+                entry.Ordinal = index.Count;
+                index.Add(entry);
+                return true;
+            });
 
             // Create session folder and files
-            var sessionDir = GetSessionDir(folderPath, nextId);
+            var sessionDir = GetSessionDir(folderPath, entry.Id);
             Directory.CreateDirectory(sessionDir);
 
             await WriteJsonAsync(Path.Combine(sessionDir, "session.json"), entry);
@@ -129,15 +123,13 @@ public class JsonSessionStore : ISessionStore
         await semaphore.WaitAsync();
         try
         {
-            var indexPath = GetSessionIndexPath(folderPath);
-            var index = await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
-
-            var existing = index.FindIndex(s => s.Id == entry.Id);
-            if (existing >= 0)
+            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index =>
             {
+                var existing = index.FindIndex(s => s.Id == entry.Id);
+                if (existing < 0) return false;
                 index[existing] = entry;
-                await WriteJsonAsync(indexPath, index);
-            }
+                return true;
+            });
 
             var sessionPath = Path.Combine(GetSessionDir(folderPath, entry.Id), "session.json");
             if (File.Exists(sessionPath))
@@ -155,16 +147,23 @@ public class JsonSessionStore : ISessionStore
         await semaphore.WaitAsync();
         try
         {
-            var indexPath = GetSessionIndexPath(folderPath);
-            var index = await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
-
-            index.RemoveAll(s => s.Id == sessionId);
-            await WriteJsonAsync(indexPath, index);
+            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index => index.RemoveAll(s => s.Id == sessionId) > 0);
 
             var sessionDir = GetSessionDir(folderPath, sessionId);
             _searchCache.TryRemove(Path.Combine(sessionDir, "messages.json"), out _);
-            if (Directory.Exists(sessionDir))
-                Directory.Delete(sessionDir, recursive: true);
+
+            // Not while a save to the chat is still at work.
+            var chatSemaphore = GetLock(folderPath, sessionId);
+            await chatSemaphore.WaitAsync();
+            try
+            {
+                if (Directory.Exists(sessionDir))
+                    Directory.Delete(sessionDir, recursive: true);
+            }
+            finally
+            {
+                chatSemaphore.Release();
+            }
         }
         finally
         {
@@ -178,21 +177,22 @@ public class JsonSessionStore : ISessionStore
         await semaphore.WaitAsync();
         try
         {
-            var indexPath = GetSessionIndexPath(folderPath);
-            var index = await ReadJsonAsync<List<SessionEntry>>(indexPath) ?? new List<SessionEntry>();
+            SessionEntry? entry = null;
+            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index =>
+            {
+                entry = index.Find(s => s.Id == sessionId);
+                if (entry is null) return false;
 
-            var entry = index.Find(s => s.Id == sessionId);
+                entry.ArchivedUtc = archived ? DateTime.UtcNow : null;
+
+                // A restore counts as activity. Without it a session the clean-up
+                // archived is still past the cutoff, and the next startup archives
+                // it again.
+                if (!archived)
+                    entry.LastActivityUtc = DateTime.UtcNow;
+                return true;
+            });
             if (entry is null) return;
-
-            entry.ArchivedUtc = archived ? DateTime.UtcNow : null;
-
-            // A restore counts as activity. Without it a session the clean-up
-            // archived is still past the cutoff, and the next startup archives
-            // it again.
-            if (!archived)
-                entry.LastActivityUtc = DateTime.UtcNow;
-
-            await WriteJsonAsync(indexPath, index);
 
             // session.json is the copy a session folder carries for itself; it
             // is rewritten so the two do not disagree after a restore.
@@ -239,9 +239,6 @@ public class JsonSessionStore : ISessionStore
     public async Task<IReadOnlyList<PersistedMessage>> GetMessagesAsync(string folderPath, int sessionId)
     {
         var messagesPath = Path.Combine(GetSessionDir(folderPath, sessionId), "messages.json");
-        if (!File.Exists(messagesPath))
-            return Array.Empty<PersistedMessage>();
-
         return await ReadJsonAsync<List<PersistedMessage>>(messagesPath) ?? new List<PersistedMessage>();
     }
 
@@ -256,21 +253,19 @@ public class JsonSessionStore : ISessionStore
 
     public async Task AppendMessageAsync(string folderPath, int sessionId, PersistedMessage message)
     {
-        var semaphore = GetLock(folderPath);
+        var semaphore = GetLock(folderPath, sessionId);
         await semaphore.WaitAsync();
         try
         {
             var sessionDir = GetSessionDir(folderPath, sessionId);
             Directory.CreateDirectory(sessionDir);
 
-            var messagesPath = Path.Combine(sessionDir, "messages.json");
-            var messages = File.Exists(messagesPath)
-                ? await ReadJsonAsync<List<PersistedMessage>>(messagesPath) ?? new List<PersistedMessage>()
-                : new List<PersistedMessage>();
-
-            message.Ordinal = messages.Count;
-            messages.Add(message);
-            await WriteJsonAsync(messagesPath, messages);
+            await ChangeListAsync<PersistedMessage>(Path.Combine(sessionDir, "messages.json"), messages =>
+            {
+                message.Ordinal = messages.Count;
+                messages.Add(message);
+                return true;
+            });
         }
         finally
         {
@@ -280,19 +275,19 @@ public class JsonSessionStore : ISessionStore
 
     public async Task SetStepFileChangeAsync(string folderPath, int sessionId, string stepId, FileChange change)
     {
-        var semaphore = GetLock(folderPath);
+        var semaphore = GetLock(folderPath, sessionId);
         await semaphore.WaitAsync();
         try
         {
-            var messagesPath = Path.Combine(GetSessionDir(folderPath, sessionId), "messages.json");
-            if (!File.Exists(messagesPath)) return;
+            var sessionDir = GetSessionDir(folderPath, sessionId);
+            if (!Directory.Exists(sessionDir)) return;
 
-            var messages = await ReadJsonAsync<List<PersistedMessage>>(messagesPath);
-            var step = messages?.FindLast(m => m.StepId == stepId);
-            if (step is null) return;
-
-            step.FileChange = change;
-            await WriteJsonAsync(messagesPath, messages!);
+            await ChangeListAsync<PersistedMessage>(Path.Combine(sessionDir, "messages.json"), messages =>
+            {
+                if (messages.FindLast(m => m.StepId == stepId) is not { } step) return false;
+                step.FileChange = change;
+                return true;
+            });
         }
         finally
         {
@@ -495,19 +490,26 @@ public class JsonSessionStore : ISessionStore
     public async Task<string?> GetConversationHistoryAsync(string folderPath, int sessionId)
     {
         var historyPath = Path.Combine(GetSessionDir(folderPath, sessionId), "history.json");
-        if (!File.Exists(historyPath))
-            return null;
-
         return await ReadTextAsync(historyPath);
     }
 
     public async Task SaveConversationHistoryAsync(string folderPath, int sessionId, string historyJson)
     {
-        var sessionDir = GetSessionDir(folderPath, sessionId);
-        Directory.CreateDirectory(sessionDir);
+        // One after the other, or one that had to wait could replace a newer one.
+        var semaphore = GetLock(folderPath, sessionId);
+        await semaphore.WaitAsync();
+        try
+        {
+            var sessionDir = GetSessionDir(folderPath, sessionId);
+            Directory.CreateDirectory(sessionDir);
 
-        var historyPath = Path.Combine(sessionDir, "history.json");
-        await WriteTextAsync(historyPath, historyJson);
+            var historyPath = Path.Combine(sessionDir, "history.json");
+            await WriteTextAsync(historyPath, historyJson);
+        }
+        finally
+        {
+            semaphore.Release();
+        }
     }
 
     // --- Helpers ---
@@ -521,8 +523,10 @@ public class JsonSessionStore : ISessionStore
     private string GetSessionDir(string folderPath, int sessionId)
         => Path.Combine(GetWorkspacePath(folderPath), "sessions", sessionId.ToString());
 
-    private SemaphoreSlim GetLock(string folderPath)
-        => _locks.GetOrAdd(GetWorkspaceId(folderPath), _ => new SemaphoreSlim(1, 1));
+    // One for a folder's list of sessions, and one for the files of each chat. A save
+    // can wait for its file for seconds, and that must not hold up the other chats.
+    private SemaphoreSlim GetLock(string folderPath, int? sessionId = null)
+        => _locks.GetOrAdd($"{GetWorkspaceId(folderPath)}/{sessionId}", _ => new SemaphoreSlim(1, 1));
 
     private static string NormalizePath(string path)
         => path.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
@@ -531,7 +535,8 @@ public class JsonSessionStore : ISessionStore
     {
         for (var attempt = 1; ; attempt++)
         {
-            var json = await ReadTextAsync(path);
+            var json = await ReadTextAsync(path).ConfigureAwait(false);
+            if (json is null) return default;
             try
             {
                 return JsonSerializer.Deserialize<T>(json, JsonOptions);
@@ -541,7 +546,7 @@ public class JsonSessionStore : ISessionStore
                 // Half of a file that an older VsAgentic in another Visual Studio
                 // is writing: that one writes into the file itself. It is done in
                 // a moment.
-                await Task.Delay(RetryInterval);
+                await Task.Delay(RetryInterval).ConfigureAwait(false);
             }
         }
     }
@@ -549,36 +554,105 @@ public class JsonSessionStore : ISessionStore
     // Takes a second or two. No longer, as a file that is broken stays broken.
     private const int HalfWrittenAttempts = 50;
 
+    /// <summary>
+    /// Changes the list that a file holds: reads it, has it changed, and replaces the
+    /// file. Another Visual Studio can be about to change the same list. Each waits for
+    /// its turn, or it would undo what the other one saves meanwhile.
+    /// </summary>
+    /// <param name="path">The file. One that is not there counts as an empty list.</param>
+    /// <param name="change">
+    /// Changes the list. Called again with the new list when that changed before the
+    /// file was replaced. False when there is nothing to save.
+    /// </param>
+    private static async Task ChangeListAsync<T>(string path, Func<List<T>, bool> change)
+    {
+        // The other one waits as long as this takes. So nothing in here goes back to
+        // the UI thread, which can be busy for a while.
+        using var turn = await TakeTurnAsync(path).ConfigureAwait(false);
+        var waiting = Stopwatch.StartNew();
+        do
+        {
+            // An older VsAgentic takes no turns. It can save while this one waits for
+            // the file, and then this begins anew with what that one saved.
+            var version = VersionOf(path);
+            var list = await ReadJsonAsync<List<T>>(path).ConfigureAwait(false) ?? new List<T>();
+            if (!change(list)) return;
+            var json = JsonSerializer.Serialize(list, JsonOptions);
+            if (await WriteTextAsync(path, json, isCurrent: () => VersionOf(path) == version).ConfigureAwait(false)) return;
+        }
+        while (waiting.Elapsed < RetryTimeout);
+
+        throw new IOException($"Could not save '{path}': another program writes it all the time.");
+    }
+
+    /// <summary>
+    /// Waits until no other Visual Studio changes the file. The others then wait until
+    /// the result is disposed.
+    /// </summary>
+    private static async Task<IDisposable> TakeTurnAsync(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var waiting = Stopwatch.StartNew();
+        var denied = 0;
+        while (true)
+        {
+            try
+            {
+                // Only one can have it open. Windows deletes it when it is closed, also after a crash.
+                return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException ex) when (IsInUse(ex) && waiting.Elapsed < TurnTimeout) { }
+            // While the one before is still being deleted.
+            catch (UnauthorizedAccessException) when (++denied < 50) { }
+            await Task.Delay(RetryInterval).ConfigureAwait(false);
+        }
+    }
+
+    // Longer than the one whose turn it is waits for the file itself.
+    private static readonly TimeSpan TurnTimeout = TimeSpan.FromSeconds(60);
+
+    // Another one after every save. Null when there is no file.
+    private static (DateTime Written, long Length)? VersionOf(string path)
+    {
+        var file = new FileInfo(path);
+        return file.Exists ? (file.LastWriteTimeUtc, file.Length) : null;
+    }
+
     private static async Task WriteJsonAsync<T>(string path, T value)
     {
         var json = JsonSerializer.Serialize(value, JsonOptions);
-        await WriteTextAsync(path, json);
+        await WriteTextAsync(path, json).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Reads a file, and waits for it while another program keeps everybody out.
     /// A new message is added to the ones already saved, so a save that could
-    /// not read those would lose it.
+    /// not read those would lose it. Null when there is no file.
     /// </summary>
-    private static async Task<string> ReadTextAsync(string path)
+    private static async Task<string?> ReadTextAsync(string path)
     {
         var waiting = Stopwatch.StartNew();
+        var missing = 0;
         while (true)
         {
             try
             {
                 using var reader = OpenToRead(path);
-                return await reader.ReadToEndAsync();
+                return await reader.ReadToEndAsync().ConfigureAwait(false);
             }
-            catch (IOException ex) when (IsInUse(ex) && waiting.Elapsed < RetryTimeout)
-            {
-                await Task.Delay(RetryInterval);
-            }
+            catch (DirectoryNotFoundException) { return null; }
+            // Look again before believing it: see WriteTextAsync.
+            catch (FileNotFoundException) { if (++missing == MissingAttempts) return null; }
+            catch (UnauthorizedAccessException) when (++missing < MissingAttempts) { }
+            catch (IOException ex) when (IsInUse(ex) && waiting.Elapsed < RetryTimeout) { }
+            await Task.Delay(RetryInterval).ConfigureAwait(false);
         }
     }
 
-    // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION. A file that is not there,
-    // for one, is not worth waiting for.
+    // Takes a tenth of a second.
+    private const int MissingAttempts = 5;
+
+    // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION.
     private static bool IsInUse(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
     // Shares the file with whoever writes it. An older VsAgentic in another
@@ -599,15 +673,23 @@ public class JsonSessionStore : ISessionStore
     /// step, so a reader finds the old text or the new one and never half of it.
     /// </summary>
     /// <remarks>
-    /// Not with File.Replace: for a moment there is no file then, and a reader
-    /// takes that for an empty chat or an empty list of sessions. With
-    /// MoveFileEx a reader always found a whole file (measured on Windows 10).
+    /// Rarely, there is no file for some milliseconds: once in about 10,000 saves
+    /// (measured on Windows 10). Readers must not take that for an empty chat or an
+    /// empty list of sessions. With File.Replace it happens at almost every save.
     /// </remarks>
-    private static async Task WriteTextAsync(string path, string content)
+    /// <param name="path">The file.</param>
+    /// <param name="content">Its new text.</param>
+    /// <param name="isCurrent">
+    /// Whether the text still is the one to write. Asked right before the file is
+    /// replaced, each time that is tried.
+    /// </param>
+    /// <returns>False when it was not, and the file was left alone.</returns>
+    private static async Task<bool> WriteTextAsync(string path, string content, Func<bool>? isCurrent = null)
     {
         var dir = Path.GetDirectoryName(path);
         if (dir is not null)
             Directory.CreateDirectory(dir);
+        DeleteLeftovers(path);
 
         // A name of its own, so two Visual Studio instances saving at once do
         // not write into the same temporary file.
@@ -615,21 +697,35 @@ public class JsonSessionStore : ISessionStore
         try
         {
             using (var writer = new StreamWriter(temp, false, Encoding.UTF8))
-                await writer.WriteAsync(content);
+                await writer.WriteAsync(content).ConfigureAwait(false);
 
             var waiting = Stopwatch.StartNew();
-            while (!MoveFileEx(temp, path, MoveFileReplaceExisting))
+            while (true)
             {
+                if (isCurrent is not null && !isCurrent()) return false;
+                if (MoveFileEx(temp, path, MoveFileReplaceExisting)) return true;
                 var error = new Win32Exception();
                 if (waiting.Elapsed >= RetryTimeout) throw new IOException($"Could not save '{path}': {error.Message}", error);
-                await Task.Delay(RetryInterval);
+                await Task.Delay(RetryInterval).ConfigureAwait(false);
             }
         }
         finally
         {
-            // Still there when the save failed.
+            // Still there when the file was not replaced.
             try { File.Delete(temp); } catch (Exception) { }
         }
+    }
+
+    // Temporary files of saves that were cut off when Visual Studio ended. A save
+    // that is still at work is much younger.
+    private static void DeleteLeftovers(string path)
+    {
+        try
+        {
+            foreach (var temp in new FileInfo(path).Directory!.EnumerateFiles(Path.GetFileName(path) + ".*.tmp"))
+                if (temp.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1)) temp.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private const int MoveFileReplaceExisting = 0x1;

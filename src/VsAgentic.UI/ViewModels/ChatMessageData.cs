@@ -53,6 +53,12 @@ public class ChatMessageData
     public List<string>? Images { get; init; }
 
     /// <summary>
+    /// When a user message was sent. Null for every other row, and for a
+    /// message stored without a time.
+    /// </summary>
+    public MessageTime? Sent { get; init; }
+
+    /// <summary>
     /// True for a step that changed a file, so it offers a diff. Set on
     /// restore; in a live session the step gets it later.
     /// </summary>

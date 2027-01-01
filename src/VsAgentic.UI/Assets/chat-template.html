@@ -279,6 +279,40 @@ body::after {
 .msg-copy-btn.copied {
     color: var(--success);
 }
+/* Under a prompt: when it was sent, and its copy button. The room for the row
+   is the prompt's bottom margin, so nothing moves when it shows. */
+.msg-actions {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.15s;
+    user-select: none;
+}
+.msg-user:hover .msg-actions,
+.msg-user:focus-within .msg-actions {
+    opacity: 1;
+}
+/* In the row the button covers no text, so it needs no frame and stays while
+   a code block has its own button. */
+.msg-actions .msg-copy-btn,
+.msg.code-hover .msg-actions .msg-copy-btn {
+    position: static;
+    height: 22px;
+    opacity: 1;
+    pointer-events: auto;
+}
+.msg-actions .msg-copy-btn:not(:hover) {
+    background: transparent;
+    border-color: transparent;
+}
 
 /* Custom context menu */
 .ctx-menu {
@@ -362,7 +396,7 @@ body::after {
     border-radius: 6px;
     padding: 10px 12px;
     margin-top: 14px;
-    margin-bottom: 12px;
+    margin-bottom: 26px; /* holds .msg-actions */
 }
 /* Attached images: thumbnails by default, click to see the whole thing. */
 .msg-images {
@@ -2153,6 +2187,7 @@ function addMessage(id, type, dataJson) {
         linkifyFilePaths(content);
         addBlockCopyButtons(content);
         div.appendChild(content);
+        div.appendChild(promptActions(div, data.Sent));
         // Capped before it is placed, so a long prompt never shows at full
         // height first; measured once it is laid out.
         content.classList.add('capped');
@@ -3172,7 +3207,7 @@ var _findRefreshTimer = 0;
 var _findCanPaint = !!(window.CSS && CSS.highlights && window.Highlight);
 
 // Text that belongs to the page's own controls, not to the conversation.
-var FIND_SKIP = '.msg-label, .msg-status, .msg-copy-btn, .code-copy-btn, .quote-copy-btn, ' +
+var FIND_SKIP = '.msg-label, .msg-status, .msg-actions, .msg-copy-btn, .code-copy-btn, .quote-copy-btn, ' +
     '.show-more-link, .activity-arrow, .toolstep-expander-arrow, .thinking-arrow';
 
 var ICON_ARROW_UP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="13.5" x2="8" y2="3.5"/><polyline points="3.5 7.5 8 3 12.5 7.5"/></svg>';
@@ -3652,7 +3687,32 @@ function addCopyButton(msgDiv) {
         copyToClipboard(text);
         flashCopied(btn);
     });
-    msgDiv.appendChild(btn);
+    (msgDiv.querySelector('.msg-actions') || msgDiv).appendChild(btn);
+}
+
+// The row under a prompt; addCopyButton puts its button in it. The host writes
+// the time the way Windows is set to. Whether the date is needed is decided
+// when the row shows, because a chat can stay open past midnight.
+function promptActions(msgDiv, sent) {
+    var row = document.createElement('div');
+    row.className = 'msg-actions';
+    if (!sent) return row;
+
+    var time = document.createElement('span');
+    time.className = 'msg-time';
+    time.title = sent.Full;
+    row.appendChild(time);
+
+    function update() {
+        var now = new Date();
+        var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
+            '-' + String(now.getDate()).padStart(2, '0');
+        time.textContent = sent.Day === today ? sent.Time : sent.Date + ' ' + sent.Time;
+    }
+    update();
+    msgDiv.addEventListener('mouseenter', update);
+    msgDiv.addEventListener('focusin', update);
+    return row;
 }
 
 // Patch addMessage to include copy button

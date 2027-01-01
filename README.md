@@ -115,6 +115,7 @@ Until then — and with a Claude Code that cannot report plan limits, or when th
 ### 🖼️ Rich Markdown Rendering
 Responses are rendered with full Markdown support — syntax-highlighted code blocks, tables, lists, and inline formatting — via an embedded WebView2 control.
 
+- Point at one of your messages to see when you sent it, with a copy button next to the time
 - Code blocks and block quotes have their own copy button, and pointing at inline code shows one too. Copying a message gives the Markdown it was built from, with tables and code fences intact
 - File paths in the chat are links that open the file in the editor
 - **Ctrl+F** finds text in the open chat

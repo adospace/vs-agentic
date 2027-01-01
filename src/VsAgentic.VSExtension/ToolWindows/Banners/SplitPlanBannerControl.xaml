@@ -83,7 +83,6 @@
                                         <Grid Margin="0,4,0,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="110"/>
-                                                <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" Margin="0,0,8,0">
@@ -95,16 +94,18 @@
                                                            FontSize="10" TextWrapping="Wrap"
                                                            Foreground="{DynamicResource {x:Static vs:VsBrushes.CommandBarTextInactiveKey}}"/>
                                             </StackPanel>
-                                            <!-- The model of this part. Three buttons in one panel form one group. -->
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,0,10,0">
+                                            <StackPanel Grid.Column="1">
+                                            <!-- The model of this part, above its text: side by side, a narrow
+                                                 window has no room for the text. Three buttons in one panel form
+                                                 one group. -->
+                                            <WrapPanel Margin="0,0,0,2">
                                                 <RadioButton Content="Haiku" IsChecked="{Binding IsHaiku}" Style="{StaticResource FluentRadioButtonStyle}" Margin="0,0,6,0"
                                                              ToolTip="Cheapest and fastest. Searching, reading, running tests."/>
                                                 <RadioButton Content="Sonnet" IsChecked="{Binding IsSonnet}" Style="{StaticResource FluentRadioButtonStyle}" Margin="0,0,6,0"
                                                              ToolTip="Good value for writing code."/>
                                                 <RadioButton Content="Opus" IsChecked="{Binding IsOpus}" Style="{StaticResource FluentRadioButtonStyle}"
                                                              ToolTip="Most capable and most expensive. Reviews and hard problems."/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2">
+                                            </WrapPanel>
                                                 <TextBlock Text="{Binding Task}"
                                                            FontSize="12"
                                                            TextWrapping="Wrap"
@@ -157,9 +158,8 @@
                            Foreground="{DynamicResource {x:Static vs:VsBrushes.CommandBarTextInactiveKey}}"/>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        Margin="8,0,12,10">
+            <WrapPanel HorizontalAlignment="Right"
+                       Margin="8,0,12,10">
                 <!-- The button Claude recommends is the primary one: Run with
                      agents for a split that pays off, Continue alone otherwise.
                      Both stay available. Cancel puts the task back in the box. -->
@@ -185,7 +185,7 @@
                         Style="{StaticResource PrimaryButtonStyle}"
                         Command="{Binding RunCommand}"
                         Visibility="{Binding PreferAgents, Converter={StaticResource BoolToVis}}"/>
-            </StackPanel>
+            </WrapPanel>
         </StackPanel>
     </Border>
 </UserControl>

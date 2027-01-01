@@ -312,9 +312,13 @@ public static class ClaudeSetupCheck
         var read = new List<string>();
         var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var path in SettingsFiles(workingDirectory))
         {
             if (!File.Exists(path)) continue;
+            // In the home folder the user and the project settings are one file.
+            if (!seen.Add(NormalizePath(path))) continue;
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(path));

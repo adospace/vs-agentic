@@ -174,6 +174,7 @@ public sealed class SessionSavingTests : IDisposable
 
         var other = new JsonSessionStore(_root).AppendMessageAsync(Folder, id, Message(2));
         Assert.Same(other, await Task.WhenAny(other, Task.Delay(5000)));
+        await other;
         Assert.False(save.IsCompleted);
 
         for (; !save.IsCompleted; await Task.Delay(1)) busy.Continue();
@@ -257,6 +258,7 @@ public sealed class SessionSavingTests : IDisposable
             save = _store.AppendMessageAsync(Folder, id, Message(1));
             var others = Task.WhenAll(_store.AppendMessageAsync(Folder, other, Message(2)), _store.CreateSessionAsync(Folder, "new"));
             Assert.Same(others, await Task.WhenAny(others, Task.Delay(5000)));
+            await others;
             Assert.False(save.IsCompleted);
         }
         await save;
@@ -281,6 +283,64 @@ public sealed class SessionSavingTests : IDisposable
             await Task.WhenAll(older, newer);
             Assert.Equal($"newer {i}", await _store.GetConversationHistoryAsync(Folder, id));
         }
+    }
+
+    // Another Visual Studio can save to a session as soon as it finds it in the list.
+    [Fact]
+    public async Task A_new_session_is_listed_only_when_its_files_are_there()
+    {
+        Directory.CreateDirectory(SessionDir(1));
+        Task<SessionEntry> create;
+        using (new FileStream(Path.Combine(SessionDir(1), "session.json"), FileMode.Create, FileAccess.ReadWrite, FileShare.Read))
+        {
+            create = _store.CreateSessionAsync(Folder, "Chat");
+            await Task.WhenAny(create, Task.Delay(300));
+            Assert.False(create.IsCompleted);
+            Assert.Empty(await _store.GetSessionIndexAsync(Folder));
+        }
+        Assert.Equal(1, (await create).Id);
+        Assert.Single(await _store.GetSessionIndexAsync(Folder));
+        Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(1));
+    }
+
+    [Fact]
+    public async Task A_new_session_does_not_get_the_id_of_one_that_is_still_being_deleted()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "old")).Id;
+        Task save, delete;
+        SessionEntry created;
+        using (new FileStream(Path.Combine(SessionDir(id), "messages.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            save = _store.AppendMessageAsync(Folder, id, Message(1));
+            delete = _store.DeleteSessionAsync(Folder, id);
+            created = await new JsonSessionStore(_root).CreateSessionAsync(Folder, "new");
+            Assert.False(delete.IsCompleted);
+        }
+        await Task.WhenAll(save, delete);
+
+        Assert.Equal(new[] { "new" }, (await _store.GetSessionIndexAsync(Folder)).Select(s => s.Title));
+        Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(created.Id));
+    }
+
+    [Fact]
+    public async Task Deleting_a_session_waits_for_a_save_in_another_Visual_Studio()
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        // Of an earlier one that was cut off.
+        Directory.CreateDirectory(SessionDir(id) + ".1.deleted");
+        Task delete;
+        // Held by every save, from before it reads the messages until they are replaced.
+        using (new FileStream(Path.Combine(SessionDir(id), "messages.json.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            delete = _store.DeleteSessionAsync(Folder, id);
+            await Task.WhenAny(delete, Task.Delay(300));
+            Assert.False(delete.IsCompleted);
+            Assert.Single(await _store.GetSessionIndexAsync(Folder));
+            Assert.Equal(new[] { "messages.json", "messages.json.lock", "session.json" }, FilesOf(id));
+        }
+        await delete;
+        Assert.Empty(await _store.GetSessionIndexAsync(Folder));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(SessionDir(id))!));
     }
 
     // That happens now and then while a save replaces it.

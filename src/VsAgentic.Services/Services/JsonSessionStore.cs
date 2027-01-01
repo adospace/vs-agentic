@@ -100,14 +100,16 @@ public class JsonSessionStore : ISessionStore
                 entry.Ordinal = index.Count;
                 index.Add(entry);
                 return true;
+            }, beforeSaving: async () =>
+            {
+                // Create session folder and files. Before the list is saved: whoever
+                // finds the session there can save messages to it.
+                var sessionDir = GetSessionDir(folderPath, entry.Id);
+                Directory.CreateDirectory(sessionDir);
+
+                await WriteJsonAsync(Path.Combine(sessionDir, "session.json"), entry).ConfigureAwait(false);
+                await WriteJsonAsync(Path.Combine(sessionDir, "messages.json"), new List<PersistedMessage>()).ConfigureAwait(false);
             });
-
-            // Create session folder and files
-            var sessionDir = GetSessionDir(folderPath, entry.Id);
-            Directory.CreateDirectory(sessionDir);
-
-            await WriteJsonAsync(Path.Combine(sessionDir, "session.json"), entry);
-            await WriteJsonAsync(Path.Combine(sessionDir, "messages.json"), new List<PersistedMessage>());
 
             return entry;
         }
@@ -147,8 +149,6 @@ public class JsonSessionStore : ISessionStore
         await semaphore.WaitAsync();
         try
         {
-            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index => index.RemoveAll(s => s.Id == sessionId) > 0);
-
             var sessionDir = GetSessionDir(folderPath, sessionId);
             _searchCache.TryRemove(Path.Combine(sessionDir, "messages.json"), out _);
 
@@ -157,13 +157,15 @@ public class JsonSessionStore : ISessionStore
             await chatSemaphore.WaitAsync();
             try
             {
-                if (Directory.Exists(sessionDir))
-                    Directory.Delete(sessionDir, recursive: true);
+                await DeleteDirectoryAsync(sessionDir);
             }
             finally
             {
                 chatSemaphore.Release();
             }
+
+            // After its files: once it is not in the list, a new session can get its id.
+            await ChangeListAsync<SessionEntry>(GetSessionIndexPath(folderPath), index => index.RemoveAll(s => s.Id == sessionId) > 0);
         }
         finally
         {
@@ -564,7 +566,8 @@ public class JsonSessionStore : ISessionStore
     /// Changes the list. Called again with the new list when that changed before the
     /// file was replaced. False when there is nothing to save.
     /// </param>
-    private static async Task ChangeListAsync<T>(string path, Func<List<T>, bool> change)
+    /// <param name="beforeSaving">Awaited after each change, before others can see it.</param>
+    private static async Task ChangeListAsync<T>(string path, Func<List<T>, bool> change, Func<Task>? beforeSaving = null)
     {
         // The other one waits as long as this takes. So nothing in here goes back to
         // the UI thread, which can be busy for a while.
@@ -577,6 +580,7 @@ public class JsonSessionStore : ISessionStore
             var version = VersionOf(path);
             var list = await ReadJsonAsync<List<T>>(path).ConfigureAwait(false) ?? new List<T>();
             if (!change(list)) return;
+            if (beforeSaving is not null) await beforeSaving().ConfigureAwait(false);
             var json = JsonSerializer.Serialize(list, JsonOptions);
             if (await WriteTextAsync(path, json, isCurrent: () => VersionOf(path) == version).ConfigureAwait(false)) return;
         }
@@ -715,6 +719,41 @@ public class JsonSessionStore : ISessionStore
             try { File.Delete(temp); } catch (Exception) { }
         }
     }
+
+    /// <summary>
+    /// Deletes a directory, all of it or nothing. Another Visual Studio can have a file
+    /// in it open for a moment, to save or to search. This waits for that.
+    /// </summary>
+    private static async Task DeleteDirectoryAsync(string path)
+    {
+        var waiting = Stopwatch.StartNew();
+        while (Directory.Exists(path))
+        {
+            try
+            {
+                // Windows refuses this while a file in it is open. Deleting it would stop
+                // halfway then.
+                Directory.Move(path, path + "." + Guid.NewGuid().ToString("N") + ".deleted");
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && waiting.Elapsed < DeleteTimeout)
+            {
+                await Task.Delay(RetryInterval).ConfigureAwait(false);
+            }
+        }
+
+        // What cannot be deleted now goes with the next one.
+        var parent = Path.GetDirectoryName(path)!;
+        if (!Directory.Exists(parent)) return;
+        foreach (var deleted in Directory.GetDirectories(parent, "*.deleted"))
+        {
+            try { Directory.Delete(deleted, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    // Shorter than for a save. Nothing is lost: the session stays as it was.
+    private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(2);
 
     // Temporary files of saves that were cut off when Visual Studio ended. A save
     // that is still at work is much younger.

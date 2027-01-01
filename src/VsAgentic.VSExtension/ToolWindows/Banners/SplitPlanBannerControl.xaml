@@ -6,6 +6,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/VsAgentic.VSExtension;component/ToolWindows/Banners/BannerStyles.xaml"/>
+                <ResourceDictionary Source="/VsAgentic.VSExtension;component/ToolWindows/SharedStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -42,8 +43,13 @@
                        MaxHeight="34"
                        TextTrimming="CharacterEllipsis"
                        TextWrapping="Wrap"
-                       ToolTip="{Binding TaskText}"
-                       Foreground="{DynamicResource {x:Static vs:VsBrushes.CommandBarTextInactiveKey}}"/>
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.CommandBarTextInactiveKey}}">
+                <TextBlock.ToolTip>
+                    <ToolTip MaxWidth="600">
+                        <TextBlock Text="{Binding TaskText}" TextWrapping="Wrap"/>
+                    </ToolTip>
+                </TextBlock.ToolTip>
+            </TextBlock>
 
             <!-- While Claude plans. -->
             <TextBlock Text="Claude is planning on Sonnet. This takes a few seconds and adds nothing to the chat."
@@ -117,8 +123,13 @@
                                                            TextWrapping="Wrap"
                                                            MaxHeight="50"
                                                            TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding Task}"
-                                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"/>
+                                                           Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}">
+                                                    <TextBlock.ToolTip>
+                                                        <ToolTip MaxWidth="600">
+                                                            <TextBlock Text="{Binding Task}" TextWrapping="Wrap"/>
+                                                        </ToolTip>
+                                                    </TextBlock.ToolTip>
+                                                </TextBlock>
                                                 <TextBlock Text="{Binding Warning, StringFormat='⚠ {0}'}"
                                                            FontSize="11"
                                                            FontStyle="Italic"

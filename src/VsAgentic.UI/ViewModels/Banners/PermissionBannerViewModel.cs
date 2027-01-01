@@ -37,6 +37,11 @@ public partial class PermissionBannerViewModel : ObservableObject, IQueuedPrompt
     public string BodyText { get; }
     public bool HasBodyText => !string.IsNullOrEmpty(BodyText);
 
+    /// <summary>Why the CLI asks, when it says so. Without it a prompt in
+    /// Bypass looks like the mode is not working.</summary>
+    public string ReasonText => _request.Reason is { } reason ? $"Why it asks: {reason}" : "";
+    public bool HasReason => _request.Reason is not null;
+
     /// <summary>Toggles the banner between the initial Allow/Deny/Other... row
     /// and the alternative-instructions input row.</summary>
     [ObservableProperty]

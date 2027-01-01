@@ -112,6 +112,15 @@
                        MaxHeight="160"
                        TextWrapping="Wrap"/>
 
+            <!-- Why the CLI asks. Only some prompts have a reason, such as the
+                 safety check that asks in Bypass too. -->
+            <TextBlock Text="{Binding ReasonText}"
+                       Visibility="{Binding HasReason, Converter={StaticResource BoolToVis}}"
+                       FontSize="12"
+                       Foreground="{DynamicResource {x:Static vs:VsBrushes.ToolWindowTextKey}}"
+                       Margin="12,0,12,8"
+                       TextWrapping="Wrap"/>
+
             <!-- What is unusual about the call, one line per pattern that
                  matched. Right under the command, above the buttons, so it is
                  read before a click. The text keeps the theme colour, so a

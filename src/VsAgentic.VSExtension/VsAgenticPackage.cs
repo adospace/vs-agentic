@@ -164,6 +164,27 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         }
     }
 
+    private static readonly NotificationMute _notificationMute = new();
+
+    /// <summary>When the muted notifications come back, in local time, or null when they are not muted.</summary>
+    internal static DateTime? NotificationsMutedUntil => _notificationMute.GetEnd(DateTime.UtcNow)?.ToLocalTime();
+
+    /// <summary>Mutes the notifications for an hour, or ends the mute, in every open Visual Studio.</summary>
+    internal static void MuteNotifications(bool mute)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        try
+        {
+            if (mute) _notificationMute.Start(DateTime.UtcNow);
+            else _notificationMute.Stop();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Could not change the notification mute");
+            _instance?.SetStatusBarText("VsAgentic: Could not change the mute. The log has the details");
+        }
+    }
+
     /// <summary>Saves a change made through <see cref="LoadedOptions"/>.</summary>
     internal static void SaveOptions()
     {
@@ -443,6 +464,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             optionsPage,
             toast,
             new VsAgentic.Services.Speech.WindowsSpeaker(LogFailure),
+            _notificationMute,
             GetSolutionName,
             session => OpenOrActivateSessionAsync(session),
             LogFailure);

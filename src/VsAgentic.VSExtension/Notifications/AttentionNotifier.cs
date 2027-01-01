@@ -29,6 +29,7 @@ internal sealed class AttentionNotifier : IDisposable
     private readonly VsAgenticOptionsPage _options;
     private readonly WindowsToast? _toast;
     private readonly WindowsSpeaker _speaker;
+    private readonly NotificationMute _mute;
     private readonly Func<string?> _solutionName;
     private readonly Func<SessionInfo, Task> _openSession;
     private readonly Action<string, Exception?> _log;
@@ -39,6 +40,7 @@ internal sealed class AttentionNotifier : IDisposable
         VsAgenticOptionsPage options,
         WindowsToast? toast,
         WindowsSpeaker speaker,
+        NotificationMute mute,
         Func<string?> solutionName,
         Func<SessionInfo, Task> openSession,
         Action<string, Exception?> log)
@@ -46,6 +48,7 @@ internal sealed class AttentionNotifier : IDisposable
         _options = options;
         _toast = toast;
         _speaker = speaker;
+        _mute = mute;
         _solutionName = solutionName;
         _openSession = openSession;
         _log = log;
@@ -151,6 +154,10 @@ internal sealed class AttentionNotifier : IDisposable
     /// <summary>Says the session's state aloud and shows its toast, each if that is on.</summary>
     private void Announce(Watch watch)
     {
+        // Skipped, not postponed: the tab title and the taskbar button still
+        // show that the session calls the user back.
+        if (_mute.GetEnd(DateTime.UtcNow) is not null) return;
+
         Speak(watch);
 
         var enabled = watch.State.Activity == AttentionActivity.AwaitingUser

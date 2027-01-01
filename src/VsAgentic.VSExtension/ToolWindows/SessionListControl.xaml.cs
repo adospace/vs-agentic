@@ -239,6 +239,7 @@ public partial class SessionListControl : UserControl
         SpeakCompleteItem.IsChecked = options?.SpeakWhenComplete ?? false;
         // Checked when either kind is on, so one click silences them all.
         NotifyItem.IsChecked = options is { NotifyWhenWaiting: true } or { NotifyWhenComplete: true };
+        ShowMute();
 
         // Null until the package has loaded; nothing here works before that.
         foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
@@ -263,6 +264,20 @@ public partial class SessionListControl : UserControl
         options.NotifyWhenWaiting = NotifyItem.IsChecked;
         options.NotifyWhenComplete = NotifyItem.IsChecked;
         VsAgenticPackage.SaveOptions();
+    }
+
+    private void MuteItem_Click(object sender, RoutedEventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        VsAgenticPackage.MuteNotifications(MuteItem.IsChecked);
+        ShowMute();
+    }
+
+    private void ShowMute()
+    {
+        var until = VsAgenticPackage.NotificationsMutedUntil;
+        MuteItem.IsChecked = until is not null;
+        MuteItem.Header = until is { } end ? $"M_uted until {end:t}" : "M_ute for 1 hour";
     }
 
     private void OpenMonitor_Click(object sender, RoutedEventArgs e) =>

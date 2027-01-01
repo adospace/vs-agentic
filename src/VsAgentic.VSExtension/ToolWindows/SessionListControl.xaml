@@ -455,6 +455,12 @@
                                   StaysOpenOnClick="True"
                                   Style="{StaticResource SessionMenuItemStyle}"
                                   Click="NotifyItem_Click" />
+                        <!-- The code sets the text: while muted it says until when. -->
+                        <MenuItem x:Name="MuteItem"
+                                  IsCheckable="True"
+                                  StaysOpenOnClick="True"
+                                  Style="{StaticResource SessionMenuItemStyle}"
+                                  Click="MuteItem_Click" />
                         <Separator Style="{StaticResource SessionMenuSeparatorStyle}" />
                         <MenuItem Header="VsAgentic _Monitor"
                                   Style="{StaticResource SessionMenuItemStyle}"

@@ -81,6 +81,8 @@ public partial class ChatSessionViewModel
         var match = SplitCommandRe.Match(message);
         if (!match.Success) return false;
         var text = match.Groups[1].Success ? match.Groups[1].Value.Trim() : null;
+        // Cleared first: a task that gets no plan goes back into the box.
+        InputText = "";
         StartSplitPlan(text);
         return true;
     }
@@ -120,6 +122,7 @@ public partial class ChatSessionViewModel
         if (ActiveBanner is not null && ActiveBanner is not SplitPlanBannerViewModel)
         {
             AddNotice("_Answer the open request first, then split the task._", "split");
+            if (typedTask) ReturnToMessageBox(task!);
             return;
         }
 
@@ -131,14 +134,13 @@ public partial class ChatSessionViewModel
                 CloseSplitPlan();
                 // A task that was sent already needs no second message.
                 if (!typedTask) return;
-                InputText = task!;
-                if (SendCommand.CanExecute(null)) SendCommand.Execute(null);
+                SendKeepingDraft(task!);
             },
             onCancel: () =>
             {
                 CloseSplitPlan();
                 // The task came out of the message box; it goes back there.
-                if (typedTask && string.IsNullOrWhiteSpace(InputText)) InputText = task!;
+                if (typedTask) ReturnToMessageBox(task!);
             },
             estimate: EstimateSplit);
         ActiveBanner = card;
@@ -240,16 +242,13 @@ public partial class ChatSessionViewModel
         CloseSplitPlan();
         if (parts.Count == 0) return;
 
-        InputText = AgentSplitText.RunMessage(task, parts);
-        if (!SendCommand.CanExecute(null)) return;
-
         _splitEstimate = estimate;
         // Before the chat's first reply there is no cost yet: it starts at 0.
         var usage = CurrentUsage();
         _splitRun = (usage.TotalTokens, usage.CostUsd ?? 0m, parts.Count);
         _splitClock = System.Diagnostics.Stopwatch.StartNew();
         _splitAgentTokens = 0;
-        SendCommand.Execute(null);
+        SendKeepingDraft(AgentSplitText.RunMessage(task, parts));
     }
 
     /// <summary>
@@ -271,6 +270,42 @@ public partial class ChatSessionViewModel
         _splitClock = null;
         _splitAgentTokens = 0;
     }
+
+    // The plan card while a permission request, a question or the sign-in
+    // notice is in its place. Those cannot wait for the card: Claude waits for
+    // them. The card comes back after the last of them, with the plan that was
+    // paid for and the task that left the message box.
+    private SplitPlanBannerViewModel? _heldSplitPlan;
+
+    /// <summary>Sets the plan card aside for a prompt. Must run on the UI thread.</summary>
+    private void HoldSplitPlan()
+    {
+        if (ActiveBanner is SplitPlanBannerViewModel card) _heldSplitPlan = card;
+    }
+
+    /// <summary>The card that was set aside, once; null when there is none.</summary>
+    private SplitPlanBannerViewModel? TakeHeldSplitPlan()
+    {
+        var card = _heldSplitPlan;
+        _heldSplitPlan = null;
+        card?.HoldInput(PromptHold);
+        return card;
+    }
+
+    /// <summary>Sends a message of the card. What the user typed below the card stays in the message box.</summary>
+    private void SendKeepingDraft(string message)
+    {
+        var draft = InputText;
+        InputText = message;
+        if (!SendCommand.CanExecute(null)) return;
+        // Sending takes the message out of the box before it waits for anything.
+        SendCommand.Execute(null);
+        if (!string.IsNullOrWhiteSpace(draft) && string.IsNullOrEmpty(InputText)) InputText = draft;
+    }
+
+    /// <summary>Puts a task back into the message box, before what was typed there since.</summary>
+    private void ReturnToMessageBox(string task) =>
+        InputText = string.IsNullOrWhiteSpace(InputText) ? task : task + "\n\n" + InputText;
 
     // ── Signals, counted from the steps of the main conversation ─────────
 

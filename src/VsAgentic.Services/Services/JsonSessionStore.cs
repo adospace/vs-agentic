@@ -529,9 +529,25 @@ public class JsonSessionStore : ISessionStore
 
     private static async Task<T?> ReadJsonAsync<T>(string path)
     {
-        var json = await ReadTextAsync(path);
-        return JsonSerializer.Deserialize<T>(json, JsonOptions);
+        for (var attempt = 1; ; attempt++)
+        {
+            var json = await ReadTextAsync(path);
+            try
+            {
+                return JsonSerializer.Deserialize<T>(json, JsonOptions);
+            }
+            catch (JsonException) when (attempt < HalfWrittenAttempts)
+            {
+                // Half of a file that an older VsAgentic in another Visual Studio
+                // is writing: that one writes into the file itself. It is done in
+                // a moment.
+                await Task.Delay(RetryInterval);
+            }
+        }
     }
+
+    // Takes a second or two. No longer, as a file that is broken stays broken.
+    private const int HalfWrittenAttempts = 50;
 
     private static async Task WriteJsonAsync<T>(string path, T value)
     {

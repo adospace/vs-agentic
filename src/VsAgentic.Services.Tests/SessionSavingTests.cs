@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using VsAgentic.Services.Models;
@@ -89,6 +90,34 @@ public sealed class SessionSavingTests : IDisposable
 
         Assert.Equal(new[] { "message 1", "message 2" }, await ContentsAsync(id));
         Assert.Equal(new[] { "messages.json", "session.json" }, FilesOf(id));
+    }
+
+    // An older VsAgentic in another Visual Studio writes into the file itself. Until it is done,
+    // the file is empty or ends somewhere in the middle.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.5)]
+    public async Task A_save_waits_for_the_rest_of_a_file_that_is_being_written(double part)
+    {
+        var id = (await _store.CreateSessionAsync(Folder, "Chat")).Id;
+        await _store.AppendMessageAsync(Folder, id, Message(1));
+        var path = Path.Combine(SessionDir(id), "messages.json");
+        var json = File.ReadAllText(path);
+        var written = (int)(json.Length * part);
+
+        Task save;
+        using (var older = new StreamWriter(path, false, Encoding.UTF8))
+        {
+            older.Write(json.Substring(0, written));
+            older.Flush();
+            save = _store.AppendMessageAsync(Folder, id, Message(2));
+            await Task.WhenAny(save, Task.Delay(300));
+            Assert.False(save.IsCompleted);
+            older.Write(json.Substring(written));
+        }
+        await save;
+
+        Assert.Equal(new[] { "message 1", "message 2" }, await ContentsAsync(id));
     }
 
     private string?[] FilesOf(int id) => Directory.GetFiles(SessionDir(id)).Select(Path.GetFileName).OrderBy(name => name).ToArray();

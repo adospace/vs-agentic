@@ -120,7 +120,6 @@ public sealed partial class ClaudeCliChatService
         try
         {
             _host.Stop();
-            lock (_dispatcherLock) { _dispatcherTask = null; }
         }
         catch (Exception ex)
         {

@@ -325,6 +325,7 @@ src/VsAgentic.slnx
 ├── VsAgentic.Services/                     # Core service layer — CLI integration, session store, IDE tools
 ├── VsAgentic.Services.McpPermissionServer/ # MCP server that gives Claude the Visual Studio tools
 ├── VsAgentic.Services.Tests/               # Unit tests
+├── VsAgentic.Services.Tests.FakeCli/       # Stand-in for the Claude CLI that the unit tests start
 └── VsAgentic.Console/                      # Console host (for development & testing)
 ```
 

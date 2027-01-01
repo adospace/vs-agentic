@@ -56,7 +56,6 @@ public sealed class ClaudeCliProcessHost : IDisposable
     private Task? _stderrTask;
     private PermissionPipeServer? _pipeServer;
     private ProcessTreeJob? _processTree;
-    private string? _resumeSessionId;
     private string? _mcpConfigTempPath;
     private string? _settingsTempPath;
 
@@ -96,30 +95,46 @@ public sealed class ClaudeCliProcessHost : IDisposable
     public bool IsRunning => _process is { HasExited: false };
 
     /// <summary>
+    /// The MCP helper to use instead of the embedded one, for tests: that one
+    /// is unpacked into the user's profile. Null uses the embedded one.
+    /// </summary>
+    internal string? HelperExePath { get; init; }
+
+    /// <summary>
     /// The channel reader the chat service pulls events from. Valid only after
     /// <see cref="EnsureStartedAsync"/> succeeds.
     /// </summary>
     public ChannelReader<JsonElement> EventReader => _stdoutChannel!.Reader;
 
     /// <summary>
-    /// Set the session id to resume on the next start. Call before
-    /// <see cref="EnsureStartedAsync"/>.
+    /// Gives the id of the session to resume, or null for a new one. Asked at the
+    /// launch itself, under the lock that <see cref="Stop"/> takes as well. So no
+    /// process resumes a session that was given up in a Stop.
     /// </summary>
-    public void SetResumeSessionId(string? sessionId)
-    {
-        _resumeSessionId = sessionId;
-    }
+    public Func<string?>? SessionToResume { get; set; }
 
-    public async Task EnsureStartedAsync(CancellationToken cancellationToken)
+    /// <summary>Starts the process, unless one runs already.</summary>
+    /// <param name="beforeStart">
+    /// Awaited when this call is about to start a process, after the one before
+    /// it has ended.
+    /// </param>
+    /// <param name="cancellationToken">Ends the waiting for the start.</param>
+    /// <returns>True when this call started a process.</returns>
+    public async Task<bool> EnsureStartedAsync(Func<CancellationToken, Task> beforeStart, CancellationToken cancellationToken)
     {
         Task shutdown;
         lock (_lifecycleLock)
         {
-            if (IsRunning) return;
+            if (IsRunning) return false;
+            // Ends what a process that crashed left running as well. That can
+            // keep the output of the process open, and its events with it.
+            TearDownLocked();
             shutdown = _shutdown;
         }
 
         await shutdown.ConfigureAwait(false);
+        // Before the switch is read: it can change while this waits.
+        await beforeStart(cancellationToken).ConfigureAwait(false);
 
         // A CLI that does not know --permission-prompts stops at the unknown
         // flag, every time. It starts without it instead: prompts stay on.
@@ -139,10 +154,14 @@ public sealed class ClaudeCliProcessHost : IDisposable
 
         lock (_lifecycleLock)
         {
-            if (IsRunning) return;
+            // Nobody would stop it any more.
+            if (_disposed) throw new ObjectDisposedException(nameof(ClaudeCliProcessHost));
+            if (IsRunning) return false;
+            cancellationToken.ThrowIfCancellationRequested();
             _promptsDenied = deny;
             CliTooOldForDenyingPrompts = tooOld;
             StartLocked();
+            return true;
         }
     }
 
@@ -173,7 +192,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         _pipeServer = new PermissionPipeServer(_ideContext, _logger);
         _pipeServer.Start();
 
-        var helperExePath = ResolveHelperExePath(_logger);
+        var helperExePath = HelperExePath ?? ResolveHelperExePath(_logger);
         if (!File.Exists(helperExePath))
         {
             _logger.LogError("[ClaudeCli] Permission helper exe not found at '{Path}'. Claude will have no IDE tools.", helperExePath);
@@ -250,10 +269,9 @@ public sealed class ClaudeCliProcessHost : IDisposable
             SingleWriter = true,
         });
 
-        _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         // Capture local references so the callbacks finish THIS run, not a
         // newer one created by a subsequent StartLocked() call.
-        var process = _process;
+        var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var channelForThisRun = _stdoutChannel;
         var stdinForThisRun = _stdinChannel;
         var stderrTail = new StderrTail();
@@ -281,12 +299,15 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
         catch
         {
-            // A process that never started has no HasExited to ask, so leaving
-            // it in place would make IsRunning throw and the next message fail
-            // the same way, even after Claude CLI Path is fixed.
+            process.Dispose();
+            // Ends the pipe and deletes the files that were made for it.
             TearDownLocked();
             throw;
         }
+        // Only now. A process that never started has no HasExited to ask, so
+        // IsRunning would throw: for others while it is launched, and for the
+        // next message after a launch that failed.
+        _process = process;
 
         // Assign to a Win32 Job Object so the child is killed if the IDE
         // crashes or is force-terminated without a chance to run cleanup.
@@ -433,10 +454,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
         // the argument string at embedded newlines, silently dropping
         // everything that follows.  Placing --resume early guarantees it
         // is always parsed correctly even if a future prompt adds newlines.
-        if (!string.IsNullOrEmpty(_resumeSessionId))
+        var sessionId = SessionToResume?.Invoke();
+        if (!string.IsNullOrEmpty(sessionId))
         {
             sb.Append(" --resume ");
-            sb.Append(EscapeArgument(_resumeSessionId!));
+            sb.Append(EscapeArgument(sessionId!));
         }
 
         // Nudge Claude to actually use the AskUserQuestion tool instead of
@@ -771,11 +793,17 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
     }
 
-    public void Stop()
+    /// <summary>Ends the process, if one runs.</summary>
+    /// <param name="stopped">
+    /// Called in the same step: no process starts between the end of this one and
+    /// the call.
+    /// </param>
+    public void Stop(Action? stopped = null)
     {
         lock (_lifecycleLock)
         {
             TearDownLocked();
+            stopped?.Invoke();
         }
     }
 
@@ -788,6 +816,7 @@ public sealed class ClaudeCliProcessHost : IDisposable
         var process = _process;
         var processTree = _processTree;
         var pipeServer = _pipeServer;
+        var events = _stdoutChannel;
         var tempFiles = new[] { _mcpConfigTempPath, _settingsTempPath };
         if (process != null || pipeServer != null || tempFiles.Any(p => p != null))
         {
@@ -796,6 +825,11 @@ public sealed class ClaudeCliProcessHost : IDisposable
             {
                 await previous.ConfigureAwait(false);
                 ShutDown(process, processTree, pipeServer, tempFiles);
+
+                // Whoever reads the events can rely on their end. As a rule the
+                // reader of the output has ended them by now, but not when a
+                // program that outlived the process keeps the output open.
+                events?.Writer.TryComplete();
             });
         }
 
@@ -851,7 +885,10 @@ public sealed class ClaudeCliProcessHost : IDisposable
         }
     }
 
-    public void Dispose() => Stop();
+    // Set under _lifecycleLock. A start can still be waiting.
+    private bool _disposed;
+
+    public void Dispose() => Stop(() => _disposed = true);
 
     /// <summary>
     /// The last lines one run wrote to stderr. When the CLI exits without a

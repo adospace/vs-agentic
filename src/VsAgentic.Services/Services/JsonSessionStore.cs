@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -370,8 +373,10 @@ public class JsonSessionStore : ISessionStore
                 return cached.Texts;
             }
 
-            var messages = JsonSerializer.Deserialize<List<PersistedMessage>>(
-                File.ReadAllText(path, Encoding.UTF8), JsonOptions) ?? new List<PersistedMessage>();
+            string json;
+            using (var reader = OpenToRead(path))
+                json = reader.ReadToEnd();
+            var messages = JsonSerializer.Deserialize<List<PersistedMessage>>(json, JsonOptions) ?? new List<PersistedMessage>();
 
             var texts = messages
                 .Where(m => SearchedItemTypes.Contains(m.ItemType) && !string.IsNullOrEmpty(m.Content))
@@ -388,8 +393,9 @@ public class JsonSessionStore : ISessionStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // A session that is being written to right now. Search what was
-            // read last time; the next search reads it again.
+            // A session another program holds, or an older VsAgentic is writing
+            // to right now. Search what was read last time; the next search
+            // reads it again.
             return _searchCache.TryGetValue(path, out var cached) ? cached.Texts : Array.Empty<string>();
         }
     }
@@ -535,17 +541,78 @@ public class JsonSessionStore : ISessionStore
 
     private static async Task<string> ReadTextAsync(string path)
     {
-        using var reader = new StreamReader(path, Encoding.UTF8);
+        using var reader = OpenToRead(path);
         return await reader.ReadToEndAsync();
     }
 
+    // Shares the file with whoever writes it. An older VsAgentic in another
+    // Visual Studio writes into the file itself, and would lose the message.
+    private static StreamReader OpenToRead(string path) =>
+        new(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
+
+    // The file cannot be replaced while somebody reads it. Our own readers are
+    // done in a moment. A virus scanner or a backup can take longer: then the
+    // text is copied into the file if that program allows it, and otherwise
+    // the save waits for it.
+    private static readonly TimeSpan SaveRetryInterval = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan CopyAfter = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Writes a file next to the old one and then puts it in its place in one
+    /// step, so a reader finds the old text or the new one and never half of it.
+    /// </summary>
+    /// <remarks>
+    /// Not with File.Replace: for a moment there is no file then, and a reader
+    /// takes that for an empty chat or an empty list of sessions. With
+    /// MoveFileEx a reader always found a whole file (measured on Windows 10).
+    /// </remarks>
     private static async Task WriteTextAsync(string path, string content)
     {
         var dir = Path.GetDirectoryName(path);
         if (dir is not null)
             Directory.CreateDirectory(dir);
 
-        using var writer = new StreamWriter(path, false, Encoding.UTF8);
-        await writer.WriteAsync(content);
+        // A name of its own, so two Visual Studio instances saving at once do
+        // not write into the same temporary file.
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var writer = new StreamWriter(temp, false, Encoding.UTF8))
+                await writer.WriteAsync(content);
+
+            var waiting = Stopwatch.StartNew();
+            while (!MoveFileEx(temp, path, MoveFileReplaceExisting))
+            {
+                var error = new Win32Exception();
+                if (waiting.Elapsed >= CopyAfter && TryCopy(temp, path)) return;
+                if (waiting.Elapsed >= SaveTimeout) throw new IOException($"Could not save '{path}': {error.Message}", error);
+                await Task.Delay(SaveRetryInterval);
+            }
+        }
+        finally
+        {
+            // Still there when it was copied, or when the save failed.
+            try { File.Delete(temp); } catch (Exception) { }
+        }
     }
+
+    private static bool TryCopy(string from, string to)
+    {
+        try
+        {
+            File.Copy(from, to, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private const int MoveFileReplaceExisting = 0x1;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
 }

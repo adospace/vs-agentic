@@ -2490,11 +2490,17 @@ function placeMessage(div, type, data) {
     }
 }
 
-var _rafPending = {};
+var _pendingContent = {};
 function updateContent(id, contentMarkdown) {
-    if (_rafPending[id]) return;
-    _rafPending[id] = requestAnimationFrame(function() {
-        delete _rafPending[id];
+    // One frame draws the latest of the updates that came before it. A page
+    // that is not shown has no frames: a whole reply can wait here for the tab
+    // to be opened.
+    var waiting = id in _pendingContent;
+    _pendingContent[id] = contentMarkdown;
+    if (waiting) return;
+    requestAnimationFrame(function() {
+        var contentMarkdown = _pendingContent[id];
+        delete _pendingContent[id];
         var el = document.getElementById('msg-' + id);
         if (!el) return;
         var type = el.dataset.type;

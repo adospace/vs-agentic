@@ -44,6 +44,7 @@ Settings are available in the Visual Studio **Tools → Options → VsAgentic** 
 
 **Access and connections**
 - **Use my user MCP servers** — also load the MCP servers you added with `claude mcp add --scope user`. Servers from a repository's `.mcp.json` are never loaded, so opening a repository never starts a server it defines. Servers that do not connect are listed in the chat
+- **Use Chrome browser** — let Claude open pages, click and fill in forms in your own Chrome, signed in as you, through the Claude in Chrome extension (off by default). The extension must be installed and signed in to the same Claude account as Claude Code, and Chrome must be running
 
 **Commits and pull requests**
 - **Attribution** — the line Claude adds at the end of a commit message and a pull request description: your Claude Code setting (`CliSetting`, the default), no line (`Off`), or your own text (`Custom`)

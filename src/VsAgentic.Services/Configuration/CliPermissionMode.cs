@@ -21,9 +21,12 @@ public enum CliPermissionMode
     AcceptEdits,
 
     /// <summary>
-    /// Auto-accept every gated tool call. Only a call an <c>ask</c> rule in the
-    /// user's settings matches still asks us (CLI 2.1.296). Only use in trusted/sandboxed environments — the agent can run
-    /// arbitrary commands without confirmation.
+    /// Auto-accept nearly every gated tool call. A call an <c>ask</c> rule in
+    /// the user's settings matches still asks us (CLI 2.1.296), and so does an
+    /// <c>rm</c> the CLI's safety check considers dangerous, which no allow
+    /// rule turns off (CLI 2.1.358). Only use in trusted/sandboxed
+    /// environments — the agent can run arbitrary commands without
+    /// confirmation.
     /// </summary>
     BypassPermissions,
 

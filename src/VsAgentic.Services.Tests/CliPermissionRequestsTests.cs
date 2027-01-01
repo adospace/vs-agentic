@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using VsAgentic.Services.ClaudeCli.Permissions;
 using VsAgentic.Services.ClaudeCli.Questions;
+using VsAgentic.UI.ViewModels.Banners;
 using Xunit;
 
 namespace VsAgentic.Services.Tests;
@@ -69,6 +70,37 @@ public class CliPermissionRequestsTests
         Assert.Equal("toolu_1", shown.ToolUseId);
         Assert.Equal("git push --dry-run nowhere-remote", shown.Input.GetProperty("command").GetString());
         Assert.Empty(h.Written);
+    }
+
+    /// <summary>The request CLI 2.1.358 sent in bypassPermissions mode.</summary>
+    [Fact]
+    public void Reason_of_a_safety_check_reaches_the_banner()
+    {
+        const string reason = "Dangerous rm operation on '*': Claude Code can't follow the directory changes in this command, " +
+                              "so it can't tell what that would remove";
+        var h = new Harness();
+
+        h.Send("{\"type\":\"control_request\",\"request_id\":\"req-rm\",\"request\":{\"subtype\":\"can_use_tool\"," +
+               "\"tool_name\":\"Bash\",\"display_name\":\"Bash\",\"input\":{\"command\":\"cd $T/late; rm -f *\"}," +
+               "\"permission_suggestions\":[],\"decision_reason\":\"" + reason + "\",\"decision_reason_type\":\"safetyCheck\"," +
+               "\"classifier_approvable\":false,\"tool_use_id\":\"toolu_rm\",\"suppress_always_allow_rule\":true}}");
+
+        var shown = Assert.Single(h.Shown);
+        Assert.Equal(reason, shown.Reason);
+        var banner = new PermissionBannerViewModel(shown, _ => { });
+        Assert.True(banner.HasReason);
+        Assert.Equal("Why it asks: " + reason, banner.ReasonText);
+    }
+
+    [Fact]
+    public void Request_without_a_reason_shows_no_reason_line()
+    {
+        var h = new Harness();
+        h.Send(BashRequest);
+
+        var banner = new PermissionBannerViewModel(Assert.Single(h.Shown), _ => { });
+        Assert.False(banner.HasReason);
+        Assert.Equal("", banner.ReasonText);
     }
 
     [Fact]

@@ -185,7 +185,7 @@ public partial class PermissionModeOption : ObservableObject
     public const string AcceptEditsSummary = "Edits files on its own, asks before commands";
     public const string PlanSummary = "Only reads and proposes a plan";
     public const string AutoSummary = "Asks only before risky actions";
-    public const string BypassSummary = "Never asks";
+    public const string BypassSummary = "Almost never asks";
     public const string NotRecommended = "(not recommended)";
     public const string CliSettingSummary = "Uses your Claude Code setting";
 
@@ -198,7 +198,7 @@ public partial class PermissionModeOption : ObservableObject
     public const string AutoAdvice =
         "Choose it when you do not want to answer every question. Claude decides what is safe and asks only before risky actions.";
     public const string BypassAdvice =
-        "Almost never. Claude does everything without asking, also commands that can delete files. Only a rule set to ask in your Claude Code settings still asks.";
+        "Almost never. Claude does nearly everything without asking, also commands that can delete files. A few things still ask, such as a delete command that Claude Code considers dangerous, or a rule set to ask in your Claude Code settings.";
     public const string CliSettingAdvice =
         "For those who already use Claude Code in a terminal and have a default mode set there. A repository's own .claude/settings.json can set the mode too, so an unfamiliar repository can start the chat in a mode that edits without asking.";
 

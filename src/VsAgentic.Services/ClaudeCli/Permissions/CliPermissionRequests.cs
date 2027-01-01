@@ -75,6 +75,7 @@ internal sealed class CliPermissionRequests
         var toolName = CliProcessInfo.ReadString(request, "tool_name") ?? "";
         var input = request.TryGetProperty("input", out var inp) ? inp.Clone() : default;
         var toolUseId = CliProcessInfo.ReadString(request, "tool_use_id");
+        var reason = CliProcessInfo.ReadString(request, "decision_reason");
 
         _open[id!] = 0;
 
@@ -84,7 +85,7 @@ internal sealed class CliPermissionRequests
         Task<PermissionDecision> decision;
         try
         {
-            decision = _decider.DecideAsync(id!, toolName, input, toolUseId, _runToken);
+            decision = _decider.DecideAsync(id!, toolName, input, toolUseId, reason, _runToken);
         }
         catch (Exception ex)
         {

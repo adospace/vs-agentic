@@ -19,12 +19,21 @@ public sealed class PermissionRequest
     /// </summary>
     public string? ToolUseId { get; }
 
-    public PermissionRequest(string id, string toolName, JsonElement input, string? toolUseId = null)
+    /// <summary>
+    /// Why the CLI asks, in its own words (<c>decision_reason</c>). Null when
+    /// it gave none, as for an ordinary prompt or an <c>ask</c> rule. A safety
+    /// check gives one, and those ask in every permission mode, also in
+    /// <c>bypassPermissions</c> (measured on CLI 2.1.358).
+    /// </summary>
+    public string? Reason { get; }
+
+    public PermissionRequest(string id, string toolName, JsonElement input, string? toolUseId = null, string? reason = null)
     {
         Id = id;
         ToolName = toolName;
         Input = input;
         ToolUseId = toolUseId;
+        Reason = string.IsNullOrWhiteSpace(reason) ? null : reason;
     }
 }
 

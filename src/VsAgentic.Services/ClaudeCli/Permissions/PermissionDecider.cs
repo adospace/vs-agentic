@@ -41,7 +41,7 @@ internal sealed class PermissionDecider
         _questionBroker.Withdraw(id);
     }
 
-    public async Task<PermissionDecision> DecideAsync(string id, string toolName, JsonElement input, string? toolUseId, CancellationToken ct)
+    public async Task<PermissionDecision> DecideAsync(string id, string toolName, JsonElement input, string? toolUseId, string? reason, CancellationToken ct)
     {
         // AskUserQuestion is the documented Anthropic flow for clarifying
         // questions: the host gathers answers and returns them via the
@@ -72,7 +72,7 @@ internal sealed class PermissionDecider
             return PermissionDecision.Allow(input.ValueKind == JsonValueKind.Undefined ? "{}" : input.GetRawText());
         }
 
-        var request = new PermissionRequest(id, toolName, input, toolUseId);
+        var request = new PermissionRequest(id, toolName, input, toolUseId, reason);
         try
         {
             return await _broker.SubmitAsync(request, ct).ConfigureAwait(false);

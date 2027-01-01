@@ -50,6 +50,8 @@
     <Reference Include="System.Net.Http" />
     <!-- The recognizer Windows has installed, for the local speech provider. -->
     <Reference Include="System.Speech" />
+    <!-- "dynamic", for the COM objects that speak text (Speech\WindowsSpeaker.cs). -->
+    <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
 
   <!--

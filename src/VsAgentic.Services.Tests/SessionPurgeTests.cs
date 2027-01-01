@@ -40,7 +40,7 @@ public sealed class SessionPurgeTests : IDisposable
         var archived = await SessionAsync(idleDays: 6, archivedDays: 3);
         var recent = await SessionAsync(idleDays: 0);
 
-        await _store.PurgeOldSessionsAsync(Folder, 1, Array.Empty<int>());
+        await _store.PurgeOldSessionsAsync(Folder, 1, Array.Empty<(string, int)>());
 
         var index = await _store.GetSessionIndexAsync(Folder);
         Assert.NotNull(index.Single(e => e.Id == idle).ArchivedUtc);
@@ -48,16 +48,30 @@ public sealed class SessionPurgeTests : IDisposable
         Assert.Null(index.Single(e => e.Id == recent).ArchivedUtc);
     }
 
-    [Fact]
-    public async Task An_open_session_is_neither_archived_nor_deleted()
+    // The chat keeps the folder as it was written when it opened.
+    [Theory]
+    [InlineData(Folder)]
+    [InlineData(Folder + @"\")]
+    [InlineData(@"c:/Work/App")]
+    public async Task An_open_session_is_neither_archived_nor_deleted(string openedAs)
     {
         var idle = await SessionAsync(idleDays: 3);
         var archived = await SessionAsync(idleDays: 6, archivedDays: 3);
 
-        await _store.PurgeOldSessionsAsync(Folder, 1, new[] { idle, archived });
+        await _store.PurgeOldSessionsAsync(Folder, 1, new[] { (openedAs, idle), (openedAs, archived) });
 
         var index = await _store.GetSessionIndexAsync(Folder);
         Assert.Null(index.Single(e => e.Id == idle).ArchivedUtc);
         Assert.Contains(index, e => e.Id == archived);
+    }
+
+    [Fact]
+    public async Task A_session_of_another_folder_with_the_same_id_does_not_count()
+    {
+        var idle = await SessionAsync(idleDays: 3);
+
+        await _store.PurgeOldSessionsAsync(Folder, 1, new[] { (@"C:\work\other", idle) });
+
+        Assert.NotNull((await _store.GetSessionIndexAsync(Folder)).Single(e => e.Id == idle).ArchivedUtc);
     }
 }

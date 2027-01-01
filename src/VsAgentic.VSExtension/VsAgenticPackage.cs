@@ -554,14 +554,12 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             try
             {
                 // An open chat is in use however old its last turn is: a turn that
-                // still runs counts as activity only once it ends. The list has the
-                // rows of all open chats of this folder, also of one whose window is
-                // still coming up. At start-up it is empty, and no chat is open.
-                var open = (_sessionListViewModel?.Sessions ?? Enumerable.Empty<SessionInfo>())
-                    .Where(s => s.PersistedId.HasValue
-                        && _sessionWindowMap.ContainsKey(s.Id)
-                        && string.Equals(s.FolderPath, _solutionDirectory, StringComparison.OrdinalIgnoreCase))
-                    .Select(s => s.PersistedId!.Value)
+                // still runs counts as activity only once it ends. Taken from the
+                // windows, not from the rows of the list: a folder that is opened
+                // again can get new rows, which are not those of the open chats.
+                var open = (_sessionListViewModel?.GetOpenSessions?.Invoke() ?? Enumerable.Empty<SessionInfo>())
+                    .Where(s => s.PersistedId.HasValue && s.FolderPath is not null)
+                    .Select(s => (s.FolderPath!, s.PersistedId!.Value))
                     .ToList();
                 await _sessionStore.PurgeOldSessionsAsync(_solutionDirectory, keepDays, open);
             }

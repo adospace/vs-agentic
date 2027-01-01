@@ -30,9 +30,10 @@ public interface ISessionStore
     /// deleted. A session therefore survives idle for twice
     /// <paramref name="days"/> before anything is lost, and the user has the
     /// whole second stretch to restore it. The sessions in
-    /// <paramref name="openSessionIds"/> are left as they are.
+    /// <paramref name="openSessions"/>, which may also be of other folders, are
+    /// left as they are.
     /// </summary>
-    Task PurgeOldSessionsAsync(string folderPath, int days, IReadOnlyCollection<int> openSessionIds);
+    Task PurgeOldSessionsAsync(string folderPath, int days, IReadOnlyCollection<(string FolderPath, int SessionId)> openSessions);
 
     // Messages
     Task<IReadOnlyList<PersistedMessage>> GetMessagesAsync(string folderPath, int sessionId);

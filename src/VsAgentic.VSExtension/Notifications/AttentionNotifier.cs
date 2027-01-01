@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using Microsoft.VisualStudio.Shell;
 using VsAgentic.Services.Services;
+using VsAgentic.Services.Speech;
 using VsAgentic.UI.ViewModels;
 using VsAgentic.UI.ViewModels.Banners;
 using VsAgentic.VSExtension.Options;
@@ -27,6 +28,8 @@ internal sealed class AttentionNotifier : IDisposable
 
     private readonly VsAgenticOptionsPage _options;
     private readonly WindowsToast? _toast;
+    private readonly WindowsSpeaker _speaker;
+    private readonly NotificationMute _mute;
     private readonly Func<string?> _solutionName;
     private readonly Func<SessionInfo, Task> _openSession;
     private readonly Action<string, Exception?> _log;
@@ -36,12 +39,16 @@ internal sealed class AttentionNotifier : IDisposable
     public AttentionNotifier(
         VsAgenticOptionsPage options,
         WindowsToast? toast,
+        WindowsSpeaker speaker,
+        NotificationMute mute,
         Func<string?> solutionName,
         Func<SessionInfo, Task> openSession,
         Action<string, Exception?> log)
     {
         _options = options;
         _toast = toast;
+        _speaker = speaker;
+        _mute = mute;
         _solutionName = solutionName;
         _openSession = openSession;
         _log = log;
@@ -144,9 +151,15 @@ internal sealed class AttentionNotifier : IDisposable
         if (_flash.Activated()) MainWindowAttention.Flash(false);
     }
 
-    /// <summary>Shows the toast for the session's state, if that notification is on.</summary>
+    /// <summary>Says the session's state aloud and shows its toast, each if that is on.</summary>
     private void Announce(Watch watch)
     {
+        // Skipped, not postponed: the tab title and the taskbar button still
+        // show that the session calls the user back.
+        if (_mute.GetEnd(DateTime.UtcNow) is not null) return;
+
+        Speak(watch);
+
         var enabled = watch.State.Activity == AttentionActivity.AwaitingUser
             ? _options.NotifyWhenWaiting
             : _options.NotifyWhenComplete;
@@ -163,6 +176,20 @@ internal sealed class AttentionNotifier : IDisposable
                 MainWindowAttention.BringToFront();
                 await _openSession(session);
             }).FileAndForget("VsAgentic/NotificationClick"));
+    }
+
+    /// <summary>Says the session's state aloud, if that is on. Does not depend on the toast.</summary>
+    private void Speak(Watch watch)
+    {
+        var enabled = watch.State.Activity == AttentionActivity.AwaitingUser
+            ? _options.SpeakWhenWaiting
+            : _options.SpeakWhenComplete;
+        if (!enabled) return;
+
+        // One chat needs no name. The text is English, so the voice is too.
+        var text = Describe(watch);
+        if (_watches.Count > 1) text += ": " + watch.Session.Name;
+        _speaker.Say(text, "en", _options.SpeechOutput);
     }
 
     private static string Describe(Watch watch) => watch.State.Activity switch
@@ -199,6 +226,8 @@ internal sealed class AttentionNotifier : IDisposable
 
     public void Dispose()
     {
+        _speaker.Dispose();
+
         if (Application.Current is { } app)
         {
             app.Deactivated -= OnApplicationDeactivated;

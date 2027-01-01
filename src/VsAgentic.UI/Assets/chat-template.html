@@ -1134,6 +1134,22 @@ var userConverter = new showdown.Converter({
     requireSpaceBeforeHeadingText: true
 });
 
+// A fenced block under a list item is indented to the text of the item. Showdown
+// drops that indent from the fences but keeps it in the code, so every line was
+// shown and copied with leading spaces. As in CommonMark, each line loses at
+// most the indent of the opening fence; deeper indentation is part of the code.
+// The pattern is Showdown's own, so both pair the same fences.
+function removeFenceIndent(evt) {
+    return evt.getText().replace(/(^|\n)( {0,3})((```+|~~~+) *[^\n\t`~]*\n)([\s\S]*?)\n {0,3}\4/g,
+        function(all, start, indent, open, fence, code) {
+            if (!indent) return all;
+            var lineIndent = new RegExp('^ {1,' + indent.length + '}', 'gm');
+            return start + open + code.replace(lineIndent, '') + '\n' + fence;
+        });
+}
+converter.listen('makehtml.githubCodeBlocks.before', removeFenceIndent);
+userConverter.listen('makehtml.githubCodeBlocks.before', removeFenceIndent);
+
 var _userScrolledUp = false;
 var _container;
 

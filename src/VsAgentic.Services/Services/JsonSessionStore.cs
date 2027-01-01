@@ -203,11 +203,16 @@ public class JsonSessionStore : ISessionStore
         }
     }
 
-    public async Task PurgeOldSessionsAsync(string folderPath, int days)
+    public async Task PurgeOldSessionsAsync(string folderPath, int days, IReadOnlyCollection<(string FolderPath, int SessionId)> openSessions)
     {
         if (days <= 0) return;
 
         var cutoffUtc = DateTime.UtcNow.AddDays(-days);
+
+        // By workspace, not by path: the same folder can be written in more than
+        // one way, with a backslash at the end for one.
+        var workspaceId = GetWorkspaceId(folderPath);
+        var openIds = openSessions.Where(s => GetWorkspaceId(s.FolderPath) == workspaceId).Select(s => s.SessionId).ToList();
 
         // The index is read once and iterated over a copy, because both calls
         // below rewrite it.
@@ -215,6 +220,8 @@ public class JsonSessionStore : ISessionStore
 
         foreach (var entry in index)
         {
+            if (openIds.Contains(entry.Id)) continue;
+
             if (entry.ArchivedUtc is DateTime archivedUtc)
             {
                 // Stage two: archived long enough, so now it really goes.

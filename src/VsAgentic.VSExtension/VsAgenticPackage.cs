@@ -547,7 +547,26 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         {
             var optionsPage = (VsAgenticOptionsPage?)GetDialogPage(typeof(VsAgenticOptionsPage));
             var keepDays = optionsPage?.KeepActivityDays ?? 30;
-            await _sessionStore.PurgeOldSessionsAsync(_solutionDirectory, keepDays);
+
+            // No chat opens meanwhile: one clicked during the clean-up would not be
+            // among the open ones below, and could still be archived or deleted.
+            await _openSessionGate.WaitAsync(DisposalToken);
+            try
+            {
+                // An open chat is in use however old its last turn is: a turn that
+                // still runs counts as activity only once it ends. Taken from the
+                // windows, not from the rows of the list: a folder that is opened
+                // again can get new rows, which are not those of the open chats.
+                var open = (_sessionListViewModel?.GetOpenSessions?.Invoke() ?? Enumerable.Empty<SessionInfo>())
+                    .Where(s => s.PersistedId.HasValue && s.FolderPath is not null)
+                    .Select(s => (s.FolderPath!, s.PersistedId!.Value))
+                    .ToList();
+                await _sessionStore.PurgeOldSessionsAsync(_solutionDirectory, keepDays, open);
+            }
+            finally
+            {
+                _openSessionGate.Release();
+            }
         }
         catch (Exception ex)
         {

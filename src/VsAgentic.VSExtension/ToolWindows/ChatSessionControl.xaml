@@ -1972,16 +1972,12 @@
         </Border>
 
         <!-- Suggests splitting the last task across agents, or, after "Never
-             for this project", says how to get the suggestions back. -->
+             for this project", says how to get the suggestions back. The outer
+             padding lines it up with the input box. -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Margin="6,4,6,0"
-                Padding="8,4,4,4"
-                CornerRadius="4"
-                BorderThickness="1"
-                DataContext="{Binding SplitHint}"
-                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBorderKey}}"
-                Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}">
+                Padding="12,4,20,0"
+                DataContext="{Binding SplitHint}">
 <Border.Resources>
                         <Style x:Key="HintLinkStyle" TargetType="Button">
                             <Setter Property="Focusable" Value="False"/>
@@ -2015,6 +2011,11 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
+            <Border Padding="8,4,4,4"
+                    CornerRadius="4"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBorderKey}}"
+                    Background="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBackgroundKey}}">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="⚡" Margin="0,0,8,0" VerticalAlignment="Top" FontSize="13"
                            Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
@@ -2046,6 +2047,7 @@
                     </StackPanel>
                 </StackPanel>
             </DockPanel>
+            </Border>
         </Border>
 
         <!-- Messages sent while Claude works. They wait in the CLI until the

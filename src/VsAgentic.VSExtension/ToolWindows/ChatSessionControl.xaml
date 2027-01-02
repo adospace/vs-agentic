@@ -2024,7 +2024,12 @@
              a margin: a margin lies outside the layout transform and would not
              grow with the zoom, while the input area's padding is inside its
              transform and does. As padding inside the transform, both scale
-             together and the strip lines up with the box at every zoom. -->
+             together and the strip lines up with the box at every zoom.
+
+             Three layers: the background with a faint orange outline, the glow
+             inside that outline, and the bar with the content. The glow is a
+             wide band of faint orange that moves slowly from side to side
+             while Claude works (UpdateWorkingGlow). -->
         <Border DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
                 Padding="12,4,20,0">
@@ -2038,8 +2043,28 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
+            <Grid>
             <Border CornerRadius="4"
                     Background="{DynamicResource StatusStripBackgroundBrush}"
+                    BorderBrush="{DynamicResource StatusStripOutlineBrush}"
+                    BorderThickness="1"/>
+            <Border x:Name="WorkingGlow"
+                    Margin="1"
+                    CornerRadius="3"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <LinearGradientBrush.RelativeTransform>
+                            <TranslateTransform x:Name="WorkingGlowShift" X="-0.5"/>
+                        </LinearGradientBrush.RelativeTransform>
+                        <GradientStop x:Name="WorkingGlowLeft" Offset="0" Color="Transparent"/>
+                        <GradientStop x:Name="WorkingGlowCenter" Offset="0.5" Color="Transparent"/>
+                        <GradientStop x:Name="WorkingGlowRight" Offset="1" Color="Transparent"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border CornerRadius="4"
                     BorderBrush="{DynamicResource StatusStripAccentBrush}"
                     BorderThickness="3,0,0,0"
                     Padding="7,4,10,4">
@@ -2083,6 +2108,7 @@
                 </DockPanel>
             </DockPanel>
             </Border>
+            </Grid>
         </Border>
 
         <!-- Background tasks: commands and subagents the CLI runs in the

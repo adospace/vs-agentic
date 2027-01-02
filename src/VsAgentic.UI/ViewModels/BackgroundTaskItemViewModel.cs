@@ -17,6 +17,10 @@ public partial class BackgroundTaskItemViewModel : ObservableObject
     private readonly IChatService _chatService;
     private readonly ILogger _logger;
 
+    // The CLI does not say when a task started; its first report comes as the
+    // task goes to the background.
+    private readonly DateTime _startedUtc = DateTime.UtcNow;
+
     public BackgroundTaskItemViewModel(BackgroundTask task, IChatService chatService, ILogger logger)
     {
         Id = task.Id;
@@ -40,6 +44,14 @@ public partial class BackgroundTaskItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayText))]
     private string? _summary;
+
+    /// <summary>Time since the task went to the background ("45s", "2m 5s").</summary>
+    [ObservableProperty]
+    private string _elapsed = ChatSessionViewModel.FormatElapsed(TimeSpan.Zero);
+
+    /// <summary>Called once a second while the row shows.</summary>
+    public void UpdateElapsed() =>
+        Elapsed = ChatSessionViewModel.FormatElapsed(DateTime.UtcNow - _startedUtc);
 
     /// <summary>The row's text: the description, then the latest summary.</summary>
     public string DisplayText => Summary is null

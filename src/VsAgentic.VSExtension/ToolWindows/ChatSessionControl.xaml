@@ -2129,6 +2129,18 @@
                                     </EventTrigger>
                                 </Ellipse.Triggers>
                             </Ellipse>
+                            <!-- Left aligned with the time docked first: the
+                                 time follows the text, and in a narrow window
+                                 the text is cut, not the time. -->
+                            <DockPanel HorizontalAlignment="Left">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding Elapsed}"
+                                       Margin="12,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"
+                                       ToolTip="Time since the task went to the background"/>
                             <TextBlock Text="{Binding DisplayText}"
                                        VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
@@ -2143,6 +2155,7 @@
                                     </ToolTip>
                                 </TextBlock.ToolTip>
                             </TextBlock>
+                            </DockPanel>
                         </DockPanel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

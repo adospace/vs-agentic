@@ -1571,14 +1571,37 @@
                                      items' widths, in unzoomed pixels. The cell is
                                      inside the zoomed chrome, so its ActualWidth
                                      shrinks with zoom and the same numbers hold.
-                                     ClipToBounds keeps an overflow off the + and / buttons. -->
+                                     ClipToBounds keeps an overflow off the + and / buttons.
+
+                                     The debugger chip is not in the estimates. It
+                                     gets what the other items leave and shortens
+                                     itself to an icon. StatusRoom is the cell
+                                     without the room for that icon, and the
+                                     thresholds read its width. -->
                                 <Grid Grid.Column="1"
                                       x:Name="StatusInfo"
                                       Margin="6,0"
                                       ClipToBounds="True">
-                                    <StackPanel Orientation="Horizontal"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center">
+                                    <!-- MinWidth: the converter reads a width of 0
+                                         as "not laid out yet". -->
+                                    <Border x:Name="StatusRoom"
+                                            MinWidth="1"
+                                            IsHitTestVisible="False">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ShowDebuggerAccess}" Value="True">
+                                                        <Setter Property="Margin" Value="30,0,0,0"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
+                                    <Grid VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
 
                                         <!-- What Claude may read from the debugger in this
                                              chat: off, the stack, or the stack and values
@@ -1590,6 +1613,7 @@
                                              debugging; grey text while nothing is stopped;
                                              no border and struck through when off. -->
                                         <Button x:Name="DebuggerAccessButton"
+                                                HorizontalAlignment="Right"
                                                 Margin="0,0,4,0"
                                                 Height="22"
                                                 FontSize="11"
@@ -1610,10 +1634,29 @@
                                                             CornerRadius="3"
                                                             Padding="6,0"
                                                             SnapsToDevicePixels="True">
-                                                        <TextBlock x:Name="Label"
-                                                                   Text="{Binding DebuggerAccessLabel}"
-                                                                   VerticalAlignment="Center"
-                                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                                                        <!-- The label with the level, the
+                                                             name alone, or a bug icon: the
+                                                             longest that fits. -->
+                                                        <controls:FirstFitPanel x:Name="Forms"
+                                                                                TextElement.Foreground="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}">
+                                                            <TextBlock x:Name="Label"
+                                                                       Text="{Binding DebuggerAccessLabel}"
+                                                                       VerticalAlignment="Center"/>
+                                                            <TextBlock x:Name="ShortLabel"
+                                                                       Text="Debugger"
+                                                                       VerticalAlignment="Center"/>
+                                                            <Grid VerticalAlignment="Center">
+                                                                <TextBlock Text="&#xEBE8;"
+                                                                           FontFamily="Segoe MDL2 Assets"
+                                                                           FontSize="12"/>
+                                                                <Path x:Name="IconStrike"
+                                                                      Data="M0,1 L1,0"
+                                                                      Stretch="Fill"
+                                                                      Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}"
+                                                                      StrokeThickness="1.2"
+                                                                      Visibility="Collapsed"/>
+                                                            </Grid>
+                                                        </controls:FirstFitPanel>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsMouseOver" Value="True">
@@ -1621,19 +1664,24 @@
                                                                     Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
                                                         </Trigger>
                                                         <DataTrigger Binding="{Binding IsDebuggerStopped}" Value="False">
-                                                            <Setter TargetName="Label" Property="Foreground"
+                                                            <Setter TargetName="Forms" Property="TextElement.Foreground"
                                                                     Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsDebuggerAccessOn}" Value="False">
                                                             <Setter TargetName="Chrome" Property="BorderBrush" Value="Transparent"/>
-                                                            <Setter TargetName="Label" Property="Foreground"
+                                                            <Setter TargetName="Forms" Property="TextElement.Foreground"
                                                                     Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                                                             <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
+                                                            <Setter TargetName="ShortLabel" Property="TextDecorations" Value="Strikethrough"/>
+                                                            <Setter TargetName="IconStrike" Property="Visibility" Value="Visible"/>
                                                         </DataTrigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
                                             </Button.Template>
                                         </Button>
+
+                                        <StackPanel Grid.Column="1"
+                                                    Orientation="Horizontal">
 
                                         <!-- The readings are one button: a click opens the
                                              usage panel with each limit, its reset time and
@@ -1643,7 +1691,7 @@
                                                       Style="{StaticResource StatusToggleStyle}"
                                                       Margin="0"
                                                       AutomationProperties.Name="{Binding UsageSummary}"
-                                                      Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                      Visibility="{Binding ActualWidth, ElementName=StatusRoom,
                                                                    Converter={StaticResource MinWidth},
                                                                    ConverterParameter=56}"
                                                       IsHitTestVisible="{Binding IsOpen, ElementName=UsagePopup,
@@ -1703,7 +1751,7 @@
                                                 CornerRadius="3"
                                                 SnapsToDevicePixels="True"
                                                 BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
-                                                Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                Visibility="{Binding ActualWidth, ElementName=StatusRoom,
                                                              Converter={StaticResource MinWidth},
                                                              ConverterParameter=170}">
                                         <StackPanel Orientation="Horizontal">
@@ -2137,7 +2185,7 @@
                                                   SelectedItem="{Binding SelectedPermissionMode}"
                                                   AutomationProperties.Name="{Binding SelectedPermissionMode.DisplayName, StringFormat='Permission mode: {0}'}"
                                                   AutomationProperties.HelpText="{Binding PermissionModeTooltip}"
-                                                  Visibility="{Binding ActualWidth, ElementName=StatusInfo,
+                                                  Visibility="{Binding ActualWidth, ElementName=StatusRoom,
                                                                Converter={StaticResource MinWidth},
                                                                ConverterParameter=230}">
                                             <ComboBox.ToolTip>
@@ -2224,7 +2272,8 @@
                                         </ComboBox>
                                         </StackPanel>
                                         </Border>
-                                    </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
                                 </Grid>
 
                                 <!-- Send / Stop buttons. Send stays while Claude

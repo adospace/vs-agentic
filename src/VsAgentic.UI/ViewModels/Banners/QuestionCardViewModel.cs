@@ -28,10 +28,12 @@ public partial class QuestionCardViewModel : ObservableObject, IQueuedPrompt
     [NotifyPropertyChangedFor(nameof(HeaderLabel))]
     [NotifyPropertyChangedFor(nameof(CounterText))]
     [NotifyPropertyChangedFor(nameof(ShortcutHint))]
+    [NotifyPropertyChangedFor(nameof(SubmitLabel))]
     [NotifyPropertyChangedFor(nameof(CanGoPrev))]
     [NotifyPropertyChangedFor(nameof(CanGoNext))]
     [NotifyCanExecuteChangedFor(nameof(GoPrevCommand))]
     [NotifyCanExecuteChangedFor(nameof(GoNextCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     private int _currentIndex;
 
     public QuestionViewModel CurrentQuestion => Questions[CurrentIndex];
@@ -55,7 +57,15 @@ public partial class QuestionCardViewModel : ObservableObject, IQueuedPrompt
 
     public bool IsAllAnswered => Questions.All(q => q.IsAnswered);
 
-    public string SubmitLabel => IsAllAnswered ? "Submit" : "Next unanswered";
+    /// <summary>
+    /// "Next unanswered" only while there is a blank question to go to. When
+    /// the only blank one is on screen, the button is a disabled Submit: see
+    /// <see cref="CanSubmit"/>.
+    /// </summary>
+    public string SubmitLabel => HasOtherUnanswered ? "Next unanswered" : "Submit";
+
+    private bool HasOtherUnanswered =>
+        Questions.Where((q, i) => i != CurrentIndex && !q.IsAnswered).Any();
 
     /// <summary>
     /// The card's two keyboard shortcuts, spelled out next to the button.
@@ -90,6 +100,7 @@ public partial class QuestionCardViewModel : ObservableObject, IQueuedPrompt
             {
                 OnPropertyChanged(nameof(IsAllAnswered));
                 OnPropertyChanged(nameof(SubmitLabel));
+                SubmitCommand.NotifyCanExecuteChanged();
             };
             list.Add(vm);
         }
@@ -135,7 +146,10 @@ public partial class QuestionCardViewModel : ObservableObject, IQueuedPrompt
         timer.Start();
     }
 
-    private bool CanSubmit() => !_submitted && !IsInputHeld;
+    // With the question on screen as the only blank one, there is nothing to
+    // submit and nowhere to go.
+    private bool CanSubmit() =>
+        !_submitted && !IsInputHeld && (HasOtherUnanswered || CurrentQuestion.IsAnswered);
 
     [RelayCommand(CanExecute = nameof(CanSubmit))]
     private void Submit()

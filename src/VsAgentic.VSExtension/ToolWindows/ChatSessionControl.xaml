@@ -2194,16 +2194,12 @@
              above it. The list of steps has its own scroll bar and at most a
              third of the window (UpdateTestPlanHeight). Collapsed, only
              the header shows, and the steps take no tab stops. The same
-             control shows the plan in a window of its own (TestPlanWindow). -->
+             control shows the plan in a window of its own (TestPlanWindow). The
+             outer padding lines the card up with the input box. -->
         <Border x:Name="TestPlanCard"
                 DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Margin="6,6,6,0"
-                CornerRadius="4"
-                BorderThickness="3,1,1,1"
-                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
-                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
-                SnapsToDevicePixels="True">
+                Padding="12,6,20,0">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>
@@ -2214,9 +2210,15 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <bv:TestPlanControl x:Name="TestPlanView"
-                                InChat="True"
-                                OpenWindowRequested="OnOpenTestPlanWindow"/>
+            <Border CornerRadius="4"
+                    BorderThickness="3,1,1,1"
+                    BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                    Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                    SnapsToDevicePixels="True">
+                <bv:TestPlanControl x:Name="TestPlanView"
+                                    InChat="True"
+                                    OpenWindowRequested="OnOpenTestPlanWindow"/>
+            </Border>
         </Border>
 
         <!-- The question Claude is waiting on, pinned above the prompts and

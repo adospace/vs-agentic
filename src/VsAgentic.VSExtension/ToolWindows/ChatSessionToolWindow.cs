@@ -3,6 +3,7 @@ using System.ComponentModel.Design;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 
 namespace VsAgentic.VSExtension.ToolWindows;
 
@@ -21,6 +22,13 @@ public class ChatSessionToolWindow : ToolWindowPane
         Caption = "VsAgentic Chat";
         ChatControl = new ChatSessionControl();
         Content = ChatControl;
+        // Brings the chat to the front for a report from the test plan's
+        // separate window.
+        ChatControl.ShowPane = () =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            (Frame as IVsWindowFrame)?.Show();
+        };
     }
 
     protected override void Initialize()

@@ -1,0 +1,235 @@
+<UserControl x:Class="VsAgentic.VSExtension.ToolWindows.Banners.TestPlanControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vs="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+             xmlns:imaging="clr-namespace:Microsoft.VisualStudio.Imaging;assembly=Microsoft.VisualStudio.Imaging"
+             xmlns:catalog="clr-namespace:Microsoft.VisualStudio.Imaging;assembly=Microsoft.VisualStudio.ImageCatalog"
+             xmlns:bvm="clr-namespace:VsAgentic.UI.ViewModels.Banners;assembly=VsAgentic.UI"
+             x:Name="Root">
+    <!-- The manual test plan: the card above the input box, and the same list
+         in the separate window (TestPlanWindow). DataContext is the chat's
+         ChatSessionViewModel, so both show the one plan. The styles are its
+         own: in the separate window there is no chat to take them from. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- A borderless button that shows its background on hover. Content
+             laid out across the button, for the rows. -->
+        <Style x:Key="PlanButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource {x:Static vs:VsBrushes.CommandBarMouseDownBackgroundGradientKey}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The same, sized to its content: icons and the two report links. -->
+        <Style x:Key="PlanIconButtonStyle" TargetType="Button" BasedOn="{StaticResource PlanButtonStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+        </Style>
+
+        <Style x:Key="PlanTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel Margin="4,2,4,4">
+        <DockPanel DockPanel.Dock="Top">
+            <!-- In the chat only: × closes the plan for good, and the window
+                 button opens the separate window. In the window, its own
+                 title bar closes the window and leaves the plan. -->
+            <Button DockPanel.Dock="Right"
+                    Style="{StaticResource PlanIconButtonStyle}"
+                    Padding="4,2"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding InChat, ElementName=Root, Converter={StaticResource BoolToVis}}"
+                    Command="{Binding CloseTestPlanCommand}"
+                    ToolTip="Close the test plan"
+                    AutomationProperties.Name="Close test plan">
+                <imaging:CrispImage Width="12" Height="12"
+                                    Moniker="{x:Static catalog:KnownMonikers.Close}"/>
+            </Button>
+            <Button DockPanel.Dock="Right"
+                    Style="{StaticResource PlanIconButtonStyle}"
+                    Padding="4,2"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding InChat, ElementName=Root, Converter={StaticResource BoolToVis}}"
+                    Click="OnOpenWindowClick"
+                    ToolTip="Open the test plan in a separate window that stays on top of other windows"
+                    AutomationProperties.Name="Open test plan in a separate window">
+                <imaging:CrispImage Width="14" Height="14"
+                                    Moniker="{x:Static catalog:KnownMonikers.PopOut}"/>
+            </Button>
+
+            <!-- In the chat the header is the button that folds the card. The
+                 live region is its name: a panel has no automation peer to
+                 raise the event (OnTestPlanUpdated). In the window the steps
+                 always show, so the header is plain text. -->
+            <Button x:Name="Header"
+                    Style="{StaticResource PlanButtonStyle}"
+                    Visibility="{Binding InChat, ElementName=Root, Converter={StaticResource BoolToVis}}"
+                    Command="{Binding TestPlan.ToggleCollapsedCommand}"
+                    ToolTip="Show or hide the steps"
+                    AutomationProperties.Name="{Binding TestPlan.AutomationName}"
+                    AutomationProperties.LiveSetting="Polite">
+                <DockPanel HorizontalAlignment="Stretch">
+                    <imaging:CrispImage DockPanel.Dock="Left"
+                                        Width="14" Height="14"
+                                        Margin="0,0,6,0"
+                                        VerticalAlignment="Center"
+                                        Moniker="{x:Static catalog:KnownMonikers.Checklist}"/>
+                    <TextBlock DockPanel.Dock="Right"
+                               Style="{StaticResource PlanTextStyle}"
+                               Text="{Binding TestPlan.HeaderStatus}"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               Opacity="0.8"/>
+                    <TextBlock Style="{StaticResource PlanTextStyle}"
+                               Text="{Binding TestPlan.Title}"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Button>
+            <DockPanel x:Name="WindowHeader"
+                       Margin="4,2"
+                       Visibility="{Binding InWindow, ElementName=Root, Converter={StaticResource BoolToVis}}">
+                <TextBlock DockPanel.Dock="Right"
+                           Style="{StaticResource PlanTextStyle}"
+                           Text="{Binding TestPlan.Progress}"
+                           Margin="8,0,0,0"
+                           Opacity="0.8"/>
+                <TextBlock Style="{StaticResource PlanTextStyle}"
+                           Text="{Binding TestPlan.Title}"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </DockPanel>
+
+        <ScrollViewer x:Name="StepsScroller"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False"
+                      Margin="0,2,0,0">
+            <ScrollViewer.Style>
+                <Style TargetType="ScrollViewer">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                        <!-- Folded in the chat only; the window always shows
+                             the steps. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding TestPlan.IsCollapsed}" Value="True"/>
+                                <Condition Binding="{Binding InChat, ElementName=Root}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ScrollViewer.Style>
+            <ItemsControl x:Name="StepList" ItemsSource="{Binding TestPlan.Steps}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type bvm:TestPlanStepViewModel}">
+                        <StackPanel Margin="0,1,0,1">
+                            <Button Style="{StaticResource PlanButtonStyle}"
+                                    Command="{Binding ToggleExpandedCommand}"
+                                    AutomationProperties.Name="{Binding AutomationName}"
+                                    ToolTip="{Binding StatusText}">
+                                <Grid HorizontalAlignment="Stretch">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Style="{StaticResource PlanTextStyle}"
+                                               Text="{Binding StatusGlyph}"
+                                               VerticalAlignment="Top"/>
+                                    <TextBlock Grid.Column="1"
+                                               Style="{StaticResource PlanTextStyle}"
+                                               Text="{Binding NumberLabel}"
+                                               Margin="0,0,6,0"
+                                               Opacity="0.7"/>
+                                    <TextBlock x:Name="StepTitle"
+                                               Grid.Column="2"
+                                               Style="{StaticResource PlanTextStyle}"
+                                               Text="{Binding Title}"
+                                               TextWrapping="Wrap"/>
+                                </Grid>
+                            </Button>
+                            <!-- Open: the details and the two buttons that put
+                                 a report in the input box. -->
+                            <StackPanel Margin="28,0,4,4"
+                                        Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Style="{StaticResource PlanTextStyle}"
+                                           Text="{Binding Details}"
+                                           Visibility="{Binding HasDetails, Converter={StaticResource BoolToVis}}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,4"/>
+                                <!-- Pulled left by the buttons' padding, so their
+                                     text lines up with the details. -->
+                                <StackPanel Orientation="Horizontal" Margin="-6,0,0,0">
+                                    <Button Style="{StaticResource PlanIconButtonStyle}"
+                                            Margin="0,0,4,0"
+                                            Command="{Binding ReportWorksCommand}"
+                                            ToolTip="Put a report in the message box. Claude marks the step when you send it."
+                                            AutomationProperties.Name="{Binding Number, StringFormat='Step {0} works'}">
+                                        <TextBlock Text="Works"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.ControlLinkTextKey}}"/>
+                                    </Button>
+                                    <Button Style="{StaticResource PlanIconButtonStyle}"
+                                            Command="{Binding ReportFailsCommand}"
+                                            ToolTip="Put a report in the message box, to add what went wrong. Claude marks the step when you send it."
+                                            AutomationProperties.Name="{Binding Number, StringFormat='Step {0} does not work'}">
+                                        <TextBlock Text="Does not work"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource {x:Static vs:VsBrushes.ControlLinkTextKey}}"/>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                <Setter TargetName="StepTitle" Property="FontWeight" Value="SemiBold"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Status}" Value="Passed">
+                                <Setter TargetName="StepTitle" Property="Opacity" Value="0.7"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Status}" Value="Skipped">
+                                <Setter TargetName="StepTitle" Property="Opacity" Value="0.7"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

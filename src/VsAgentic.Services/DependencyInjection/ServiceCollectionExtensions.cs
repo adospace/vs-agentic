@@ -5,6 +5,7 @@ using VsAgentic.Services.ClaudeCli.Questions;
 using VsAgentic.Services.Configuration;
 using VsAgentic.Services.IdeContext;
 using VsAgentic.Services.Services;
+using VsAgentic.Services.TestPlans;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,6 +33,11 @@ public static class ServiceCollectionExtensions
         // IIdeContextProvider instances; without any, the server has only the
         // permission tool, as before.
         services.AddSingleton<IdeContextRegistry>();
+
+        // The manual test plan above the input box. Its tools only change
+        // what the chat shows, so every host gets them.
+        services.AddSingleton<TestPlanBroker>();
+        services.AddSingleton<IIdeContextProvider, TestPlanIdeContextProvider>();
 
         // Long-running CLI process host — singleton, owns the subprocess and
         // the in-process pipe server that the MCP helper exe connects to.

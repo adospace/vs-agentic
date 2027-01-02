@@ -178,6 +178,9 @@ public partial class SessionListViewModel : ObservableObject
 
     public ICollectionView FilteredSessions { get; }
 
+    /// <summary>Chats whose work stopped with Visual Studio, above the list.</summary>
+    public InterruptedWorkViewModel InterruptedWork { get; } = new();
+
     [ObservableProperty]
     private SessionInfo? _selectedSession;
 
@@ -202,6 +205,13 @@ public partial class SessionListViewModel : ObservableObject
     /// view model usable outside Visual Studio.
     /// </summary>
     public Func<SessionInfo, bool>? ConfirmDelete { get; set; }
+
+    /// <summary>
+    /// Asked before the user archives a session; returns true to go ahead. The
+    /// host supplies it, because archiving closes the chat window and stops the
+    /// work in it.
+    /// </summary>
+    public Func<SessionInfo, bool>? ConfirmArchive { get; set; }
 
     /// <summary>
     /// The sessions that have a chat window, also those of other folders. The
@@ -797,6 +807,7 @@ public partial class SessionListViewModel : ObservableObject
     private async Task SetArchivedAsync(SessionInfo? session, bool archived)
     {
         if (session is null || session.IsArchived == archived) return;
+        if (archived && ConfirmArchive is not null && !ConfirmArchive(session)) return;
 
         session.IsArchived = archived;
 

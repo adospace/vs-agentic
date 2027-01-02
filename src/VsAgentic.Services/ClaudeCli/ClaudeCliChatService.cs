@@ -40,7 +40,7 @@ namespace VsAgentic.Services.ClaudeCli;
 ///    part of the natural tool execution rather than via a side-channel
 ///    tool_result write.
 /// </summary>
-public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IDisposable
+public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupInfo, ISideQuestions, ISharedInstructions, IConversationIdentity, IDisposable
 {
     private readonly VsAgenticOptions _options;
     private readonly IOutputListener _outputListener;
@@ -905,6 +905,8 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
     // user's settings, so nothing here has to repeat the CLI's rules.
 
     public event Action<SharedInstructionsNotLoaded>? SharedInstructionsNotLoaded;
+
+    public event Action? ConversationIdChanged;
 
     // Once per conversation: a restart or a resumed process does not ask
     // again. Clear starts a new conversation, which asks again.
@@ -2519,8 +2521,10 @@ public sealed partial class ClaudeCliChatService : IChatService, ISessionSetupIn
 
         if (init.SessionId is not null)
         {
+            var isNew = _cliSessionId != init.SessionId;
             _cliSessionId = init.SessionId;
             _logger.LogDebug("[ClaudeCli] Session started: {SessionId}", _cliSessionId);
+            if (isNew) ConversationIdChanged?.Invoke();
         }
 
         // A CLI that predates the list sends none, which reads as no

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using VsAgentic.Services.Abstractions;
 using VsAgentic.Services.DependencyInjection;
+using VsAgentic.Services.InterruptedWork;
 using VsAgentic.Services.Services;
 using VsAgentic.UI;
 using VsAgentic.UI.Controls;
@@ -56,6 +57,12 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     private DispatcherTimer? _zoomSaveTimer;
     private EditorContextTracker? _editorContext;
     private AttentionNotifier? _attention;
+
+    private InterruptedWorkStore? _interruptedWorkStore;
+    private InterruptedWorkTracker? _interruptedWork;
+
+    // Chat windows that close now do so because the solution does.
+    private bool _isSwitchingWorkspace;
 
     // Shared by every chat: each one's MCP server offers these providers' tools.
     private readonly List<IIdeContextProvider> _ideContextProviders = new();
@@ -189,6 +196,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             _ = JoinableTaskFactory.RunAsync(async () =>
             {
                 await CloseSessionWindowAsync(session);
+                // After the window, whose work ends with it.
+                if (session.PersistedId is { } id && session.FolderPath is { } folder)
+                    _sessionListViewModel?.InterruptedWork.Drop(folder, id);
             });
         };
 
@@ -203,6 +213,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
         InitializeZoom();
         InitializeAttentionNotifier();
+        InitializeInterruptedWork();
 
         if (await GetServiceAsync(typeof(SVsShellMonitorSelection)) is IVsMonitorSelection monitorSelection)
         {
@@ -537,6 +548,105 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         {
             System.Diagnostics.Debug.WriteLine($"VsAgentic: Failed to initialize session persistence: {ex}");
         }
+    }
+
+    private void InitializeInterruptedWork()
+    {
+        if (_sessionStore is null || _sessionListViewModel is null) return;
+
+        _interruptedWorkStore = new InterruptedWorkStore(_sessionStore.GetWorkspaceId);
+        _interruptedWork = new InterruptedWorkTracker(
+            _interruptedWorkStore,
+            System.Windows.Threading.Dispatcher.CurrentDispatcher,
+            (message, ex) => System.Diagnostics.Debug.WriteLine($"VsAgentic: {message}: {ex}"));
+
+        var list = _sessionListViewModel.InterruptedWork;
+        _interruptedWork.TurnStarted += list.Drop;
+        list.Resume = ResumeInterruptedChatAsync;
+    }
+
+    /// <summary>
+    /// Not part of InitializeAsync: showing the session list makes Visual Studio
+    /// wait on the main thread until this package has loaded, and the package
+    /// would in turn wait for the list. Visual Studio would hang at start-up.
+    /// </summary>
+    protected override async Task OnAfterPackageLoadedAsync(CancellationToken cancellationToken)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        await LoadInterruptedWorkAsync();
+    }
+
+    /// <summary>
+    /// Lists the chats of the current solution whose work stopped with an
+    /// earlier Visual Studio, and brings the session list up when there are any.
+    /// </summary>
+    private async Task LoadInterruptedWorkAsync()
+    {
+        if (_interruptedWorkStore is null || _solutionDirectory is null || _sessionListViewModel is null) return;
+        if (VsShellUtilities.ShutdownToken.IsCancellationRequested) return;
+
+        try
+        {
+            var list = _sessionListViewModel.InterruptedWork;
+            await list.LoadAsync(_interruptedWorkStore, _solutionDirectory, _sessionListViewModel.Sessions.ToList());
+
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            if (!list.HasChats) return;
+
+            // Without activating it: the user may already be typing.
+            var window = await FindToolWindowAsync(typeof(SessionListToolWindow), 0, true, DisposalToken);
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            if (window is SessionListToolWindow sessionList)
+                sessionList.SessionListControl.BindIfNeeded();
+            if (window?.Frame is IVsWindowFrame frame)
+                frame.ShowNoActivate();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"VsAgentic: Failed to list interrupted work: {ex}");
+        }
+    }
+
+    private async Task ResumeInterruptedChatAsync(InterruptedChatViewModel chat)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync();
+
+        var store = _interruptedWorkStore;
+        if (store is null
+            || !string.Equals(chat.FolderPath, _solutionDirectory, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        // Another Visual Studio may have resumed the chat since it was listed.
+        if (!await Task.Run(() => store.TryClaim(chat.FolderPath, chat.Work.SessionId)))
+        {
+            SetStatusBarText($"VsAgentic: '{chat.Session.Name}' was already resumed, or is open in another Visual Studio.");
+            return;
+        }
+
+        await OpenOrActivateSessionAsync(chat.Session, waitForOthers: true);
+
+        if (!_chatWindows.TryGetValue(chat.Session.Id, out var window)
+            || window.ChatControl.DataContext is not ChatSessionViewModel viewModel)
+        {
+            // Not opened, so not resumed either: offer it again next time.
+            await Task.Run(() => store.Save(chat.FolderPath, Guid.NewGuid().ToString("N"), chat.Work, released: true));
+            return;
+        }
+
+        // Not awaited: it returns when the turn ends, and the next chat must
+        // not wait for that.
+        _ = JoinableTaskFactory.RunAsync(async () =>
+        {
+            try
+            {
+                await viewModel.SendPreparedMessageAsync(ResumeMessage.Build(chat.Work));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"VsAgentic: Failed to resume work: {ex}");
+            }
+        });
     }
 
     private async Task PurgeOldSessionsAsync()
@@ -971,7 +1081,10 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
     private static string? Usable(string? text) =>
         string.IsNullOrWhiteSpace(text) || text!.Length > MaxLineTextLength ? null : text;
 
-    private static async Task OpenOrActivateSessionAsync(SessionInfo session)
+    /// <param name="waitForOthers">
+    /// Whether to wait while another chat opens, instead of dropping the call.
+    /// </param>
+    private static async Task OpenOrActivateSessionAsync(SessionInfo session, bool waitForOthers = false)
     {
         if (_instance is null) return;
 
@@ -1004,9 +1117,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         // Slow path: create a new tool window + WebView2 + restore messages.
         // Serialize with a gate so we never create multiple windows concurrently
         // (concurrent WebView2 init deadlocks the UI thread).
-        // Use WaitAsync(0) to drop rapid clicks rather than queue them up. A new
-        // session waits: dropped, it would stay in the list without a window.
-        if (session.IsActive)
+        // Rapid clicks are dropped rather than queued up. A new session waits:
+        // dropped, it would stay in the list without a window.
+        if (waitForOthers || session.IsActive)
             await _openSessionGate.WaitAsync(_instance.DisposalToken);
         else if (!await _openSessionGate.WaitAsync(0))
             return;
@@ -1088,6 +1201,8 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                     viewModel.SessionInfo = session;
                     viewModel.HasCustomTitle = session.HasCustomTitle;
                     _instance._attention?.Track(viewModel, session);
+                    if (session.PersistedId is { } persistedId && session.FolderPath is { } sessionFolder)
+                        _instance._interruptedWork?.Track(viewModel, sessionFolder, persistedId);
 
                     // A rename in the session list flows into the open window:
                     // caption and generated-title suppression follow the new name.
@@ -1136,6 +1251,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
                         session.PropertyChanged -= onSessionChanged;
                         session.IsActive = false;
                         _instance?._attention?.Untrack(viewModel);
+                        // Before Dispose, which ends the work.
+                        _instance?._interruptedWork?.Untrack(viewModel, interrupted:
+                            _instance._isSwitchingWorkspace || VsShellUtilities.ShutdownToken.IsCancellationRequested);
                         viewModel.Dispose();
                     };
                 }
@@ -1204,6 +1322,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
             // Close idle chat windows, keep busy ones
             var sessionsToClose = new List<string>();
+            _isSwitchingWorkspace = true;
             // A copy: a window that closes removes itself from the map.
             foreach (var kvp in _sessionWindowMap.ToList())
             {
@@ -1246,6 +1365,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         }
         finally
         {
+            _isSwitchingWorkspace = false;
             _openSessionGate.Release();
         }
 
@@ -1272,6 +1392,7 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
             await PurgeOldSessionsAsync();
 
             await _sessionListViewModel.LoadSessionsAsync();
+            await LoadInterruptedWorkAsync();
         }
         catch (Exception ex)
         {
@@ -1721,6 +1842,9 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
             _editorContext?.Dispose();
             _editorContext = null;
+
+            _interruptedWork?.Dispose();
+            _interruptedWork = null;
 
             _attention?.Dispose();
             _attention = null;

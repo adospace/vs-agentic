@@ -7,13 +7,15 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
     <!-- Outer banner card chrome. Mirrors the input-box chrome in
-         ChatSessionControl so the banner reads as a sibling of the input. -->
+         ChatSessionControl so the banner reads as a sibling of the input. The
+         sides match the padding of the input area (12 px left, 20 px right), so
+         the card lines up with the input box. -->
     <Style x:Key="BannerCardBorderStyle" TargetType="Border">
         <Setter Property="Background"      Value="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"/>
         <Setter Property="BorderBrush"     Value="{DynamicResource {x:Static vs:VsBrushes.ToolWindowBorderKey}}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CornerRadius"    Value="6"/>
-        <Setter Property="Margin"          Value="8"/>
+        <Setter Property="Margin"          Value="12,8,20,8"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
     </Style>
 

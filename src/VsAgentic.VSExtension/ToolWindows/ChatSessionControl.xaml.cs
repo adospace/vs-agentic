@@ -340,6 +340,12 @@ public partial class ChatSessionControl : UserControl
     private const double DotsMinSize = 1.2;
     private const double DotsMaxSize = 4.5;
 
+    // Seconds for the glow to go from the left end of the strip to the right
+    // and back, and how much orange it has at its center. The text colors are
+    // chosen for this amount; see StatusOrangeOnLight.
+    private const double GlowPeriod = 6;
+    private const double GlowStrength = 0.12;
+
     private readonly Stopwatch _workingDotsClock = new();
     private TimeSpan _workingDotsLastFrame;
 
@@ -352,6 +358,7 @@ public partial class ChatSessionControl : UserControl
         var shown = WorkingDots.Visibility == Visibility.Visible;
         if (working == shown) return;
         WorkingDots.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWorkingGlow();
 
         if (working)
         {
@@ -372,7 +379,25 @@ public partial class ChatSessionControl : UserControl
         var frame = ((RenderingEventArgs)e).RenderingTime;
         if (frame == _workingDotsLastFrame) return;
         _workingDotsLastFrame = frame;
-        PlaceWorkingDots(_workingDotsClock.Elapsed.TotalSeconds);
+        var t = _workingDotsClock.Elapsed.TotalSeconds;
+        PlaceWorkingDots(t);
+
+        // A cosine, so the glow slows down at each end before it turns.
+        if (WorkingGlow.Visibility == Visibility.Visible)
+            WorkingGlowShift.X = -0.5 * Math.Cos(2 * Math.PI * t / GlowPeriod);
+    }
+
+    /// <summary>
+    /// Shows the glow together with the dots. Not when animations are switched
+    /// off in Windows, and not in a high contrast theme, where nothing may be
+    /// drawn behind the text.
+    /// </summary>
+    private void UpdateWorkingGlow()
+    {
+        var show = WorkingDots.Visibility == Visibility.Visible
+            && SystemParameters.ClientAreaAnimation
+            && !SystemParameters.HighContrast;
+        WorkingGlow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -765,39 +790,53 @@ public partial class ChatSessionControl : UserControl
             ? System.Drawing.Color.FromArgb(shellText.R, shellText.G, shellText.B)
             : VSColorTheme.GetThemedColor(EnvironmentColors.ToolWindowTextColorKey);
         var light = RelativeLuminance(background) >= 0.5;
+        UpdateWorkingGlow();
 
         if (SystemParameters.HighContrast)
         {
             Resources[StatusStripBackgroundKey] = FindResource(VsBrushes.ToolWindowBackgroundKey);
             Resources[StatusStripAccentKey] = FrozenBrush(ThemeAccent());
+            Resources[StatusStripOutlineKey] = FrozenBrush(ThemeAccent());
             Resources[StatusStripTextKey] = FindResource(VsBrushes.GrayTextKey);
             return;
         }
 
         // A dark background needs more of the text color to show the same step.
-        Resources[StatusStripBackgroundKey] = FrozenBrush(Blend(background, text, light ? 0.05 : 0.10));
+        var strip = Blend(background, text, light ? 0.05 : 0.10);
+        Resources[StatusStripBackgroundKey] = FrozenBrush(strip);
 
-        var orange = FrozenBrush(light ? StatusOrangeOnLight : StatusOrangeOnDark);
-        Resources[StatusStripAccentKey] = orange;
-        Resources[StatusStripTextKey] = orange;
+        var orange = light ? StatusOrangeOnLight : StatusOrangeOnDark;
+        Resources[StatusStripAccentKey] = FrozenBrush(orange);
+        Resources[StatusStripTextKey] = FrozenBrush(orange);
+        Resources[StatusStripOutlineKey] = FrozenBrush(Blend(strip, orange, 0.35));
+
+        // Mixed here instead of an orange with low opacity, which WPF rounds to
+        // so few steps that stripes show in the glow.
+        WorkingGlowCenter.Color = ToMediaColor(Blend(strip, orange, GlowStrength));
+        WorkingGlowLeft.Color = WorkingGlowRight.Color = ToMediaColor(strip);
     }
 
-    // At least 4.5:1 against the strip background, as small text needs:
-    // 4.7:1 on the Light theme's #F4F4F4, 4.7:1 on the Dark theme's #353535.
-    private static readonly System.Drawing.Color StatusOrangeOnLight = System.Drawing.Color.FromArgb(0xB0, 0x50, 0x2C);
-    private static readonly System.Drawing.Color StatusOrangeOnDark = System.Drawing.Color.FromArgb(0xE4, 0x89, 0x5F);
+    // At least 4.5:1 against the strip background, as small text needs, also
+    // where the glow is strongest: 4.7:1 there in the Light theme (5.6:1
+    // without the glow), 4.6:1 in the Dark theme (5.7:1).
+    private static readonly System.Drawing.Color StatusOrangeOnLight = System.Drawing.Color.FromArgb(0xA0, 0x46, 0x26);
+    private static readonly System.Drawing.Color StatusOrangeOnDark = System.Drawing.Color.FromArgb(0xF3, 0x9C, 0x72);
 
     /// <summary>Resource keys the status strip in ChatSessionControl.xaml binds.</summary>
     public const string StatusStripBackgroundKey = "StatusStripBackgroundBrush";
     public const string StatusStripAccentKey = "StatusStripAccentBrush";
     public const string StatusStripTextKey = "StatusStripTextBrush";
+    public const string StatusStripOutlineKey = "StatusStripOutlineBrush";
 
     private static SolidColorBrush FrozenBrush(System.Drawing.Color color)
     {
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(ToMediaColor(color));
         brush.Freeze();
         return brush;
     }
+
+    private static Color ToMediaColor(System.Drawing.Color color) =>
+        Color.FromRgb(color.R, color.G, color.B);
 
     private static System.Drawing.Color Blend(System.Drawing.Color from, System.Drawing.Color to, double amount)
     {

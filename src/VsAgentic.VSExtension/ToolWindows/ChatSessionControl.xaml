@@ -2225,16 +2225,12 @@
              question, so the question, which waits for an answer now, is
              above it. The list of steps has its own scroll bar and at most a
              third of the window (OnSizeChangedForTestPlan). Collapsed, only
-             the header shows, and the steps take no tab stops. -->
+             the header shows, and the steps take no tab stops. The outer padding
+             lines the card up with the input box. -->
         <Border x:Name="TestPlanCard"
                 DockPanel.Dock="Bottom"
                 LayoutTransform="{StaticResource ChromeZoom}"
-                Margin="6,6,6,0"
-                CornerRadius="4"
-                BorderThickness="3,1,1,1"
-                BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
-                Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
-                SnapsToDevicePixels="True">
+                Padding="12,6,20,0">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Visible"/>
@@ -2245,6 +2241,11 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
+            <Border CornerRadius="4"
+                    BorderThickness="3,1,1,1"
+                    BorderBrush="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBorderKey}}"
+                    Background="{DynamicResource {x:Static vs:VsBrushes.ComboBoxBackgroundKey}}"
+                    SnapsToDevicePixels="True">
             <DockPanel Margin="4,2,4,4">
                 <DockPanel DockPanel.Dock="Top">
                     <Button DockPanel.Dock="Right"
@@ -2389,6 +2390,7 @@
                     </ItemsControl>
                 </ScrollViewer>
             </DockPanel>
+            </Border>
         </Border>
 
         <!-- The question Claude is waiting on, pinned above the prompts and

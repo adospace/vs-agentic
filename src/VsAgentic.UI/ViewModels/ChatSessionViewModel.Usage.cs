@@ -44,6 +44,10 @@ public partial class ChatSessionViewModel
     [NotifyPropertyChangedFor(nameof(CacheReadTokensDisplay))]
     [NotifyPropertyChangedFor(nameof(CacheWriteTokensDisplay))]
     [NotifyPropertyChangedFor(nameof(UsageSummary))]
+    [NotifyPropertyChangedFor(nameof(ContextPercentDisplay))]
+    [NotifyPropertyChangedFor(nameof(ShowShortWindowInRow))]
+    [NotifyPropertyChangedFor(nameof(ShowLongWindowInRow))]
+    [NotifyPropertyChangedFor(nameof(UsageTooltip))]
     private SessionUsage _usage = SessionUsage.Empty;
 
     /// <summary>
@@ -58,6 +62,8 @@ public partial class ChatSessionViewModel
     [NotifyPropertyChangedFor(nameof(ContextLevel))]
     [NotifyPropertyChangedFor(nameof(ContextRow))]
     [NotifyPropertyChangedFor(nameof(UsageSummary))]
+    [NotifyPropertyChangedFor(nameof(ContextPercentDisplay))]
+    [NotifyPropertyChangedFor(nameof(UsageTooltip))]
     private string? _modelId;
 
     // ── Model / effort pickers ────────────────────────────────────────────
@@ -243,8 +249,36 @@ public partial class ChatSessionViewModel
         }
     }
 
+    /// <summary>The model's name on the button; the effort is drawn as bars beside it.</summary>
+    public string ModelPickerName => SelectedModel?.DisplayName ?? ModelOption.UnresolvedLabel;
+
+    /// <summary>
+    /// Five bars that grow from Low to Max, filled up to the effort in use.
+    /// None are filled while Default stands for a level not reported yet.
+    /// Empty for a model without effort.
+    /// </summary>
+    public IReadOnlyList<EffortBar> EffortBars
+    {
+        get
+        {
+            if (!HasEffort) return Array.Empty<EffortBar>();
+
+            var effort = SelectedEffort != ClaudeEffort.Default ? SelectedEffort : AppliedEffort ?? ClaudeEffort.Default;
+            return Enumerable.Range(1, 5)
+                .Select(i => new EffortBar(height: 1 + 2 * i, isOn: (int)effort >= i))
+                .ToList();
+        }
+    }
+
+    /// <summary>The effort the bars show, by name; null for a model without effort.</summary>
+    private string? EffortDisplay => !HasEffort ? null
+        : SelectedEffort != ClaudeEffort.Default ? SelectedEffort.ToString()
+        : AppliedEffort is { } applied ? $"Default ({applied})"
+        : EffortOption.DefaultLabel;
+
     public string ModelPickerTooltip =>
         $"Model: {ModelDisplay}\n"
+        + (EffortDisplay is { } effort ? $"Reasoning effort: {effort}\n" : "")
         + (AdvisorName is { } advisor ? $"Advisor: {advisor}\n" : "")
         + "Model, reasoning effort, Fast mode and advisor for this chat.\n"
         + "Changes take effect on the next request, also during a reply.";
@@ -294,6 +328,8 @@ public partial class ChatSessionViewModel
             ShowOtherModels = true;
 
         OnPropertyChanged(nameof(ModelPickerLabel));
+        OnPropertyChanged(nameof(ModelPickerName));
+        OnPropertyChanged(nameof(EffortBars));
         OnPropertyChanged(nameof(ModelPickerTooltip));
         OnPropertyChanged(nameof(EffortHint));
     }
@@ -642,6 +678,35 @@ public partial class ChatSessionViewModel
 
     public UsageLevel LongWindowLevel => Usage.LongWindowLevel;
 
+    // ── The readings in the row ───────────────────────────────────────────
+    // The row shows the context as a ring and a percentage. The 5h and 7d
+    // windows join it only near their limit; the tooltip and the panel have
+    // every reading.
+
+    /// <summary>The context as a percentage of the window, beside the ring.</summary>
+    public string ContextPercentDisplay => FormatPercent(ContextFraction * 100d);
+
+    public bool ShowShortWindowInRow => HasWindowMeters && ShortWindowLevel != UsageLevel.Normal;
+
+    public bool ShowLongWindowInRow => HasWindowMeters && LongWindowLevel != UsageLevel.Normal;
+
+    /// <summary>Every reading, one line each, for the tooltip over the ring.</summary>
+    public string UsageTooltip
+    {
+        get
+        {
+            var lines = new List<string>
+            {
+                $"Context {ContextDisplay} ({ContextPercentDisplay})",
+            };
+            if (HasWindowMeters)
+                lines.Add($"5h {ShortWindowDisplay} · 7d {LongWindowDisplay}");
+            lines.Add($"This session {SessionTokensDisplay} tokens");
+            lines.Add("Click for details");
+            return string.Join("\n", lines);
+        }
+    }
+
     // ── Usage panel ───────────────────────────────────────────────────────
     // A click on the readings opens a panel with the details: each limit with
     // its reset time, the context window, and what this session has spent.
@@ -756,6 +821,20 @@ public partial class ModelOption : ObservableObject
     private string _displayName;
 
     public override string ToString() => DisplayName;
+}
+
+/// <summary>One of the effort bars on the model button: its height in pixels and whether it is filled.</summary>
+public sealed class EffortBar
+{
+    public EffortBar(double height, bool isOn)
+    {
+        Height = height;
+        IsOn = isOn;
+    }
+
+    public double Height { get; }
+
+    public bool IsOn { get; }
 }
 
 /// <summary>

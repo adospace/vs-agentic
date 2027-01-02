@@ -45,7 +45,7 @@ public partial class UsageMeter : UserControl
 
     public static readonly DependencyProperty FractionProperty =
         DependencyProperty.Register(nameof(Fraction), typeof(double), typeof(UsageMeter),
-            new PropertyMetadata(0d));
+            new PropertyMetadata(0d, (d, _) => ((UsageMeter)d).UpdateRing()));
 
     /// <summary>How full the bar is, 0 to 1. Already clamped by <see cref="SessionUsage"/>.</summary>
     public double Fraction
@@ -79,6 +79,59 @@ public partial class UsageMeter : UserControl
     {
         get => (bool)GetValue(ShowBarProperty);
         set => SetValue(ShowBarProperty, value);
+    }
+
+    public static readonly DependencyProperty ShowRingProperty =
+        DependencyProperty.Register(nameof(ShowRing), typeof(bool), typeof(UsageMeter),
+            new PropertyMetadata(false, (d, _) => ((UsageMeter)d).UpdateRing()));
+
+    /// <summary>
+    /// A small ring that fills with <see cref="Fraction"/>, and the reading
+    /// beside it. Takes the place of the bar where the row has little width.
+    /// </summary>
+    public bool ShowRing
+    {
+        get => (bool)GetValue(ShowRingProperty);
+        set => SetValue(ShowRingProperty, value);
+    }
+
+    // The ring is 12 px across with a 2.5 px stroke; the arc runs on the
+    // middle of the stroke, clockwise from the top.
+    private const double RingCenter = 6;
+    private const double RingRadius = 6 - 2.5 / 2;
+
+    private void UpdateRing()
+    {
+        if (!ShowRing) return;
+
+        var fraction = Math.Max(0, Math.Min(1, Fraction));
+        if (fraction <= 0)
+        {
+            RingArc.Data = null;
+            return;
+        }
+
+        // An arc cannot close on itself: a full ring is a circle.
+        if (fraction >= 0.999)
+        {
+            RingArc.Data = new EllipseGeometry(new Point(RingCenter, RingCenter), RingRadius, RingRadius);
+            return;
+        }
+
+        var angle = fraction * 2 * Math.PI;
+        var start = new Point(RingCenter, RingCenter - RingRadius);
+        var end = new Point(
+            RingCenter + RingRadius * Math.Sin(angle),
+            RingCenter - RingRadius * Math.Cos(angle));
+
+        var figure = new PathFigure { StartPoint = start, IsClosed = false };
+        figure.Segments.Add(new ArcSegment(
+            end, new Size(RingRadius, RingRadius), 0, isLargeArc: fraction > 0.5,
+            SweepDirection.Clockwise, isStroked: true));
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        geometry.Freeze();
+        RingArc.Data = geometry;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

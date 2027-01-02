@@ -6,7 +6,8 @@ using VsAgentic.Services.IdeContext;
 namespace VsAgentic.UI.ViewModels;
 
 /// <summary>
-/// The Debugger switch beside the attach buttons. It shows what Claude may
+/// The Debugger switch: a chip in the row while it matters, and a row in the
+/// permission mode menu. It shows what Claude may
 /// read from the debugger in this chat (nothing, the stack, or the stack and
 /// values on request) and changes it for this chat. The level starts from
 /// Tools > Options, where the default is Off: locals can hold data the user
@@ -90,6 +91,12 @@ public partial class ChatSessionViewModel
     public bool ShowDebuggerAccess =>
         _debuggerModeSource is not null && (IsDebuggerAccessOn || IsDebugging);
 
+    /// <summary>
+    /// The host can debug. The permission mode menu then has the switch in
+    /// its This chat section, also while the chip in the row is hidden.
+    /// </summary>
+    public bool HasDebuggerAccess => _debuggerModeSource is not null;
+
     public string DebuggerAccessLabel => DebuggerAccess switch
     {
         // Named by what Claude sees, not by the debugger's terms: a user picks
@@ -135,6 +142,7 @@ public partial class ChatSessionViewModel
         {
             CurrentDebuggerMode = mode;
             OnPropertyChanged(nameof(ShowDebuggerAccess));
+            OnPropertyChanged(nameof(HasDebuggerAccess));
         });
     }
 }

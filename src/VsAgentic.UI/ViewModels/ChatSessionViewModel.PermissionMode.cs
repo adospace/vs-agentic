@@ -24,12 +24,26 @@ public partial class ChatSessionViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionModeTooltip))]
+    [NotifyPropertyChangedFor(nameof(PermissionModeInForce))]
     private PermissionModeOption _selectedPermissionMode = null!;
 
     /// <summary>The mode the CLI last reported, in its own spelling.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionModeTooltip))]
+    [NotifyPropertyChangedFor(nameof(PermissionModeInForce))]
     private string? _reportedPermissionMode;
+
+    /// <summary>
+    /// The mode the closed picker draws as its icon. For the CLI setting row
+    /// it is the mode the CLI reported, as the row's name says; before it
+    /// has, the row's own icon.
+    /// </summary>
+    public CliPermissionMode PermissionModeInForce =>
+        SelectedPermissionMode is not { Mode: CliPermissionMode.CliSetting } selected
+            ? SelectedPermissionMode?.Mode ?? CliPermissionMode.Default
+            : ReportedPermissionMode is { } reported && CliPermissionModeExtensions.FromCliValue(reported) is { } mode
+                ? mode
+                : CliPermissionMode.CliSetting;
 
     /// <summary>Set while the picker follows the service, so that is not taken for a pick.</summary>
     private bool _suppressPermissionModeApply;

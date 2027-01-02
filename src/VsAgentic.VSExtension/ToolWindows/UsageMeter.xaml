@@ -71,6 +71,9 @@
                         <DataTrigger Binding="{Binding ShowBar, ElementName=Root}" Value="False">
                             <Setter Property="Visibility" Value="Collapsed"/>
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding ShowRing, ElementName=Root}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Grid.Style>
@@ -98,6 +101,9 @@
                         <DataTrigger Binding="{Binding ShowBar, ElementName=Root}" Value="False">
                             <Setter Property="Visibility" Value="Visible"/>
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding ShowRing, ElementName=Root}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </StackPanel.Style>
@@ -115,6 +121,69 @@
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground"
                                 Value="{DynamicResource {x:Static vs:VsBrushes.WindowTextKey}}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Level, ElementName=Root}" Value="Warning">
+                                <Setter Property="Foreground" Value="{DynamicResource UsageWarningBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Level, ElementName=Root}" Value="Critical">
+                                <Setter Property="Foreground"
+                                        Value="{DynamicResource {x:Static platformui:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
+        <!-- Ring form: a small ring that fills clockwise from the top, and the
+             reading beside it. For the context, which has a real ceiling: the
+             ring shows how full it is in the width of a few characters. -->
+        <StackPanel x:Name="RingForm"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center">
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowRing, ElementName=Root}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <Grid Width="12" Height="12" VerticalAlignment="Center">
+                <Ellipse Stroke="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"
+                         StrokeThickness="2.5"
+                         Opacity="0.3"/>
+                <Path x:Name="RingArc"
+                      StrokeThickness="2.5"
+                      StrokeStartLineCap="Flat"
+                      StrokeEndLineCap="Flat">
+                    <Path.Style>
+                        <Style TargetType="Path">
+                            <Setter Property="Stroke"
+                                    Value="{DynamicResource {x:Static vs:VsBrushes.PanelHyperlinkKey}}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level, ElementName=Root}" Value="Warning">
+                                    <Setter Property="Stroke" Value="{DynamicResource UsageWarningBrush}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level, ElementName=Root}" Value="Critical">
+                                    <Setter Property="Stroke"
+                                            Value="{DynamicResource {x:Static platformui:EnvironmentColors.ToolWindowValidationErrorTextBrushKey}}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Path.Style>
+                </Path>
+            </Grid>
+            <TextBlock Text="{Binding ValueText, ElementName=Root}"
+                       Margin="5,0,0,0"
+                       VerticalAlignment="Center"
+                       FontSize="11">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground"
+                                Value="{DynamicResource {x:Static vs:VsBrushes.GrayTextKey}}"/>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Level, ElementName=Root}" Value="Warning">
                                 <Setter Property="Foreground" Value="{DynamicResource UsageWarningBrush}"/>

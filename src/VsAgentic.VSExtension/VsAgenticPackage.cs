@@ -304,8 +304,6 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
 
         Initialized?.Invoke();
 
-        await LoadInterruptedWorkAsync();
-
         // Read on the main thread we are still on, so the update checks below can run
         // on a background thread without touching GetDialogPage from off it.
         var updateOptions = (VsAgenticOptionsPage?)GetDialogPage(typeof(VsAgenticOptionsPage));
@@ -566,6 +564,17 @@ public sealed class VsAgenticPackage : AsyncPackage, IVsSolutionEvents, IVsSolut
         var list = _sessionListViewModel.InterruptedWork;
         _interruptedWork.TurnStarted += list.Drop;
         list.Resume = ResumeInterruptedChatAsync;
+    }
+
+    /// <summary>
+    /// Not part of InitializeAsync: showing the session list makes Visual Studio
+    /// wait on the main thread until this package has loaded, and the package
+    /// would in turn wait for the list. Visual Studio would hang at start-up.
+    /// </summary>
+    protected override async Task OnAfterPackageLoadedAsync(CancellationToken cancellationToken)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        await LoadInterruptedWorkAsync();
     }
 
     /// <summary>

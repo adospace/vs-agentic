@@ -28,13 +28,14 @@ public partial class QuestionCardControl : UserControl
         if (DataContext is not QuestionCardViewModel vm) return;
 
         // Ctrl+Enter answers the card — the same chord that sends a message
-        // from the chat input, so the two text boxes behave alike.
+        // from the chat input, so the two text boxes behave alike. Handled
+        // while the button is disabled too, so the key does not carry on to
+        // the "Other" box or the shell.
         if (e.Key == Key.Enter &&
             (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            if (!vm.SubmitCommand.CanExecute(null)) return;
-            vm.SubmitCommand.Execute(null);
             e.Handled = true;
+            if (vm.SubmitCommand.CanExecute(null)) vm.SubmitCommand.Execute(null);
             return;
         }
 

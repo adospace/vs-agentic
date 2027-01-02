@@ -853,6 +853,7 @@ body::after {
     font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
     font-size: 11px;
 }
+.activity-detail.prose { font-family: inherit; }
 .activity-count {
     flex-shrink: 0;
     font-size: 11px;
@@ -1525,9 +1526,12 @@ function setActivityLabel(group, text) {
     if (label) label.textContent = text || '';
 }
 
-function setActivityDetail(group, text) {
+// `prose` is for words rather than a command or a file name.
+function setActivityDetail(group, text, prose) {
     var detail = group.querySelector('.activity-detail');
-    if (detail) detail.textContent = text ? ' · ' + text : '';
+    if (!detail) return;
+    detail.textContent = text ? ' · ' + text : '';
+    detail.classList.toggle('prose', !!prose);
 }
 
 // What the header of a row at rest says: the tools that ran and, muted beside
@@ -1535,7 +1539,7 @@ function setActivityDetail(group, text) {
 function showActivitySummary(group) {
     setActivityLabel(group, activitySummary(group));
     var n = group.querySelectorAll(':scope > .activity-items > .session-line-compact').length;
-    setActivityDetail(group, n === 0 ? '' : n === 1 ? 'compacted' : 'compacted ' + n + '×');
+    setActivityDetail(group, n === 0 ? '' : n === 1 ? 'compacted' : 'compacted ' + n + '×', true);
 }
 
 function setActivityCount(group, count) {

@@ -438,7 +438,42 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         UpdateSessionInfoActivity();
     }
 
-    partial void OnHasBackgroundTasksChanged(bool value) => UpdateSessionInfoActivity();
+    partial void OnHasBackgroundTasksChanged(bool value)
+    {
+        UpdateSessionInfoActivity();
+        UpdateBackgroundTaskTimer(value);
+    }
+
+    /// <summary>
+    /// Counts the time on the rows of the background tasks. Not the activity
+    /// timer: that one stops with the turn, and the tasks outlive it.
+    /// </summary>
+    private System.Windows.Threading.DispatcherTimer? _backgroundTaskTimer;
+
+    private void UpdateBackgroundTaskTimer(bool running)
+    {
+        if (!running)
+        {
+            _backgroundTaskTimer?.Stop();
+            return;
+        }
+
+        if (_backgroundTaskTimer is null)
+        {
+            var dispatcher = Application.Current?.Dispatcher
+                ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            _backgroundTaskTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Normal, dispatcher)
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            _backgroundTaskTimer.Tick += (_, _) =>
+            {
+                foreach (var row in BackgroundTaskItems) row.UpdateElapsed();
+            };
+        }
+        _backgroundTaskTimer.Start();
+    }
 
     /// <summary>
     /// Copies the state to the session list row, so a session in a hidden
@@ -521,14 +556,18 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Seconds up to a minute, then minutes and seconds — a bare "384s" stops
-    /// meaning anything once a task has been running for a while.
+    /// Seconds up to a minute, then minutes and seconds, then hours and minutes —
+    /// a bare "384s" stops meaning anything once a task has been running for a
+    /// while.
     /// </summary>
-    private static string FormatElapsed(TimeSpan elapsed)
+    internal static string FormatElapsed(TimeSpan elapsed)
     {
         var total = (int)elapsed.TotalSeconds;
         if (total < 0) total = 0;
-        return total < 60 ? $"{total}s" : $"{total / 60}m {total % 60}s";
+        if (total < 60) return $"{total}s";
+        return total < 3600
+            ? $"{total / 60}m {total % 60}s"
+            : $"{total / 3600}h {total / 60 % 60}m";
     }
 
     private void UpdateDisplayTitle()
@@ -2643,6 +2682,7 @@ public partial class ChatSessionViewModel : ObservableObject, IDisposable
         try { FlushTurnMarker(); } catch { }
 
         try { _activityTimer?.Stop(); } catch { }
+        try { _backgroundTaskTimer?.Stop(); } catch { }
         try { EditorContextProvider = null; } catch { }
         try { DebuggerModeSource = null; } catch { }
         DisposeConflicts();

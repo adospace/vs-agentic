@@ -661,17 +661,11 @@ body::after {
     margin: 2px 0 0 16px;
     font-size: 11px;
 }
-/* A compaction divides the conversation, so it is drawn as a divider. */
-.msg-session-line.session-line-divider .session-line-header {
-    justify-content: center;
-}
-.msg-session-line.session-line-divider .session-line-header::before,
-.msg-session-line.session-line-divider .session-line-header::after {
-    content: '';
-    flex: 1;
-    border-top: 1px solid var(--border);
-    align-self: center;
-}
+/* A compaction is upkeep, not news: small, and no mark once it is done. In a
+   row it lines up with the steps around it. */
+.msg-session-line.session-line-compact { font-size: 11px; }
+.session-line-compact[data-status="Success"] .msg-status { display: none; }
+.activity-items > .session-line-compact { margin: 0 12px; padding-left: 20px; }
 
 .toolstep-expander {
     margin: 4px 0 0 18px;
@@ -859,6 +853,7 @@ body::after {
     font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
     font-size: 11px;
 }
+.activity-detail.prose { font-family: inherit; }
 .activity-count {
     flex-shrink: 0;
     font-size: 11px;
@@ -1476,7 +1471,8 @@ function isTurnFailure(type, data) {
 // an API retry, a compaction, a hook's message, a start-up hook that runs. The
 // service reports these as steps with a tool name of their own
 // (SessionLineSteps). Each is a line in the transcript, where it is read in
-// order, not one more step in the folded row.
+// order, not one more step in the folded row. A compaction during a turn is the
+// exception; see addCompactionToRow.
 var SESSION_LINE_TOOLS = ['Retry', 'Compact', 'CliMessage', 'Hook'];
 
 // A start-up hook that was stopped has ended. The open circle of Info would
@@ -1530,9 +1526,20 @@ function setActivityLabel(group, text) {
     if (label) label.textContent = text || '';
 }
 
-function setActivityDetail(group, text) {
+// `prose` is for words rather than a command or a file name.
+function setActivityDetail(group, text, prose) {
     var detail = group.querySelector('.activity-detail');
-    if (detail) detail.textContent = text ? ' · ' + text : '';
+    if (!detail) return;
+    detail.textContent = text ? ' · ' + text : '';
+    detail.classList.toggle('prose', !!prose);
+}
+
+// What the header of a row at rest says: the tools that ran and, muted beside
+// them, that the conversation was compacted on the way.
+function showActivitySummary(group) {
+    setActivityLabel(group, activitySummary(group));
+    var n = group.querySelectorAll(':scope > .activity-items > .session-line-compact').length;
+    setActivityDetail(group, n === 0 ? '' : n === 1 ? 'compacted' : 'compacted ' + n + '×', true);
 }
 
 function setActivityCount(group, count) {
@@ -1667,7 +1674,35 @@ function absorbPendingText() {
     var text = _pendingText;
     _pendingText = null;
     if (!_activityGroup) _activityGroup = rememberTurnRow(createActivityGroup(text));
-    _activityGroup.querySelector('.activity-items').appendChild(text);
+    // Ahead of a compaction that came after the text.
+    var items = _activityGroup.querySelector('.activity-items');
+    var later = items.querySelector(':scope > .session-line-compact.after-text');
+    items.insertBefore(text, later);
+    if (later) later.classList.remove('after-text');
+}
+
+// A compaction in the middle of a turn goes into the turn's row, so that the
+// row stays one. It does not count as a step. One that failed stands in the
+// transcript, with the reason. False when it has to stand.
+function addCompactionToRow(div, data) {
+    if (data.ToolName !== 'Compact' || data.Status === 'Error' || !_activityGroup) return false;
+    // Text standing before it may be the reply; it stays out until a step
+    // follows.
+    if (_pendingText) div.classList.add('after-text');
+    _activityGroup.querySelector('.activity-items').appendChild(div);
+    setActivityLabel(_activityGroup, data.ExpanderTitle || data.Title || '');
+    setActivityDetail(_activityGroup, '');
+    return true;
+}
+
+// Takes a compaction that failed out of the row it ran in.
+function standFailedCompaction(el) {
+    var group = el.closest('.activity');
+    if (!group) return;
+    el.classList.remove('after-text');
+    group.parentNode.appendChild(el);
+    if (group === _activityGroup) closeActivityGroup();
+    else showActivitySummary(group);
 }
 
 // A row of the prompt's, unless it is a check's: those keep to their block.
@@ -1748,8 +1783,7 @@ function addTaskEndToRow(div, data) {
         setActivityLabel(row, data.Content || '');
         setActivityDetail(row, '');
     } else {
-        setActivityLabel(row, activitySummary(row));
-        setActivityDetail(row, '');
+        showActivitySummary(row);
     }
     return true;
 }
@@ -1900,8 +1934,7 @@ function refreshSubagentGroup(group) {
         return;
     }
     group.classList.remove('running');
-    setActivityLabel(group, activitySummary(group));
-    setActivityDetail(group, '');
+    showActivitySummary(group);
 }
 
 // Nothing later folds into the rows above: a new prompt, a check.
@@ -1922,8 +1955,7 @@ function closeActivityGroup() {
     var group = _activityGroup;
     _activityGroup = null;
     group.classList.remove('running');
-    setActivityLabel(group, activitySummary(group));
-    setActivityDetail(group, '');
+    showActivitySummary(group);
 }
 
 // --- Scheduled checks and background updates ---
@@ -2196,7 +2228,7 @@ function addMessage(id, type, dataJson) {
     else if (isSessionLine(type, data)) {
         div.classList.add('msg-session-line');
         div.dataset.tool = data.ToolName || '';
-        if (data.ToolName === 'Compact') div.classList.add('session-line-divider');
+        if (data.ToolName === 'Compact') div.classList.add('session-line-compact');
         var header = document.createElement('div');
         header.className = 'session-line-header';
         var statusSpan = document.createElement('span');
@@ -2449,6 +2481,9 @@ function placeMessage(div, type, data) {
         endCheck();
         _container.appendChild(div);
         maybeScrollToBottom();
+    } else if (isSessionLine(type, data) && addCompactionToRow(div, data)) {
+        // In the turn's row; see addCompactionToRow.
+        maybeScrollToBottom();
     } else if (isSessionLine(type, data)) {
         // Steps after the notice open a row of their own below it, so the
         // transcript keeps the order things happened in. Text standing before
@@ -2552,6 +2587,8 @@ function updateStatus(id, status, expanderTitle) {
     }
 
     if (el._subagentGroup) refreshSubagentGroup(el._subagentGroup);
+
+    if (status === 'Error' && el.classList.contains('session-line-compact')) standFailedCompaction(el);
 
     // The folded row speaks for whichever step is in flight, so a title that
     // moves on (thinking counting its seconds) has to move the row with it.
